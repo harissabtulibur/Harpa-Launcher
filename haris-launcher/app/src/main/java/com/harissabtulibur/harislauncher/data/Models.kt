@@ -215,6 +215,8 @@ data class LauncherSettings(
     val safStorageTreeUris: Set<String> = emptySet(),
     val homeApps: List<String> = emptyList(),
     val homePlacements: Map<String, Int> = emptyMap(),
+    val homePageCount: Int = 1,
+    val placedWidgets: List<PlacedWidgetItem> = emptyList(),
     val pinnedActivities: List<PinnedActivityItem> = emptyList(),
     val dockApps: List<String> = emptyList(),
     val folders: List<DesktopFolder> = emptyList(),
@@ -228,6 +230,14 @@ data class LauncherSettings(
     val desktopRows: Int
         get() = desktopGrid.substringAfter("x").toIntOrNull()?.coerceIn(4, 6) ?: 5
 }
+
+data class PlacedWidgetItem(
+    val appWidgetId: Int,
+    val providerPackage: String,
+    val providerClass: String,
+    val pageIndex: Int = 0,
+    val heightDp: Int = 140
+)
 
 data class WidgetInfoItem(
     val label: String,

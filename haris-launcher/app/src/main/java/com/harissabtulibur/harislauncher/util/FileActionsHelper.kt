@@ -77,19 +77,33 @@ object FileActionsHelper {
         }
     }
 
-    fun deleteFile(item: IndexedFileItem): Boolean {
+    fun deleteFile(context: Context? = null, item: IndexedFileItem): Boolean {
         val file = File(item.path)
-        return file.exists() && file.delete()
+        if (file.exists() && file.delete()) return true
+        if (context != null && item.contentUri.startsWith("content://")) {
+            return runCatching {
+                DocumentsContract.deleteDocument(context.contentResolver, Uri.parse(item.contentUri))
+            }.getOrDefault(false)
+        }
+        return false
     }
 
-    fun renameFile(item: IndexedFileItem, newName: String): File? {
-        val file = File(item.path)
-        if (!file.exists()) return null
+    fun renameFile(context: Context? = null, item: IndexedFileItem, newName: String): File? {
         val sanitized = newName.trim()
         if (sanitized.isEmpty()) return null
-        val targetName = if (sanitized.contains('.')) sanitized else "$sanitized.${item.extension}"
-        val target = File(file.parentFile, targetName)
-        return if (file.renameTo(target)) target else null
+        val targetName = if (sanitized.contains('.') || item.extension.isBlank()) sanitized else "$sanitized.${item.extension}"
+        val file = File(item.path)
+        if (file.exists()) {
+            val target = File(file.parentFile, targetName)
+            return if (file.renameTo(target)) target else null
+        }
+        if (context != null && item.contentUri.startsWith("content://")) {
+            val renamedUri = runCatching {
+                DocumentsContract.renameDocument(context.contentResolver, Uri.parse(item.contentUri), targetName)
+            }.getOrNull()
+            if (renamedUri != null) return File(item.path.substringBeforeLast("/", "") + "/" + targetName)
+        }
+        return null
     }
 
     fun formatSize(bytes: Long): String {

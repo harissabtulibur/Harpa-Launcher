@@ -16,27 +16,40 @@ interface FileDao {
         SELECT * FROM indexed_files
         WHERE LOWER(name) LIKE '%' || LOWER(:query) || '%'
            OR LOWER(folderName) LIKE '%' || LOWER(:query) || '%'
+           OR LOWER(path) LIKE '%' || LOWER(:query) || '%'
            OR LOWER(extension) LIKE '%' || LOWER(:query) || '%'
-        ORDER BY dateModified DESC
+        ORDER BY
+            CASE WHEN LOWER(name) LIKE LOWER(:query) || '%' THEN 0
+                 WHEN LOWER(name) LIKE '%' || LOWER(:query) || '%' THEN 1
+                 ELSE 2 END,
+            CASE WHEN folderName LIKE 'SD%' OR folderName LIKE 'USB%' THEN 0 ELSE 1 END,
+            dateModified DESC
         LIMIT :limit
         """
     )
-    suspend fun searchFiles(query: String, limit: Int = 60): List<IndexedFileEntity>
+    suspend fun searchFiles(query: String, limit: Int = 80): List<IndexedFileEntity>
 
     @Query(
         """
         SELECT * FROM indexed_files
         WHERE category = :category
           AND (LOWER(name) LIKE '%' || LOWER(:query) || '%'
-               OR LOWER(folderName) LIKE '%' || LOWER(:query) || '%')
-        ORDER BY dateModified DESC
+               OR LOWER(folderName) LIKE '%' || LOWER(:query) || '%'
+               OR LOWER(path) LIKE '%' || LOWER(:query) || '%'
+               OR LOWER(extension) LIKE '%' || LOWER(:query) || '%')
+        ORDER BY
+            CASE WHEN LOWER(name) LIKE LOWER(:query) || '%' THEN 0
+                 WHEN LOWER(name) LIKE '%' || LOWER(:query) || '%' THEN 1
+                 ELSE 2 END,
+            CASE WHEN folderName LIKE 'SD%' OR folderName LIKE 'USB%' THEN 0 ELSE 1 END,
+            dateModified DESC
         LIMIT :limit
         """
     )
     suspend fun searchFilesByCategory(
         query: String,
         category: String,
-        limit: Int = 60
+        limit: Int = 80
     ): List<IndexedFileEntity>
 
     @Query("SELECT * FROM indexed_files ORDER BY dateModified DESC LIMIT :limit")
@@ -44,6 +57,9 @@ interface FileDao {
 
     @Query("SELECT COUNT(*) FROM indexed_files")
     suspend fun countFiles(): Int
+
+    @Query("SELECT COUNT(*) FROM indexed_files WHERE folderName LIKE 'SD%' OR folderName LIKE 'USB%'")
+    suspend fun countRemovableFiles(): Int
 
     @Query("DELETE FROM indexed_files WHERE path = :path")
     suspend fun deleteByPath(path: String)

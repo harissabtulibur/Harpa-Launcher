@@ -253,6 +253,11 @@
                     <TextView android:id="@+id/valDesktopGrid" style="@style/SettingsRowValue" android:text="5x5" />
                 </LinearLayout>
 
+                <LinearLayout android:id="@+id/rowManageHomePages" style="@style/SettingsRow">
+                    <TextView style="@style/SettingsRowTitle" android:text="Kelola / Hapus Halaman Home" />
+                    <TextView android:id="@+id/valHomePagesCount" style="@style/SettingsRowValue" android:text="1 halaman" />
+                </LinearLayout>
+
                 <LinearLayout style="@style/SettingsRow">
                     <TextView style="@style/SettingsRowTitle" android:text="Snap to Grid (Rapi per kotak)" />
                     <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/switchSnapToGrid" android:layout_width="wrap_content" android:layout_height="wrap_content" />
@@ -677,7 +682,7 @@
 
                 <LinearLayout android:id="@+id/rowAbout" style="@style/SettingsRow" android:layout_marginTop="12dp">
                     <TextView style="@style/SettingsRowTitle" android:text="Tentang Aplikasi" />
-                    <TextView android:id="@+id/valAboutSummary" style="@style/SettingsRowValue" android:text="Harpa Launcher v1.0.1 (2)" />
+                    <TextView android:id="@+id/valAboutSummary" style="@style/SettingsRowValue" android:text="Harpa Launcher v1.0.2 (3)" />
                 </LinearLayout>
             </LinearLayout>
 

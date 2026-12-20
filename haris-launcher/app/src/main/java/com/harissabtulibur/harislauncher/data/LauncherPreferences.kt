@@ -67,6 +67,8 @@ class LauncherPreferences(private val context: Context) {
         val SAF_STORAGE_TREE_URIS = stringSetPreferencesKey("saf_storage_tree_uris")
         val HOME_APPS = stringPreferencesKey("home_apps")
         val HOME_PLACEMENTS_JSON = stringPreferencesKey("home_placements_json")
+        val HOME_PAGE_COUNT = intPreferencesKey("home_page_count")
+        val PLACED_WIDGETS_JSON = stringPreferencesKey("placed_widgets_json")
         val PINNED_ACTIVITIES_JSON = stringPreferencesKey("pinned_activities_json")
         val DOCK_APPS = stringPreferencesKey("dock_apps")
         val FOLDERS_JSON = stringPreferencesKey("folders_json")
@@ -126,6 +128,8 @@ class LauncherPreferences(private val context: Context) {
             safStorageTreeUris = prefs[Keys.SAF_STORAGE_TREE_URIS] ?: emptySet(),
             homeApps = decodeList(prefs[Keys.HOME_APPS]),
             homePlacements = decodeCounts(prefs[Keys.HOME_PLACEMENTS_JSON]),
+            homePageCount = (prefs[Keys.HOME_PAGE_COUNT] ?: 1).coerceIn(1, 8),
+            placedWidgets = decodePlacedWidgets(prefs[Keys.PLACED_WIDGETS_JSON]),
             pinnedActivities = decodePinnedActivities(prefs[Keys.PINNED_ACTIVITIES_JSON]),
             dockApps = decodeList(prefs[Keys.DOCK_APPS]).take(7),
             folders = decodeFolders(prefs[Keys.FOLDERS_JSON]),
@@ -189,6 +193,8 @@ class LauncherPreferences(private val context: Context) {
             prefs[Keys.SAF_STORAGE_TREE_URIS] = settings.safStorageTreeUris
             prefs[Keys.HOME_APPS] = encodeList(settings.homeApps)
             prefs[Keys.HOME_PLACEMENTS_JSON] = encodeCounts(settings.homePlacements)
+            prefs[Keys.HOME_PAGE_COUNT] = settings.homePageCount.coerceIn(1, 8)
+            prefs[Keys.PLACED_WIDGETS_JSON] = encodePlacedWidgets(settings.placedWidgets)
             prefs[Keys.PINNED_ACTIVITIES_JSON] = encodePinnedActivities(settings.pinnedActivities)
             prefs[Keys.DOCK_APPS] = encodeList(settings.dockApps.take(7))
             prefs[Keys.FOLDERS_JSON] = encodeFolders(settings.folders)
@@ -370,6 +376,96 @@ class LauncherPreferences(private val context: Context) {
 
     suspend fun clearSafTreeUris() {
         updateSettings { it.copy(safStorageTreeUris = emptySet()) }
+    }
+
+    suspend fun addHomePage(): Int {
+        var newCount = 1
+        updateSettings { current ->
+            newCount = (current.homePageCount + 1).coerceAtMost(8)
+            current.copy(homePageCount = newCount)
+        }
+        return newCount
+    }
+
+    suspend fun removeHomePage(pageIndex: Int): List<Int> {
+        val deletedWidgetIds = mutableListOf<Int>()
+        updateSettings { current ->
+            val pageSize = (current.desktopColumns * current.desktopRows).coerceAtLeast(16)
+            val maxSlot = current.homePlacements.values.maxOrNull() ?: 0
+            val maxWidgetPage = current.placedWidgets.maxOfOrNull { it.pageIndex } ?: 0
+            val totalPages = maxOf(current.homePageCount, (maxSlot / pageSize) + 1, maxWidgetPage + 1).coerceAtLeast(1)
+            if (totalPages <= 1 || pageIndex !in 0 until totalPages) return@updateSettings current
+
+            val newPlacements = mutableMapOf<String, Int>()
+            current.homePlacements.forEach { (key, slot) ->
+                val p = slot / pageSize
+                val offset = slot % pageSize
+                when {
+                    p < pageIndex -> newPlacements[key] = slot
+                    p == pageIndex -> {
+                        val fallbackPage = (pageIndex - 1).coerceAtLeast(0)
+                        var targetSlot = fallbackPage * pageSize + offset
+                        while (targetSlot in newPlacements.values) targetSlot++
+                        newPlacements[key] = targetSlot
+                    }
+                    else -> newPlacements[key] = (p - 1) * pageSize + offset
+                }
+            }
+
+            val updatedWidgets = current.placedWidgets.map { w ->
+                when {
+                    w.pageIndex < pageIndex -> w
+                    w.pageIndex == pageIndex -> w.copy(pageIndex = (pageIndex - 1).coerceAtLeast(0))
+                    else -> w.copy(pageIndex = w.pageIndex - 1)
+                }
+            }
+
+            current.copy(
+                homePageCount = (totalPages - 1).coerceAtLeast(1),
+                homePlacements = newPlacements,
+                placedWidgets = updatedWidgets
+            )
+        }
+        return deletedWidgetIds
+    }
+
+    suspend fun addPlacedWidget(widget: PlacedWidgetItem) {
+        updateSettings { current ->
+            val filtered = current.placedWidgets.filterNot { it.appWidgetId == widget.appWidgetId }
+            val nextPageCount = maxOf(current.homePageCount, widget.pageIndex + 1).coerceIn(1, 8)
+            current.copy(
+                placedWidgets = filtered + widget,
+                homePageCount = nextPageCount
+            )
+        }
+    }
+
+    suspend fun removePlacedWidget(appWidgetId: Int) {
+        updateSettings { current ->
+            current.copy(placedWidgets = current.placedWidgets.filterNot { it.appWidgetId == appWidgetId })
+        }
+    }
+
+    suspend fun updatePlacedWidgetHeight(appWidgetId: Int, heightDp: Int) {
+        updateSettings { current ->
+            current.copy(
+                placedWidgets = current.placedWidgets.map { w ->
+                    if (w.appWidgetId == appWidgetId) w.copy(heightDp = heightDp.coerceIn(72, 340)) else w
+                }
+            )
+        }
+    }
+
+    suspend fun movePlacedWidgetToPage(appWidgetId: Int, targetPage: Int) {
+        updateSettings { current ->
+            val clamped = targetPage.coerceIn(0, 7)
+            current.copy(
+                placedWidgets = current.placedWidgets.map { w ->
+                    if (w.appWidgetId == appWidgetId) w.copy(pageIndex = clamped) else w
+                },
+                homePageCount = maxOf(current.homePageCount, clamped + 1).coerceIn(1, 8)
+            )
+        }
     }
 
     suspend fun moveItemToSlot(itemKey: String, targetSlot: Int) {
@@ -653,6 +749,41 @@ class LauncherPreferences(private val context: Context) {
                     packageName = pkg,
                     label = obj.optString("label", kw),
                     searchUrlTemplate = obj.optString("url", "")
+                )
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun encodePlacedWidgets(items: List<PlacedWidgetItem>): String {
+        val arr = JSONArray()
+        items.forEach { w ->
+            arr.put(JSONObject().apply {
+                put("id", w.appWidgetId)
+                put("pkg", w.providerPackage)
+                put("cls", w.providerClass)
+                put("page", w.pageIndex)
+                put("heightDp", w.heightDp)
+            })
+        }
+        return arr.toString()
+    }
+
+    private fun decodePlacedWidgets(raw: String?): List<PlacedWidgetItem> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).mapNotNull { i ->
+                val obj = arr.optJSONObject(i) ?: return@mapNotNull null
+                val id = obj.optInt("id", -1)
+                val pkg = obj.optString("pkg")
+                val cls = obj.optString("cls")
+                if (id < 0 || pkg.isBlank() || cls.isBlank()) null
+                else PlacedWidgetItem(
+                    appWidgetId = id,
+                    providerPackage = pkg,
+                    providerClass = cls,
+                    pageIndex = obj.optInt("page", 0).coerceAtLeast(0),
+                    heightDp = obj.optInt("heightDp", 140).coerceIn(72, 340)
                 )
             }
         }.getOrDefault(emptyList())

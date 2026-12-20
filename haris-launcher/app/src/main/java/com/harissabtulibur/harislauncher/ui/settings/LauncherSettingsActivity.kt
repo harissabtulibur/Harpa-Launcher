@@ -223,6 +223,11 @@ class LauncherSettingsActivity : AppCompatActivity() {
 
     private fun bindUI() {
         binding.valDesktopGrid.text = settings.desktopGrid
+        val pageSize = (settings.desktopColumns * settings.desktopRows).coerceAtLeast(16)
+        val maxSlot = settings.homePlacements.values.maxOrNull() ?: 0
+        val maxWidgetPage = settings.placedWidgets.maxOfOrNull { it.pageIndex } ?: 0
+        val effectivePages = maxOf(settings.homePageCount, (maxSlot / pageSize) + 1, maxWidgetPage + 1).coerceIn(1, 8)
+        binding.valHomePagesCount.text = "$effectivePages halaman"
         binding.switchSnapToGrid.isChecked = settings.snapToGrid
         binding.switchClockDraggable.isChecked = settings.homeClockDraggable
         binding.valClockPos.text =
@@ -291,6 +296,7 @@ class LauncherSettingsActivity : AppCompatActivity() {
                 save { it.copy(desktopGrid = chosen) }
             }
         }
+        binding.rowManageHomePages.setOnClickListener { showManageHomePagesDialog() }
         binding.switchSnapToGrid.setOnCheckedChangeListener { _, checked ->
             save { it.copy(snapToGrid = checked) }
         }
@@ -736,6 +742,64 @@ class LauncherSettingsActivity : AppCompatActivity() {
         }
     }
 
+    private fun showManageHomePagesDialog() {
+        val pageSize = (settings.desktopColumns * settings.desktopRows).coerceAtLeast(16)
+        val maxSlot = settings.homePlacements.values.maxOrNull() ?: 0
+        val maxWidgetPage = settings.placedWidgets.maxOfOrNull { it.pageIndex } ?: 0
+        val totalPages = maxOf(settings.homePageCount, (maxSlot / pageSize) + 1, maxWidgetPage + 1).coerceIn(1, 8)
+
+        val options = mutableListOf<String>()
+        for (p in 0 until totalPages) {
+            val iconCount = settings.homePlacements.values.count { (it / pageSize) == p }
+            val widgetCount = settings.placedWidgets.count { it.pageIndex == p }
+            val suffix = if (totalPages > 1) " — Ketuk untuk hapus" else " (utama)"
+            options.add("Halaman ${p + 1} ($iconCount ikon, $widgetCount widget)$suffix")
+        }
+
+        val builder = AlertDialog.Builder(this)
+            .setTitle("Kelola Halaman Home ($totalPages)")
+            .setItems(options.toTypedArray()) { _, idx ->
+                if (totalPages <= 1) {
+                    Toast.makeText(this, "Minimal harus ada 1 halaman Home.", Toast.LENGTH_SHORT).show()
+                    return@setItems
+                }
+                AlertDialog.Builder(this)
+                    .setTitle("Hapus Halaman ${idx + 1}?")
+                    .setMessage("Ikon dan widget di Halaman ${idx + 1} akan dipindahkan otomatis ke halaman sebelumnya agar tidak hilang.")
+                    .setPositiveButton("Hapus") { _, _ ->
+                        lifecycleScope.launch {
+                            preferences.removeHomePage(idx)
+                            settings = preferences.getSettings()
+                            bindUI()
+                            Toast.makeText(
+                                this@LauncherSettingsActivity,
+                                "Halaman ${idx + 1} dihapus.",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
+                    .setNegativeButton("Batal", null)
+                    .show()
+            }
+            .setNegativeButton("Tutup", null)
+
+        if (totalPages < 8) {
+            builder.setPositiveButton("Tambah Halaman") { _, _ ->
+                lifecycleScope.launch {
+                    val count = preferences.addHomePage()
+                    settings = preferences.getSettings()
+                    bindUI()
+                    Toast.makeText(
+                        this@LauncherSettingsActivity,
+                        "Halaman Home ditambahkan (total: $count).",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+        }
+        builder.show()
+    }
+
     private fun refreshStorageVolumes() {
         val volumes = FileIndexer.getConnectedStorageVolumes(this)
         val lines = if (volumes.isEmpty()) {
@@ -861,7 +925,12 @@ class LauncherSettingsActivity : AppCompatActivity() {
     private fun refreshIndexCount() {
         lifecycleScope.launch {
             val count = fileIndexer.getIndexedCount()
-            binding.valIndexCount.text = "$count file terindeks"
+            val removableCount = fileIndexer.getRemovableIndexedCount()
+            binding.valIndexCount.text = if (removableCount > 0) {
+                "$count file terindeks ($removableCount dari SD/OTG)"
+            } else {
+                "$count file terindeks"
+            }
         }
     }
 

@@ -7,6 +7,7 @@ import com.harissabtulibur.harislauncher.data.CustomSearchKeyword
 import com.harissabtulibur.harislauncher.data.DesktopFolder
 import com.harissabtulibur.harislauncher.data.LauncherSettings
 import com.harissabtulibur.harislauncher.data.PinnedActivityItem
+import com.harissabtulibur.harislauncher.data.PlacedWidgetItem
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
@@ -96,6 +97,18 @@ class SettingsExportImportManager(private val context: Context) {
             val placementsObj = JSONObject()
             settings.homePlacements.forEach { (k, v) -> placementsObj.put(k, v) }
             put("homePlacements", placementsObj)
+            put("homePageCount", settings.homePageCount.coerceIn(1, 8))
+            val widgetsArr = JSONArray()
+            settings.placedWidgets.forEach { w ->
+                widgetsArr.put(JSONObject().apply {
+                    put("id", w.appWidgetId)
+                    put("pkg", w.providerPackage)
+                    put("cls", w.providerClass)
+                    put("page", w.pageIndex)
+                    put("heightDp", w.heightDp)
+                })
+            }
+            put("placedWidgets", widgetsArr)
             put("pinnedActivities", pinnedArr)
             put("dockApps", JSONArray(settings.dockApps))
             put("folders", foldersArr)
@@ -228,6 +241,23 @@ class SettingsExportImportManager(private val context: Context) {
             safStorageTreeUris = json.optStringArray("safStorageTreeUris").toSet(),
             homeApps = json.optStringArray("homeApps"),
             homePlacements = placementsMap,
+            homePageCount = json.optInt("homePageCount", 1).coerceIn(1, 8),
+            placedWidgets = (json.optJSONArray("placedWidgets") ?: JSONArray()).let { arr ->
+                (0 until arr.length()).mapNotNull { i ->
+                    val obj = arr.optJSONObject(i) ?: return@mapNotNull null
+                    val id = obj.optInt("id", -1)
+                    val pkg = obj.optString("pkg")
+                    val cls = obj.optString("cls")
+                    if (id < 0 || pkg.isBlank() || cls.isBlank()) null
+                    else PlacedWidgetItem(
+                        appWidgetId = id,
+                        providerPackage = pkg,
+                        providerClass = cls,
+                        pageIndex = obj.optInt("page", 0).coerceAtLeast(0),
+                        heightDp = obj.optInt("heightDp", 140).coerceIn(72, 340)
+                    )
+                }
+            },
             pinnedActivities = pinned,
             dockApps = json.optStringArray("dockApps").take(7),
             folders = folders,

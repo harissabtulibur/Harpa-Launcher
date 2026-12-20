@@ -2,10 +2,16 @@ package com.harissabtulibur.harislauncher
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.app.Dialog
 import android.app.WallpaperManager
+import android.appwidget.AppWidgetHost
+import android.appwidget.AppWidgetHostView
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProviderInfo
 import android.content.BroadcastReceiver
 import android.content.ComponentCallbacks2
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -67,6 +73,7 @@ import com.harissabtulibur.harislauncher.data.IndexedFileItem
 import com.harissabtulibur.harislauncher.data.LauncherPreferences
 import com.harissabtulibur.harislauncher.data.LauncherSettings
 import com.harissabtulibur.harislauncher.data.PinnedActivityItem
+import com.harissabtulibur.harislauncher.data.PlacedWidgetItem
 import com.harissabtulibur.harislauncher.data.SearchFilter
 import com.harissabtulibur.harislauncher.data.SearchResultItem
 import com.harissabtulibur.harislauncher.data.WidgetInfoItem
@@ -169,6 +176,43 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private lateinit var appWidgetManager: AppWidgetManager
+    private lateinit var appWidgetHost: AppWidgetHost
+    private val widgetViewCache = mutableMapOf<Int, AppWidgetHostView>()
+    private var pendingWidgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID
+    private var pendingWidgetProvider: ComponentName? = null
+    private var pendingWidgetPage: Int = 0
+
+    private val widgetBindLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val widgetId = pendingWidgetId
+        val provider = pendingWidgetProvider
+        if (result.resultCode == Activity.RESULT_OK && widgetId != AppWidgetManager.INVALID_APPWIDGET_ID && provider != null) {
+            val info = runCatching { appWidgetManager.getAppWidgetInfo(widgetId) }.getOrNull()
+            if (info != null) {
+                continueWithWidgetConfiguration(widgetId, info)
+            } else {
+                cleanupPendingWidget()
+            }
+        } else {
+            cleanupPendingWidget()
+        }
+    }
+
+    private val widgetConfigLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val widgetId = pendingWidgetId
+        val provider = pendingWidgetProvider
+        if (result.resultCode == Activity.RESULT_OK && widgetId != AppWidgetManager.INVALID_APPWIDGET_ID && provider != null) {
+            val info = runCatching { appWidgetManager.getAppWidgetInfo(widgetId) }.getOrNull()
+            finalizePlacedWidget(widgetId, provider, info)
+        } else {
+            cleanupPendingWidget()
+        }
+    }
+
     private val runtimePermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { results ->
@@ -198,6 +242,9 @@ class MainActivity : AppCompatActivity() {
             onOpenSearch = { openUnifiedSearch() }
         )
 
+        appWidgetManager = AppWidgetManager.getInstance(this)
+        appWidgetHost = AppWidgetHost(this, APPWIDGET_HOST_ID)
+
         setupAdapters()
         setupDockDragReorder()
         setupDraggableClock()
@@ -223,6 +270,16 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        runCatching { appWidgetHost.startListening() }
+    }
+
+    override fun onStop() {
+        runCatching { appWidgetHost.stopListening() }
+        super.onStop()
+    }
+
     override fun onResume() {
         super.onResume()
         updateHomeClock()
@@ -232,6 +289,14 @@ class MainActivity : AppCompatActivity() {
         autoIndexOnFirstPermissionGrant()
         if (currentSettings.fileSearchEnabled) {
             fileIndexer.registerObserver(currentSettings.indexedFolders, currentSettings.safStorageTreeUris)
+            lifecycleScope.launch {
+                val count = runCatching { fileIndexer.getIndexedCount() }.getOrDefault(0)
+                val hasRemovableMounted = FileIndexer.getConnectedStorageVolumes(this@MainActivity).any { it.isRemovable && it.isMounted }
+                val remCount = if (hasRemovableMounted) runCatching { fileIndexer.getRemovableIndexedCount() }.getOrDefault(0) else -1
+                if (count == 0 || (hasRemovableMounted && remCount == 0)) {
+                    fileIndexer.indexAllMedia(currentSettings.indexedFolders, currentSettings.safStorageTreeUris)
+                }
+            }
         }
         recoverFromBlankIfNeeded()
     }
@@ -264,6 +329,7 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         hideLoadingPopup()
         dismissActiveDialogs()
+        widgetViewCache.clear()
         super.onDestroy()
     }
 
@@ -462,16 +528,29 @@ class MainActivity : AppCompatActivity() {
                     preferences.moveItemToSlot(itemKey, targetSlot)
                 }
             },
-            onEmptyLongClick = { rawX, rawY -> openRadialHud(rawX, rawY) }
+            onEmptyLongClick = { rawX, rawY -> openRadialHud(rawX, rawY) },
+            onAddHomePage = {
+                lifecycleScope.launch {
+                    val newCount = preferences.addHomePage()
+                    binding.desktopViewPager.post {
+                        binding.desktopViewPager.setCurrentItem((newCount - 1).coerceAtLeast(0), true)
+                    }
+                    Toast.makeText(this@MainActivity, "Halaman Home $newCount ditambahkan.", Toast.LENGTH_SHORT).show()
+                }
+            },
+            widgetViewProvider = { widgetItem -> getOrCreateWidgetView(widgetItem) },
+            onWidgetOptionsClick = { widgetItem -> showWidgetOptionsDialog(widgetItem) }
         )
         binding.desktopViewPager.offscreenPageLimit = 1
         binding.desktopViewPager.adapter = desktopAdapter
         binding.desktopViewPager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
             override fun onPageSelected(position: Int) {
                 super.onPageSelected(position)
-                renderPageIndicators(position, desktopAdapter.itemCount)
-                if (currentSettings.wallpaperScrolling && desktopAdapter.itemCount > 1) {
-                    val offset = position.toFloat() / (desktopAdapter.itemCount - 1).coerceAtLeast(1)
+                renderPageIndicators(position, desktopAdapter.getRealPageCount())
+                val realCount = desktopAdapter.getRealPageCount()
+                if (currentSettings.wallpaperScrolling && realCount > 1) {
+                    val clampedPos = position.coerceAtMost(realCount - 1)
+                    val offset = clampedPos.toFloat() / (realCount - 1).coerceAtLeast(1)
                     runCatching {
                         WallpaperManager.getInstance(this@MainActivity)
                             .setWallpaperOffsets(binding.root.windowToken, offset, 0.5f)
@@ -508,11 +587,7 @@ class MainActivity : AppCompatActivity() {
 
         widgetsAdapter = WidgetsAdapter(
             onWidgetClick = { widget ->
-                Toast.makeText(
-                    this,
-                    "Widget ${widget.label} (${widget.minWidthDp}x${widget.minHeightDp}dp) siap ditambahkan.",
-                    Toast.LENGTH_SHORT
-                ).show()
+                beginAddWidget(widget)
             }
         )
         binding.drawerLayout.drawerWidgetsRecyclerView.apply {
@@ -642,6 +717,7 @@ class MainActivity : AppCompatActivity() {
         val holdRunnable = Runnable {
             if (currentSettings.homeClockDraggable) {
                 isDraggingClock = true
+                binding.homeClockContainer.isActivated = true
                 binding.homeClockContainer.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                 binding.homeClockContainer.parent?.requestDisallowInterceptTouchEvent(true)
             }
@@ -672,6 +748,7 @@ class MainActivity : AppCompatActivity() {
                             holdHandler.removeCallbacks(holdRunnable)
                             isDraggingClock = true
                         }
+                        container.isActivated = true
                         moved = true
                         container.parent?.requestDisallowInterceptTouchEvent(true)
                         val maxX = (binding.desktopTouchOverlay.width - container.width).coerceAtLeast(0).toFloat()
@@ -683,6 +760,8 @@ class MainActivity : AppCompatActivity() {
                 }
                 MotionEvent.ACTION_UP -> {
                     holdHandler.removeCallbacks(holdRunnable)
+                    container.isActivated = false
+                    container.isPressed = false
                     container.parent?.requestDisallowInterceptTouchEvent(false)
                     if (isDraggingClock || moved) {
                         val finalX = container.translationX.toInt()
@@ -698,6 +777,8 @@ class MainActivity : AppCompatActivity() {
                 }
                 MotionEvent.ACTION_CANCEL -> {
                     holdHandler.removeCallbacks(holdRunnable)
+                    container.isActivated = false
+                    container.isPressed = false
                     container.parent?.requestDisallowInterceptTouchEvent(false)
                     isDraggingClock = false
                     moved = false
@@ -1186,6 +1267,8 @@ class MainActivity : AppCompatActivity() {
                     currentSettings.snapToGrid != settings.snapToGrid ||
                     currentSettings.homeApps != settings.homeApps ||
                     currentSettings.homePlacements != settings.homePlacements ||
+                    currentSettings.homePageCount != settings.homePageCount ||
+                    currentSettings.placedWidgets != settings.placedWidgets ||
                     currentSettings.pinnedActivities != settings.pinnedActivities ||
                     currentSettings.folders != settings.folders ||
                     currentSettings.dockApps != settings.dockApps
@@ -1346,13 +1429,21 @@ class MainActivity : AppCompatActivity() {
         }
 
         val maxSlot = slottedItems.keys.maxOrNull() ?: 0
-        val pageCount = ((maxSlot / pageSize) + 1).coerceAtLeast(1)
+        val maxWidgetPage = currentSettings.placedWidgets.maxOfOrNull { it.pageIndex } ?: 0
+        val pageCount = maxOf(
+            currentSettings.homePageCount,
+            (maxSlot / pageSize) + 1,
+            maxWidgetPage + 1
+        ).coerceIn(1, 8)
         val pages = (0 until pageCount).map { pageIdx ->
             val base = pageIdx * pageSize
             (0 until pageSize).map { offset ->
                 val globalSlot = base + offset
                 slottedItems[globalSlot] ?: DesktopItem.EmptySlot(globalSlot)
             }
+        }
+        val widgetsByPage = currentSettings.placedWidgets.groupBy { w ->
+            w.pageIndex.coerceIn(0, pageCount - 1)
         }
 
         desktopAdapter.updateData(
@@ -1361,7 +1452,9 @@ class MainActivity : AppCompatActivity() {
             rows = currentSettings.desktopRows,
             iconSizePercent = currentSettings.iconSize,
             showLabels = currentSettings.showLabels,
-            snapToGrid = currentSettings.snapToGrid
+            snapToGrid = currentSettings.snapToGrid,
+            widgetsByPage = widgetsByPage,
+            showAddPage = pageCount < 8
         )
         renderPageIndicators(binding.desktopViewPager.currentItem, pages.size)
 
@@ -1491,10 +1584,11 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun renderPageIndicators(selected: Int, total: Int) {
+    private fun renderPageIndicators(selected: Int, totalRealPages: Int) {
         val container = binding.pageIndicatorContainer
         container.removeAllViews()
-        val count = total.coerceAtLeast(1)
+        val count = totalRealPages.coerceAtLeast(1)
+        val showAddDot = count < 8
         for (i in 0 until count) {
             val dot = View(this).apply {
                 val size = if (i == selected) dp(8) else dp(6)
@@ -1508,6 +1602,16 @@ class MainActivity : AppCompatActivity() {
                 )
             }
             container.addView(dot)
+        }
+        if (showAddDot) {
+            val plus = TextView(this).apply {
+                text = "+"
+                textSize = 11f
+                includeFontPadding = false
+                setTextColor(if (selected >= count) Color.WHITE else Color.parseColor("#99FFFFFF"))
+                setPadding(dp(4), 0, dp(4), 0)
+            }
+            container.addView(plus)
         }
     }
 
@@ -1754,10 +1858,17 @@ class MainActivity : AppCompatActivity() {
                         SearchFilter.AUDIO -> FileCategory.AUDIO
                         else -> null
                     }
-                    val files = runCatching { fileIndexer.search(query, fileCategory) }.getOrDefault(emptyList())
+                    val files = runCatching {
+                        fileIndexer.search(
+                            query = query,
+                            category = fileCategory,
+                            safTreeUris = currentSettings.safStorageTreeUris
+                        )
+                    }.getOrDefault(emptyList())
                     if (files.isNotEmpty()) {
-                        results.add(SearchResultItem.Header("File Lokal", files.size))
-                        files.take(25).forEach { results.add(SearchResultItem.FileEntry(it)) }
+                        val fileCap = if (activeFilter == SearchFilter.FILES) 45 else 25
+                        results.add(SearchResultItem.Header("File Lokal · SD/OTG", files.size))
+                        files.take(fileCap).forEach { results.add(SearchResultItem.FileEntry(it)) }
                     }
                 }
 
@@ -2382,14 +2493,14 @@ class MainActivity : AppCompatActivity() {
                 .setTitle("Hapus File")
                 .setMessage("Yakin ingin menghapus ${file.name}?")
                 .setPositiveButton("Hapus") { _, _ ->
-                    if (FileActionsHelper.deleteFile(file)) {
+                    if (FileActionsHelper.deleteFile(this, file)) {
                         lifecycleScope.launch {
                             fileIndexer.deleteFileRecord(file.path)
                             performUnifiedSearch(binding.searchOverlay.searchInput.text?.toString().orEmpty())
                         }
                         Toast.makeText(this, "File dihapus.", Toast.LENGTH_SHORT).show()
                     } else {
-                        Toast.makeText(this, "Gagal menghapus file. Pastikan izin All Files aktif.", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this, "Gagal menghapus file. Pastikan izin All Files / SAF aktif.", Toast.LENGTH_SHORT).show()
                     }
                 }
                 .setNegativeButton("Batal", null)
@@ -2402,7 +2513,7 @@ class MainActivity : AppCompatActivity() {
                 .setTitle("Ganti Nama File")
                 .setView(input)
                 .setPositiveButton("Simpan") { _, _ ->
-                    val renamed = FileActionsHelper.renameFile(file, input.text.toString())
+                    val renamed = FileActionsHelper.renameFile(this, file, input.text.toString())
                     if (renamed != null) {
                         lifecycleScope.launch {
                             fileIndexer.renameFileRecord(file.path, renamed.name, renamed.absolutePath)
@@ -2588,5 +2699,162 @@ class MainActivity : AppCompatActivity() {
         imm.hideSoftInputFromWindow(view.windowToken, 0)
     }
 
+    private fun beginAddWidget(widget: WidgetInfoItem) {
+        val provider = ComponentName(widget.packageName, widget.className)
+        val appWidgetId = runCatching { appWidgetHost.allocateAppWidgetId() }.getOrElse {
+            Toast.makeText(this, "Gagal mengalokasikan ID widget.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        pendingWidgetId = appWidgetId
+        pendingWidgetProvider = provider
+        val realCount = desktopAdapter.getRealPageCount().coerceAtLeast(1)
+        pendingWidgetPage = binding.desktopViewPager.currentItem.coerceIn(0, realCount - 1)
+
+        val bound = runCatching {
+            appWidgetManager.bindAppWidgetIdIfAllowed(appWidgetId, provider)
+        }.getOrDefault(false)
+
+        if (bound) {
+            val info = runCatching { appWidgetManager.getAppWidgetInfo(appWidgetId) }.getOrNull()
+            if (info != null) {
+                continueWithWidgetConfiguration(appWidgetId, info)
+            } else {
+                finalizePlacedWidget(appWidgetId, provider, null)
+            }
+        } else {
+            val bindIntent = Intent(AppWidgetManager.ACTION_APPWIDGET_BIND).apply {
+                putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+                putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, provider)
+            }
+            runCatching {
+                widgetBindLauncher.launch(bindIntent)
+            }.onFailure {
+                cleanupPendingWidget()
+                Toast.makeText(this, "Perangkat menolak izin pemasangan widget ini.", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun continueWithWidgetConfiguration(appWidgetId: Int, info: AppWidgetProviderInfo) {
+        val provider = info.provider ?: pendingWidgetProvider ?: run {
+            cleanupPendingWidget()
+            return
+        }
+        if (info.configure != null) {
+            val configIntent = Intent(AppWidgetManager.ACTION_APPWIDGET_CONFIGURE).apply {
+                component = info.configure
+                putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+            }
+            val launched = runCatching {
+                widgetConfigLauncher.launch(configIntent)
+            }.isSuccess
+            if (!launched) {
+                finalizePlacedWidget(appWidgetId, provider, info)
+            }
+        } else {
+            finalizePlacedWidget(appWidgetId, provider, info)
+        }
+    }
+
+    private fun finalizePlacedWidget(appWidgetId: Int, provider: ComponentName, info: AppWidgetProviderInfo?) {
+        val rawMinH = info?.minHeight ?: 0
+        val density = resources.displayMetrics.density.coerceAtLeast(1f)
+        val estimatedDp = if (rawMinH > 0) (rawMinH / density).toInt() else 132
+        val targetHeightDp = estimatedDp.coerceIn(96, 260)
+        val targetPage = pendingWidgetPage
+
+        pendingWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID
+        pendingWidgetProvider = null
+
+        val placed = PlacedWidgetItem(
+            appWidgetId = appWidgetId,
+            providerPackage = provider.packageName,
+            providerClass = provider.className,
+            pageIndex = targetPage,
+            heightDp = targetHeightDp
+        )
+        lifecycleScope.launch {
+            preferences.addPlacedWidget(placed)
+            if (isDrawerOpen) closeDrawer()
+            binding.desktopViewPager.post {
+                binding.desktopViewPager.setCurrentItem(targetPage, false)
+            }
+            Toast.makeText(this@MainActivity, "Widget dipasang di Halaman ${targetPage + 1}.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun cleanupPendingWidget() {
+        val id = pendingWidgetId
+        pendingWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID
+        pendingWidgetProvider = null
+        if (id != AppWidgetManager.INVALID_APPWIDGET_ID) {
+            runCatching { appWidgetHost.deleteAppWidgetId(id) }
+        }
+    }
+
+    private fun getOrCreateWidgetView(item: PlacedWidgetItem): AppWidgetHostView? {
+        widgetViewCache[item.appWidgetId]?.let { return it }
+        val info = runCatching { appWidgetManager.getAppWidgetInfo(item.appWidgetId) }.getOrNull() ?: return null
+        val hostView = runCatching {
+            appWidgetHost.createView(this, item.appWidgetId, info)
+        }.getOrNull() ?: return null
+        hostView.setAppWidget(item.appWidgetId, info)
+        widgetViewCache[item.appWidgetId] = hostView
+        return hostView
+    }
+
+    private fun showWidgetOptionsDialog(item: PlacedWidgetItem) {
+        val options = arrayOf(
+            "Ubah Tinggi Widget",
+            "Pindah ke Halaman Lain",
+            "Hapus Widget"
+        )
+        AlertDialog.Builder(this)
+            .setTitle("Opsi Widget")
+            .setItems(options) { _, idx ->
+                when (idx) {
+                    0 -> {
+                        val sizeLabels = arrayOf("Pendek (96 dp)", "Sedang (144 dp)", "Besar (200 dp)", "Ekstra Besar (260 dp)")
+                        val sizeValues = arrayOf(96, 144, 200, 260)
+                        AlertDialog.Builder(this)
+                            .setTitle("Tinggi Widget")
+                            .setItems(sizeLabels) { _, sIdx ->
+                                lifecycleScope.launch {
+                                    preferences.updatePlacedWidgetHeight(item.appWidgetId, sizeValues[sIdx])
+                                }
+                            }
+                            .show()
+                    }
+                    1 -> {
+                        val total = desktopAdapter.getRealPageCount().coerceAtLeast(1)
+                        val pageLabels = (0 until total).map { "Halaman ${it + 1}" }.toTypedArray()
+                        AlertDialog.Builder(this)
+                            .setTitle("Pindahkan Widget")
+                            .setItems(pageLabels) { _, target ->
+                                lifecycleScope.launch {
+                                    preferences.movePlacedWidgetToPage(item.appWidgetId, target)
+                                    binding.desktopViewPager.setCurrentItem(target, true)
+                                }
+                            }
+                            .show()
+                    }
+                    2 -> {
+                        widgetViewCache.remove(item.appWidgetId)
+                        runCatching { appWidgetHost.deleteAppWidgetId(item.appWidgetId) }
+                        lifecycleScope.launch {
+                            preferences.removePlacedWidget(item.appWidgetId)
+                            Toast.makeText(this@MainActivity, "Widget dihapus.", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            }
+            .setNegativeButton("Tutup", null)
+            .show()
+    }
+
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    companion object {
+        private const val APPWIDGET_HOST_ID = 2048
+    }
 }

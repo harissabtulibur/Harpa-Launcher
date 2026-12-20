@@ -11,7 +11,7 @@ const COMMANDS = [
     title: '1. Push Project ke GitHub',
     code: `git init
 git add .
-git commit -m "Release: Harpa Launcher v1.0.1"
+git commit -m "Release: Harpa Launcher v1.0.2"
 git branch -M main
 git remote add origin https://github.com/harissabtulibur/Harpa-Launcher.git
 git push -u origin main`,
@@ -148,7 +148,7 @@ export function SetupGuideView({ onDownloadZip }: SetupGuideViewProps) {
             Tentang Aplikasi
           </h3>
           <div className="text-[#475569] dark:text-[#CBD5E1]"><strong>Nama Aplikasi:</strong> Harpa Launcher</div>
-          <div className="text-[#475569] dark:text-[#CBD5E1]"><strong>Versi:</strong> 1.0.1 (2)</div>
+          <div className="text-[#475569] dark:text-[#CBD5E1]"><strong>Versi:</strong> 1.0.2 (3)</div>
           <div className="text-[#475569] dark:text-[#CBD5E1]"><strong>Author:</strong> harissabtulibur</div>
           <div className="text-[#64748B] text-xs leading-relaxed pt-1">
             Launcher Android ringan dan cepat dengan integrasi File Search, System Setting

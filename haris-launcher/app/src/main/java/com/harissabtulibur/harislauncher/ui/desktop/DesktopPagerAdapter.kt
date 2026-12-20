@@ -19,7 +19,14 @@ import com.harissabtulibur.harislauncher.R
 import com.harissabtulibur.harislauncher.data.AppInfo
 import com.harissabtulibur.harislauncher.data.DesktopFolder
 import com.harissabtulibur.harislauncher.data.DesktopItem
+import android.appwidget.AppWidgetHostView
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.view.Gravity
+import android.widget.FrameLayout
+import android.widget.LinearLayout
 import com.harissabtulibur.harislauncher.data.PinnedActivityItem
+import com.harissabtulibur.harislauncher.data.PlacedWidgetItem
 
 class DesktopPagerAdapter(
     private val onAppClick: (AppInfo) -> Unit,
@@ -30,10 +37,15 @@ class DesktopPagerAdapter(
     private val onFolderLongClick: (DesktopFolder, List<AppInfo>) -> Unit,
     private val onMergeIntoFolder: (sourcePkg: String, targetPkg: String) -> Unit,
     private val onMoveToSlot: (itemKey: String, targetSlot: Int) -> Unit,
-    private val onEmptyLongClick: (rawX: Float, rawY: Float) -> Unit
-) : RecyclerView.Adapter<DesktopPagerAdapter.PageViewHolder>() {
+    private val onEmptyLongClick: (rawX: Float, rawY: Float) -> Unit,
+    private val onAddHomePage: () -> Unit = {},
+    private val widgetViewProvider: (PlacedWidgetItem) -> AppWidgetHostView? = { null },
+    private val onWidgetOptionsClick: (PlacedWidgetItem) -> Unit = {}
+) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
     private var pages: List<List<DesktopItem>> = listOf(emptyList())
+    private var widgetsByPage: Map<Int, List<PlacedWidgetItem>> = emptyMap()
+    private var showAddPage: Boolean = true
     private var columns: Int = 5
     private var rows: Int = 5
     private var iconSizePercent: Int = 100
@@ -48,7 +60,9 @@ class DesktopPagerAdapter(
         rows: Int = 5,
         iconSizePercent: Int,
         showLabels: Boolean,
-        snapToGrid: Boolean = true
+        snapToGrid: Boolean = true,
+        widgetsByPage: Map<Int, List<PlacedWidgetItem>> = emptyMap(),
+        showAddPage: Boolean = true
     ) {
         this.pages = pages
         this.columns = columns.coerceIn(4, 6)
@@ -56,36 +70,65 @@ class DesktopPagerAdapter(
         this.iconSizePercent = iconSizePercent.coerceIn(80, 140)
         this.showLabels = showLabels
         this.snapToGrid = snapToGrid
+        this.widgetsByPage = widgetsByPage
+        this.showAddPage = showAddPage
         notifyDataSetChanged()
     }
+
+    fun getRealPageCount(): Int = pages.size
 
     fun updateBadges(counts: Map<String, Int>, enabled: Boolean) {
         if (this.badgeCounts == counts && this.badgesEnabled == enabled) return
         this.badgeCounts = counts
         this.badgesEnabled = enabled
-        notifyItemRangeChanged(0, itemCount, PAYLOAD_BADGE)
+        notifyItemRangeChanged(0, pages.size, PAYLOAD_BADGE)
     }
 
-    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): PageViewHolder {
-        val view = LayoutInflater.from(parent.context).inflate(R.layout.page_desktop_grid, parent, false)
-        return PageViewHolder(view)
+    override fun getItemViewType(position: Int): Int {
+        return if (showAddPage && position == pages.size) VIEW_TYPE_ADD_PAGE else VIEW_TYPE_DESKTOP_PAGE
     }
 
-    override fun onBindViewHolder(holder: PageViewHolder, position: Int) {
-        holder.bind(pages[position])
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+        val inflater = LayoutInflater.from(parent.context)
+        return if (viewType == VIEW_TYPE_ADD_PAGE) {
+            val view = inflater.inflate(R.layout.page_add_home, parent, false)
+            AddPageViewHolder(view)
+        } else {
+            val view = inflater.inflate(R.layout.page_desktop_grid, parent, false)
+            PageViewHolder(view)
+        }
     }
 
-    override fun onBindViewHolder(holder: PageViewHolder, position: Int, payloads: MutableList<Any>) {
-        if (payloads.isNotEmpty() && payloads.all { it == PAYLOAD_BADGE }) {
+    override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+        if (holder is AddPageViewHolder) {
+            holder.bind()
+        } else if (holder is PageViewHolder) {
+            holder.bind(pages[position], widgetsByPage[position].orEmpty())
+        }
+    }
+
+    override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int, payloads: MutableList<Any>) {
+        if (holder is PageViewHolder && payloads.isNotEmpty() && payloads.all { it == PAYLOAD_BADGE }) {
             holder.refreshBadges()
             return
         }
-        holder.bind(pages[position])
+        onBindViewHolder(holder, position)
     }
 
-    override fun getItemCount(): Int = pages.size
+    override fun getItemCount(): Int = pages.size + if (showAddPage) 1 else 0
+
+    inner class AddPageViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
+        private val addButton: View = itemView.findViewById(R.id.addHomePageButton)
+        fun bind() {
+            addButton.setOnClickListener {
+                it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                onAddHomePage()
+            }
+        }
+    }
 
     inner class PageViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
+        private val widgetsContainer: LinearLayout = itemView.findViewById(R.id.pageWidgetsContainer)
         private val recyclerView: RecyclerView = itemView.findViewById(R.id.desktopGridRecyclerView)
         private val gridAdapter = DesktopGridAdapter()
         private var currentCols = -1
@@ -127,7 +170,67 @@ class DesktopPagerAdapter(
             }
         }
 
-        fun bind(items: List<DesktopItem>) {
+        fun bind(items: List<DesktopItem>, pageWidgets: List<PlacedWidgetItem>) {
+            // Render placed Android widgets cleanly above app grid on this page
+            widgetsContainer.removeAllViews()
+            if (pageWidgets.isEmpty()) {
+                widgetsContainer.visibility = View.GONE
+            } else {
+                widgetsContainer.visibility = View.VISIBLE
+                pageWidgets.forEach { widgetItem ->
+                    val hostView = widgetViewProvider(widgetItem) ?: return@forEach
+                    (hostView.parent as? ViewGroup)?.removeView(hostView)
+
+                    val card = FrameLayout(itemView.context).apply {
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            dp(widgetItem.heightDp.coerceIn(72, 340))
+                        ).apply {
+                            bottomMargin = dp(8)
+                        }
+                        background = GradientDrawable().apply {
+                            cornerRadius = dp(14).toFloat()
+                            setColor(Color.parseColor("#18000000"))
+                        }
+                        clipToOutline = true
+                        setOnLongClickListener {
+                            it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                            onWidgetOptionsClick(widgetItem)
+                            true
+                        }
+                    }
+
+                    hostView.layoutParams = FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                    card.addView(hostView)
+
+                    val menuBtn = TextView(itemView.context).apply {
+                        text = "•••"
+                        textSize = 11f
+                        setTextColor(Color.WHITE)
+                        gravity = Gravity.CENTER
+                        setPadding(dp(8), dp(2), dp(8), dp(2))
+                        background = GradientDrawable().apply {
+                            cornerRadius = dp(10).toFloat()
+                            setColor(Color.parseColor("#66000000"))
+                        }
+                        layoutParams = FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                            Gravity.TOP or Gravity.END
+                        ).apply {
+                            topMargin = dp(4)
+                            marginEnd = dp(4)
+                        }
+                        setOnClickListener { onWidgetOptionsClick(widgetItem) }
+                    }
+                    card.addView(menuBtn)
+                    widgetsContainer.addView(card)
+                }
+            }
+
             // Reuse LayoutManager & Adapter to eliminate scroll jank and GC churn!
             if (currentCols != columns || recyclerView.layoutManager == null) {
                 currentCols = columns
@@ -497,6 +600,8 @@ class DesktopPagerAdapter(
     }
 
     companion object {
+        private const val VIEW_TYPE_DESKTOP_PAGE = 0
+        private const val VIEW_TYPE_ADD_PAGE = 1
         private const val TYPE_EMPTY = 0
         private const val TYPE_APP = 1
         private const val TYPE_FOLDER = 2

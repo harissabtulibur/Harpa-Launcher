@@ -1,0 +1,23 @@
+#!/bin/sh
+# Gradle wrapper bootstrap script for Haris Launcher
+APP_HOME="$(cd "$(dirname "$0")" && pwd -P)"
+CLASSPATH="$APP_HOME/gradle/wrapper/gradle-wrapper.jar"
+
+if [ -n "$JAVA_HOME" ] && [ -x "$JAVA_HOME/bin/java" ]; then
+  JAVACMD="$JAVA_HOME/bin/java"
+else
+  JAVACMD="java"
+fi
+
+if [ ! -f "$CLASSPATH" ]; then
+  echo "Downloading gradle-wrapper.jar or running system gradle..."
+  if command -v gradle >/dev/null 2>&1; then
+    exec gradle "$@"
+  else
+    echo "Error: gradle-wrapper.jar not found and system gradle is unavailable."
+    echo "Run 'gradle wrapper --gradle-version 8.7' in Android Studio or local shell."
+    exit 1
+  fi
+fi
+
+exec "$JAVACMD" -classpath "$CLASSPATH" org.gradle.wrapper.GradleWrapperMain "$@"

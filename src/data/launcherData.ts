@@ -1,0 +1,249 @@
+export type SearchFilter =
+  | 'Semua'
+  | 'Apps'
+  | 'Files'
+  | 'Images'
+  | 'Video'
+  | 'Docs'
+  | 'Audio'
+  | 'Settings';
+
+export const SEARCH_FILTERS: SearchFilter[] = [
+  'Semua',
+  'Apps',
+  'Files',
+  'Images',
+  'Video',
+  'Docs',
+  'Audio',
+  'Settings',
+];
+
+export const WALLPAPERS = [
+  {
+    id: 'alpine',
+    label: 'Alpine Dusk',
+    url: '/src/assets/images/wallpaper_alpine_dusk_1797745330977.jpg',
+    isDark: true,
+  },
+  {
+    id: 'coastal',
+    label: 'Coastal Mist',
+    url: '/src/assets/images/wallpaper_coastal_mist_1797745332126.jpg',
+    isDark: false,
+  },
+  {
+    id: 'arch',
+    label: 'Architectural Light',
+    url: '/src/assets/images/wallpaper_architectural_light_1797745334874.jpg',
+    isDark: false,
+  },
+];
+
+export interface MockApp {
+  label: string;
+  packageName: string;
+  versionName: string;
+  color: string;
+  iconKey: string;
+  shortcuts: string[];
+}
+
+export const INITIAL_APPS: MockApp[] = [
+  { label: 'Telepon', packageName: 'com.android.dialer', versionName: '14.2', color: '#16A34A', iconKey: 'phone', shortcuts: ['Panggil Favorit', 'Riwayat Panggilan'] },
+  { label: 'Pesan', packageName: 'com.google.android.apps.messaging', versionName: '2026.1', color: '#2563EB', iconKey: 'message', shortcuts: ['Pesan Baru', 'Pesan Belum Dibaca'] },
+  { label: 'Chrome', packageName: 'com.android.chrome', versionName: '132.0', color: '#EA4335', iconKey: 'globe', shortcuts: ['Tab Baru', 'Tab Samaran'] },
+  { label: 'Kamera', packageName: 'com.android.camera2', versionName: '9.4', color: '#334155', iconKey: 'camera', shortcuts: ['Ambil Selfie', 'Rekam Video'] },
+  { label: 'Galeri', packageName: 'com.google.android.apps.photos', versionName: '6.98', color: '#0284C7', iconKey: 'image', shortcuts: ['Tangkapan Layar', 'Favorit'] },
+  { label: 'File Saya', packageName: 'com.google.android.documentsui', versionName: '14.0', color: '#D97706', iconKey: 'folder', shortcuts: ['Download', 'Dokumen Terbaru'] },
+  { label: 'Musik', packageName: 'com.google.android.apps.youtube.music', versionName: '7.28', color: '#DC2626', iconKey: 'music', shortcuts: ['Putar Terakhir', 'Unduhan'] },
+  { label: 'Kalender', packageName: 'com.google.android.calendar', versionName: '2026.4', color: '#1D4ED8', iconKey: 'calendar', shortcuts: ['Jadwal Baru', 'Agenda Hari Ini'] },
+  { label: 'Jam', packageName: 'com.google.android.deskclock', versionName: '7.9', color: '#475569', iconKey: 'clock', shortcuts: ['Setel Alarm', 'Mulai Timer'] },
+  { label: 'Kalkulator', packageName: 'com.google.android.calculator', versionName: '8.7', color: '#0F766E', iconKey: 'calculator', shortcuts: ['Riwayat Hitung'] },
+  { label: 'Catatan', packageName: 'com.google.android.keep', versionName: '5.24', color: '#CA8A04', iconKey: 'note', shortcuts: ['Catatan Baru', 'Daftar Centang'] },
+  { label: 'Peta', packageName: 'com.google.android.apps.maps', versionName: '11.150', color: '#15803D', iconKey: 'map', shortcuts: ['Navigasi Rumah', 'SPBU Terdekat'] },
+  { label: 'Kontak', packageName: 'com.google.android.contacts', versionName: '4.42', color: '#2563EB', iconKey: 'users', shortcuts: ['Tambah Kontak'] },
+  { label: 'Email', packageName: 'com.google.android.gm', versionName: '2026.2', color: '#B91C1C', iconKey: 'mail', shortcuts: ['Tulis Email', 'Kotak Masuk'] },
+  { label: 'WhatsApp', packageName: 'com.whatsapp', versionName: '2.26.2', color: '#16A34A', iconKey: 'chat', shortcuts: ['Chat Baru', 'Status'] },
+  { label: 'GitHub', packageName: 'com.github.android', versionName: '1.170', color: '#111827', iconKey: 'code', shortcuts: ['Notifikasi', 'Repository'] },
+  { label: 'Terminal', packageName: 'com.termux', versionName: '0.118', color: '#1E293B', iconKey: 'terminal', shortcuts: ['Sesi Baru'] },
+  { label: 'Setelan', packageName: 'com.android.settings', versionName: '14.0', color: '#4B5563', iconKey: 'settings', shortcuts: ['Wi-Fi', 'Baterai', 'Penyimpanan'] },
+  { label: 'Play Store', packageName: 'com.android.vending', versionName: '44.2', color: '#0891B2', iconKey: 'bag', shortcuts: ['Aplikasi Saya', 'Update'] },
+  { label: 'Radio', packageName: 'com.android.fmradio', versionName: '4.1', color: '#64748B', iconKey: 'radio', shortcuts: ['Saluran Tersimpan'] },
+];
+
+export interface NovaActionDef {
+  id: string;
+  title: string;
+  subtitle: string;
+  keywords: string[];
+}
+
+export const NOVA_ACTIONS: NovaActionDef[] = [
+  { id: 'app_drawer', title: 'App Drawer', subtitle: 'Buka laci seluruh aplikasi', keywords: ['drawer', 'apps', 'laci'] },
+  { id: 'lock_screen', title: 'Lock Screen', subtitle: 'Kunci layar segera', keywords: ['lock', 'kunci', 'sleep'] },
+  { id: 'expand_notifications', title: 'Expand Notifications', subtitle: 'Tarik panel notifikasi', keywords: ['notif', 'notification', 'notifikasi', 'panel'] },
+  { id: 'expand_quick_settings', title: 'Expand Quick Settings', subtitle: 'Buka setelan cepat sistem', keywords: ['quick', 'qs', 'setelan cepat', 'toggle'] },
+  { id: 'recent_apps', title: 'Recent Apps', subtitle: 'Tampilkan aplikasi terbaru', keywords: ['recent', 'overview', 'terbaru'] },
+  { id: 'screenshot', title: 'Screenshot', subtitle: 'Ambil tangkapan layar', keywords: ['screenshot', 'ss', 'tangkap'] },
+  { id: 'toggle_wifi', title: 'Toggle WiFi', subtitle: 'Aktifkan / matikan Wi-Fi', keywords: ['wifi', 'wi-fi', 'internet'] },
+  { id: 'toggle_bluetooth', title: 'Toggle Bluetooth', subtitle: 'Aktifkan / matikan Bluetooth', keywords: ['bluetooth', 'bt'] },
+  { id: 'toggle_flashlight', title: 'Toggle Flashlight', subtitle: 'Nyalakan / matikan senter', keywords: ['flash', 'senter', 'torch', 'lampu'] },
+  { id: 'open_camera', title: 'Open Camera', subtitle: 'Buka aplikasi kamera', keywords: ['camera', 'kamera', 'foto'] },
+];
+
+export interface MockIndexedFile {
+  id: number;
+  name: string;
+  extension: string;
+  category: 'IMAGE' | 'VIDEO' | 'AUDIO' | 'DOCUMENT' | 'APK' | 'ARCHIVE';
+  size: string;
+  folder: string;
+  date: string;
+  path: string;
+}
+
+export const INITIAL_INDEXED_FILES: MockIndexedFile[] = [
+  { id: 1, name: 'sunset_bromo.jpg', extension: 'jpg', category: 'IMAGE', size: '3.8 MB', folder: 'DCIM', date: '18 Des 2026', path: '/storage/emulated/0/DCIM/Camera/sunset_bromo.jpg' },
+  { id: 2, name: 'mockup_home_launcher.png', extension: 'png', category: 'IMAGE', size: '1.2 MB', folder: 'Pictures', date: '19 Des 2026', path: '/storage/emulated/0/Pictures/mockup_home_launcher.png' },
+  { id: 3, name: 'demo_gesture_drawer.mp4', extension: 'mp4', category: 'VIDEO', size: '24.6 MB', folder: 'Movies', date: '17 Des 2026', path: '/storage/emulated/0/Movies/demo_gesture_drawer.mp4' },
+  { id: 4, name: 'lofi_coding_session.mp3', extension: 'mp3', category: 'AUDIO', size: '6.4 MB', folder: 'Music', date: '12 Des 2026', path: '/storage/emulated/0/Music/lofi_coding_session.mp3' },
+  { id: 5, name: 'Panduan_Haris_Launcher.pdf', extension: 'pdf', category: 'DOCUMENT', size: '842 KB', folder: 'Documents', date: '19 Des 2026', path: '/storage/emulated/0/Documents/Panduan_Haris_Launcher.pdf' },
+  { id: 6, name: 'Laporan_Proyek_2026.docx', extension: 'docx', category: 'DOCUMENT', size: '410 KB', folder: 'Documents', date: '15 Des 2026', path: '/storage/emulated/0/Documents/Laporan_Proyek_2026.docx' },
+  { id: 7, name: 'Daftar_Fitur_Checklist.xlsx', extension: 'xlsx', category: 'DOCUMENT', size: '128 KB', folder: 'Download', date: '16 Des 2026', path: '/storage/emulated/0/Download/Daftar_Fitur_Checklist.xlsx' },
+  { id: 8, name: 'Presentasi_Arsitektur.pptx', extension: 'pptx', category: 'DOCUMENT', size: '5.1 MB', folder: 'Download', date: '14 Des 2026', path: '/storage/emulated/0/Download/Presentasi_Arsitektur.pptx' },
+  { id: 9, name: 'haris-launcher-v1.0.0.apk', extension: 'apk', category: 'APK', size: '7.4 MB', folder: 'Download', date: '19 Des 2026', path: '/storage/emulated/0/Download/haris-launcher-v1.0.0.apk' },
+  { id: 10, name: 'icon_pack_rounded.zip', extension: 'zip', category: 'ARCHIVE', size: '14.2 MB', folder: 'Download', date: '10 Des 2026', path: '/storage/emulated/0/Download/icon_pack_rounded.zip' },
+];
+
+export interface SystemSettingEntry {
+  id: string;
+  title: string;
+  subtitle: string;
+  keywords: string[];
+  action: string;
+  category: 'Network' | 'Device' | 'Apps' | 'Privacy' | 'System';
+}
+
+export const SYSTEM_SETTING_MAP: SystemSettingEntry[] = [
+  { id: 'wifi', title: 'Wi-Fi', subtitle: 'Koneksi nirkabel & jaringan tersimpan', keywords: ['wifi', 'wi-fi', 'internet', 'jaringan', 'network'], action: 'Settings.ACTION_WIFI_SETTINGS', category: 'Network' },
+  { id: 'bluetooth', title: 'Bluetooth', subtitle: 'Perangkat terhubung & pairing', keywords: ['bluetooth', 'bt', 'headset', 'speaker', 'earbuds'], action: 'Settings.ACTION_BLUETOOTH_SETTINGS', category: 'Network' },
+  { id: 'airplane', title: 'Airplane Mode', subtitle: 'Mode pesawat & radio nirkabel', keywords: ['airplane', 'pesawat', 'flight'], action: 'Settings.ACTION_AIRPLANE_MODE_SETTINGS', category: 'Network' },
+  { id: 'mobile_data', title: 'Mobile Network', subtitle: 'SIM card, roaming & jaringan seluler', keywords: ['data', 'seluler', 'sim', 'mobile', '4g', '5g'], action: 'Settings.ACTION_DATA_ROAMING_SETTINGS', category: 'Network' },
+  { id: 'data_usage', title: 'Data Usage', subtitle: 'Pemakaian kuota & batas data', keywords: ['kuota', 'usage', 'pemakaian'], action: 'Settings.ACTION_DATA_USAGE_SETTINGS', category: 'Network' },
+  { id: 'vpn', title: 'VPN', subtitle: 'Konfigurasi jaringan privat virtual', keywords: ['vpn', 'proxy', 'tunnel'], action: 'Settings.ACTION_VPN_SETTINGS', category: 'Network' },
+  { id: 'nfc', title: 'NFC', subtitle: 'Near Field Communication & pembayaran', keywords: ['nfc', 'tap', 'e-money', 'flazz'], action: 'Settings.ACTION_NFC_SETTINGS', category: 'Network' },
+  { id: 'wireless', title: 'Network & Internet', subtitle: 'Semua pengaturan nirkabel', keywords: ['wireless', 'koneksi', 'hotspot'], action: 'Settings.ACTION_WIRELESS_SETTINGS', category: 'Network' },
+  { id: 'apn', title: 'Access Point Names', subtitle: 'Pengaturan APN operator', keywords: ['apn', 'operator', 'mms'], action: 'Settings.ACTION_APN_SETTINGS', category: 'Network' },
+  { id: 'cast', title: 'Cast Screen', subtitle: 'Mirror layar ke TV atau Chromecast', keywords: ['cast', 'mirror', 'chromecast', 'tv'], action: 'Settings.ACTION_CAST_SETTINGS', category: 'Network' },
+  { id: 'battery', title: 'Battery', subtitle: 'Status baterai, penggunaan & hemat daya', keywords: ['battery', 'baterai', 'power', 'daya'], action: 'Settings.ACTION_BATTERY_SETTINGS', category: 'Device' },
+  { id: 'battery_saver', title: 'Battery Saver', subtitle: 'Pengaturan penghemat baterai otomatis', keywords: ['saver', 'battery saver', 'hemat daya'], action: 'Settings.ACTION_BATTERY_SAVER_SETTINGS', category: 'Device' },
+  { id: 'display', title: 'Display', subtitle: 'Kecerahan, ukuran font & timeout layar', keywords: ['display', 'layar', 'brightness', 'kecerahan', 'screen'], action: 'Settings.ACTION_DISPLAY_SETTINGS', category: 'Device' },
+  { id: 'night_display', title: 'Night Light', subtitle: 'Filter cahaya biru & mode malam', keywords: ['night', 'malam', 'blue light'], action: 'Settings.ACTION_NIGHT_DISPLAY_SETTINGS', category: 'Device' },
+  { id: 'sound', title: 'Sound & Vibration', subtitle: 'Volume media, dering, alarm & getar', keywords: ['sound', 'suara', 'volume', 'audio', 'dering'], action: 'Settings.ACTION_SOUND_SETTINGS', category: 'Device' },
+  { id: 'zen_mode', title: 'Do Not Disturb', subtitle: 'Mode jangan ganggu & prioritas', keywords: ['dnd', 'jangan ganggu', 'silent', 'zen'], action: 'Settings.ACTION_ZEN_MODE_PRIORITY_SETTINGS', category: 'Device' },
+  { id: 'wallpaper', title: 'Wallpaper', subtitle: 'Ubah gambar latar beranda & kunci', keywords: ['wallpaper', 'background', 'latar', 'tema'], action: 'Settings.ACTION_WALLPAPER_SETTINGS', category: 'Device' },
+  { id: 'storage', title: 'Storage', subtitle: 'Penyimpanan internal & pembersihan cache', keywords: ['storage', 'penyimpanan', 'memori', 'space'], action: 'Settings.ACTION_INTERNAL_STORAGE_SETTINGS', category: 'Device' },
+  { id: 'memory', title: 'Memory', subtitle: 'Penggunaan RAM perangkat', keywords: ['memory', 'ram', 'kinerja'], action: 'Settings.ACTION_MEMORY_CARD_SETTINGS', category: 'Device' },
+  { id: 'home', title: 'Default Home App', subtitle: 'Pilih aplikasi launcher utama', keywords: ['home', 'launcher', 'default launcher', 'beranda'], action: 'Settings.ACTION_HOME_SETTINGS', category: 'Apps' },
+  { id: 'apps', title: 'Apps & Notifications', subtitle: 'Kelola seluruh aplikasi terpasang', keywords: ['apps', 'aplikasi', 'manage apps', 'uninstall'], action: 'Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS', category: 'Apps' },
+  { id: 'all_apps', title: 'All Applications', subtitle: 'Daftar lengkap termasuk aplikasi sistem', keywords: ['all apps', 'semua aplikasi', 'system apps'], action: 'Settings.ACTION_MANAGE_ALL_APPLICATIONS_SETTINGS', category: 'Apps' },
+  { id: 'default_apps', title: 'Default Apps', subtitle: 'Browser, telepon, SMS & launcher bawaan', keywords: ['default apps', 'bawaan', 'browser'], action: 'Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS', category: 'Apps' },
+  { id: 'overlay', title: 'Display Over Other Apps', subtitle: 'Izin overlay jendela mengambang', keywords: ['overlay', 'draw over', 'floating'], action: 'Settings.ACTION_MANAGE_OVERLAY_PERMISSION', category: 'Apps' },
+  { id: 'unknown_sources', title: 'Install Unknown Apps', subtitle: 'Izin instalasi APK di luar Play Store', keywords: ['unknown', 'apk', 'install'], action: 'Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES', category: 'Apps' },
+  { id: 'write_settings', title: 'Modify System Settings', subtitle: 'Izin ubah pengaturan sistem', keywords: ['write settings', 'modify', 'ubah sistem'], action: 'Settings.ACTION_MANAGE_WRITE_SETTINGS', category: 'Apps' },
+  { id: 'usage_access', title: 'Usage Access', subtitle: 'Akses statistik pemakaian aplikasi', keywords: ['usage access', 'screen time'], action: 'Settings.ACTION_USAGE_ACCESS_SETTINGS', category: 'Apps' },
+  { id: 'notification', title: 'Notifications', subtitle: 'Kontrol notifikasi & bubble pesan', keywords: ['notification', 'notifikasi', 'alert', 'pemberitahuan'], action: 'Settings.ACTION_NOTIFICATION_SETTINGS', category: 'Apps' },
+  { id: 'notification_listener', title: 'Notification Access', subtitle: 'Akses baca notifikasi untuk launcher', keywords: ['notification access', 'listener', 'badge'], action: 'Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS', category: 'Apps' },
+  { id: 'security', title: 'Security', subtitle: 'Kunci layar, sidik jari & enkripsi', keywords: ['security', 'keamanan', 'lock', 'pin', 'kunci'], action: 'Settings.ACTION_SECURITY_SETTINGS', category: 'Privacy' },
+  { id: 'privacy', title: 'Privacy', subtitle: 'Dashboard privasi & izin aplikasi', keywords: ['privacy', 'privasi', 'permission', 'izin'], action: 'Settings.ACTION_PRIVACY_SETTINGS', category: 'Privacy' },
+  { id: 'location', title: 'Location', subtitle: 'GPS, akurasi & izin lokasi', keywords: ['location', 'lokasi', 'gps', 'maps'], action: 'Settings.ACTION_LOCATION_SOURCE_SETTINGS', category: 'Privacy' },
+  { id: 'biometric', title: 'Biometric & Fingerprint', subtitle: 'Daftar sidik jari & wajah', keywords: ['biometric', 'fingerprint', 'sidik jari'], action: 'Settings.ACTION_BIOMETRIC_ENROLL', category: 'Privacy' },
+  { id: 'accounts', title: 'Accounts & Sync', subtitle: 'Akun Google, email & sinkronisasi', keywords: ['account', 'akun', 'google', 'sync'], action: 'Settings.ACTION_SYNC_SETTINGS', category: 'System' },
+  { id: 'add_account', title: 'Add Account', subtitle: 'Tambahkan akun baru ke perangkat', keywords: ['add account', 'tambah akun', 'login'], action: 'Settings.ACTION_ADD_ACCOUNT', category: 'System' },
+  { id: 'language', title: 'Language & Input', subtitle: 'Bahasa sistem & tata letak keyboard', keywords: ['language', 'bahasa', 'locale'], action: 'Settings.ACTION_LOCALE_SETTINGS', category: 'System' },
+  { id: 'input_method', title: 'Keyboard & Input', subtitle: 'Pilih keyboard default & kamus', keywords: ['keyboard', 'input', 'gboard'], action: 'Settings.ACTION_INPUT_METHOD_SETTINGS', category: 'System' },
+  { id: 'date', title: 'Date & Time', subtitle: 'Tanggal, jam otomatis & zona waktu', keywords: ['date', 'time', 'tanggal', 'jam', 'waktu'], action: 'Settings.ACTION_DATE_SETTINGS', category: 'System' },
+  { id: 'accessibility', title: 'Accessibility', subtitle: 'Layanan aksesibilitas & TalkBack', keywords: ['accessibility', 'aksesibilitas', 'talkback'], action: 'Settings.ACTION_ACCESSIBILITY_SETTINGS', category: 'System' },
+  { id: 'developer', title: 'Developer Options', subtitle: 'USB debugging, animasi & GPU', keywords: ['developer', 'pengembang', 'adb', 'debug'], action: 'Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS', category: 'System' },
+  { id: 'device_info', title: 'About Phone', subtitle: 'Versi Android, IMEI & build number', keywords: ['about', 'tentang ponsel', 'imei', 'build'], action: 'Settings.ACTION_DEVICE_INFO_SETTINGS', category: 'System' },
+  { id: 'print', title: 'Printing', subtitle: 'Layanan cetak & printer nirkabel', keywords: ['print', 'printer', 'cetak'], action: 'Settings.ACTION_PRINT_SETTINGS', category: 'System' },
+  { id: 'captioning', title: 'Captions', subtitle: 'Subtitle otomatis & gaya teks', keywords: ['caption', 'subtitle', 'cc'], action: 'Settings.ACTION_CAPTIONING_SETTINGS', category: 'System' },
+  { id: 'voice_input', title: 'Voice Input', subtitle: 'Pengenalan suara & asisten', keywords: ['voice', 'suara', 'mic'], action: 'Settings.ACTION_VOICE_INPUT_SETTINGS', category: 'System' },
+  { id: 'dream', title: 'Screen Saver', subtitle: 'Screensaver saat mengisi daya', keywords: ['dream', 'screensaver', 'daydream'], action: 'Settings.ACTION_DREAM_SETTINGS', category: 'Device' },
+  { id: 'hard_keyboard', title: 'Physical Keyboard', subtitle: 'Pengaturan keyboard eksternal', keywords: ['physical keyboard', 'external'], action: 'Settings.ACTION_HARD_KEYBOARD_SETTINGS', category: 'System' },
+  { id: 'search', title: 'Search Settings', subtitle: 'Preferensi pencarian sistem', keywords: ['search setting', 'pencarian'], action: 'Settings.ACTION_SEARCH_SETTINGS', category: 'System' },
+  { id: 'settings_home', title: 'All System Settings', subtitle: 'Buka halaman utama Setelan Android', keywords: ['settings', 'setelan', 'pengaturan'], action: 'Settings.ACTION_SETTINGS', category: 'System' },
+];
+
+export interface LauncherConfig {
+  version: number;
+  desktopGrid: '4x4' | '5x5' | '6x5' | '6x6';
+  iconSize: number;
+  showLabels: boolean;
+  wallpaperScrolling: boolean;
+  addNewAppsToHome: boolean;
+  drawerStyle: 'vertical' | 'horizontal' | 'list';
+  drawerGrid: 4 | 5 | 6;
+  drawerSearchBar: boolean;
+  drawerTabBar: boolean;
+  hiddenApps: string[];
+  dockEnabled: boolean;
+  dockPages: 1 | 2 | 3;
+  dockIcons: number;
+  dockBackground: 'rect' | 'rounded' | 'none';
+  iconTheme: 'system' | 'rounded' | 'squircle';
+  darkMode: 'auto' | 'always_dark' | 'always_light';
+  drawerBackground: 'putih' | 'hitam' | 'blur' | 'transparan';
+  searchBarStyle: 'nova' | 'pixel';
+  gestureSwipeUp: 'app_drawer' | 'search' | 'nothing';
+  gestureSwipeDown: 'notifications' | 'search' | 'nothing';
+  gestureDoubleTap: 'lock_screen' | 'app_drawer' | 'nothing';
+  gesturePinch: 'overview' | 'nothing';
+  fileSearchEnabled: boolean;
+  indexedFolders: string[];
+  wallpaperId: string;
+}
+
+export const DEFAULT_LAUNCHER_CONFIG: LauncherConfig = {
+  version: 1,
+  desktopGrid: '5x5',
+  iconSize: 100,
+  showLabels: true,
+  wallpaperScrolling: true,
+  addNewAppsToHome: true,
+  drawerStyle: 'vertical',
+  drawerGrid: 5,
+  drawerSearchBar: true,
+  drawerTabBar: true,
+  hiddenApps: [],
+  dockEnabled: true,
+  dockPages: 1,
+  dockIcons: 5,
+  dockBackground: 'rounded',
+  iconTheme: 'rounded',
+  darkMode: 'auto',
+  drawerBackground: 'blur',
+  searchBarStyle: 'nova',
+  gestureSwipeUp: 'app_drawer',
+  gestureSwipeDown: 'notifications',
+  gestureDoubleTap: 'lock_screen',
+  gesturePinch: 'overview',
+  fileSearchEnabled: true,
+  indexedFolders: ['Semua'],
+  wallpaperId: 'alpine',
+};
+
+export interface MockWidget {
+  title: string;
+  size: string;
+  source: string;
+}
+
+export const MOCK_WIDGETS: MockWidget[] = [
+  { title: 'Jam Analog & Digital', size: '4 × 2 dp', source: 'com.google.android.deskclock' },
+  { title: 'Agenda Hari Ini', size: '4 × 3 dp', source: 'com.google.android.calendar' },
+  { title: 'Catatan Cepat', size: '3 × 2 dp', source: 'com.google.android.keep' },
+  { title: 'Pemutar Musik', size: '4 × 1 dp', source: 'com.google.android.apps.youtube.music' },
+  { title: 'Search Bar Haris', size: '5 × 1 dp', source: 'com.harissabtulibur.harislauncher' },
+];

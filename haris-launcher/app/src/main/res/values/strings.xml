@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">Haris Launcher</string>
+    <string name="settings_title">Pengaturan</string>
+    <string name="about_title">Tentang</string>
+    <string name="accessibility_service_label">Haris Launcher Actions</string>
+    <string name="accessibility_service_description">Digunakan hanya untuk menjalankan Nova Actions seperti Lock Screen, Screenshot, Recent Apps, dan panel notifikasi.</string>
+</resources>

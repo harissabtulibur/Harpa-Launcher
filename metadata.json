@@ -1,0 +1,6 @@
+{
+  "name": "Haris Launcher",
+  "description": "Project Android Launcher lengkap bergaya Nova Launcher (Kotlin, XML, Room, DataStore) dengan Unified Search, File Search, System Setting Map, Export/Import JSON, GitHub Actions CI, dan preview interaktif.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

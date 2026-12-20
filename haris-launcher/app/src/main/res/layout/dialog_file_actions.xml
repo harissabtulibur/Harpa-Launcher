@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@color/surface_card"
+    android:orientation="vertical"
+    android:padding="20dp">
+
+    <TextView
+        android:id="@+id/fileMenuTitle"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:ellipsize="middle"
+        android:maxLines="1"
+        android:textColor="@color/text_primary"
+        android:textSize="16sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/fileMenuMeta"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:layout_marginBottom="12dp"
+        android:textColor="@color/text_secondary"
+        android:textSize="12sp" />
+
+    <TextView android:id="@+id/btnFileShare" style="@style/SheetListItem" android:text="Bagikan" />
+    <TextView android:id="@+id/btnFileRename" style="@style/SheetListItem" android:text="Ganti Nama" />
+    <TextView android:id="@+id/btnFileDetails" style="@style/SheetListItem" android:text="Detail" />
+    <TextView android:id="@+id/btnFileOpenFolder" style="@style/SheetListItem" android:text="Buka Folder" />
+    <TextView android:id="@+id/btnFileDelete" style="@style/SheetListItem" android:text="Hapus" android:textColor="#DC2626" />
+</LinearLayout>

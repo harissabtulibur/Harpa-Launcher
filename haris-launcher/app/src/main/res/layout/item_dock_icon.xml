@@ -18,6 +18,21 @@
             android:scaleType="fitCenter" />
 
         <TextView
+            android:id="@+id/dockTextLabel"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:ellipsize="end"
+            android:gravity="center"
+            android:maxLines="1"
+            android:paddingHorizontal="6dp"
+            android:paddingVertical="4dp"
+            android:textColor="@android:color/white"
+            android:textSize="11sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
+        <TextView
             android:id="@+id/dockNotifBadge"
             android:layout_width="wrap_content"
             android:layout_height="17dp"

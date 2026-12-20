@@ -21,18 +21,27 @@ class AppDrawerAdapter(
     private var iconSizePercent: Int = 100
     private var showLabels: Boolean = true
     private var badgesEnabled: Boolean = true
+    private var ultraMinimalMode: Boolean = false
     private var badgeCounts: Map<String, Int> = emptyMap()
 
-    fun updateConfig(style: String, iconSizePercent: Int, showLabels: Boolean, badgesEnabled: Boolean = this.badgesEnabled) {
+    fun updateConfig(
+        style: String,
+        iconSizePercent: Int,
+        showLabels: Boolean,
+        badgesEnabled: Boolean = this.badgesEnabled,
+        ultraMinimalMode: Boolean = this.ultraMinimalMode
+    ) {
         val clamped = iconSizePercent.coerceIn(80, 140)
         val changed = this.drawerStyle != style ||
             this.iconSizePercent != clamped ||
             this.showLabels != showLabels ||
-            this.badgesEnabled != badgesEnabled
+            this.badgesEnabled != badgesEnabled ||
+            this.ultraMinimalMode != ultraMinimalMode
         this.drawerStyle = style
         this.iconSizePercent = clamped
         this.showLabels = showLabels
         this.badgesEnabled = badgesEnabled
+        this.ultraMinimalMode = ultraMinimalMode
         if (changed) notifyDataSetChanged()
     }
 
@@ -86,6 +95,7 @@ class AppDrawerAdapter(
 
         fun bind(app: AppInfo) {
             iconView.setImageDrawable(app.icon)
+            iconView.visibility = if (ultraMinimalMode) View.GONE else View.VISIBLE
             val baseDp = if (drawerStyle == "list") 40 else 48
             val scaledPx = ((baseDp * iconSizePercent / 100f) * itemView.resources.displayMetrics.density).toInt()
             if (scaledPx != lastIconPx) {
@@ -97,9 +107,11 @@ class AppDrawerAdapter(
             }
 
             labelView.text = app.label
-            val labelVis = if (showLabels || drawerStyle == "list") View.VISIBLE else View.GONE
+            labelView.textSize = if (ultraMinimalMode) 15f else if (drawerStyle == "list") 15f else 11f
+            val labelVis = if (ultraMinimalMode || showLabels || drawerStyle == "list") View.VISIBLE else View.GONE
             if (labelView.visibility != labelVis) labelView.visibility = labelVis
             packageView?.text = app.packageName
+            packageView?.visibility = if (ultraMinimalMode) View.GONE else View.VISIBLE
             bindBadge(app.packageName)
 
             itemView.setOnClickListener { onAppClick(app) }

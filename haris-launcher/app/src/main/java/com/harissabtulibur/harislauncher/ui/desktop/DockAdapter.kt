@@ -21,9 +21,16 @@ class DockAdapter(
     private var maxVisible: Int = 5
     private var showAddSlot: Boolean = true
     private var badgesEnabled: Boolean = true
+    private var ultraMinimalMode: Boolean = false
     private var badgeCounts: Map<String, Int> = emptyMap()
 
-    fun updateData(apps: List<AppInfo>, iconSizePercent: Int, maxVisible: Int, showAddSlot: Boolean = true) {
+    fun updateData(
+        apps: List<AppInfo>,
+        iconSizePercent: Int,
+        maxVisible: Int,
+        showAddSlot: Boolean = true,
+        ultraMinimalMode: Boolean = false
+    ) {
         val cappedApps = apps.take(MAX_DOCK_ICONS)
         val clampedSize = iconSizePercent.coerceIn(80, 140)
         val effectiveCap = maxVisible.coerceIn(1, MAX_DOCK_ICONS)
@@ -31,11 +38,13 @@ class DockAdapter(
         val samePkgs = this.apps.map { it.packageName } == cappedApps.map { it.packageName }
         val sameCfg = this.iconSizePercent == clampedSize &&
             this.maxVisible == effectiveCap &&
-            this.showAddSlot == nextShowAdd
+            this.showAddSlot == nextShowAdd &&
+            this.ultraMinimalMode == ultraMinimalMode
         this.apps = cappedApps.toMutableList()
         this.iconSizePercent = clampedSize
         this.maxVisible = effectiveCap
         this.showAddSlot = nextShowAdd
+        this.ultraMinimalMode = ultraMinimalMode
         if (!samePkgs || !sameCfg) notifyDataSetChanged()
     }
 
@@ -107,23 +116,32 @@ class DockAdapter(
 
     inner class DockViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
         private val iconView: ImageView = itemView.findViewById(R.id.dockIcon)
+        private val textLabelView: TextView = itemView.findViewById(R.id.dockTextLabel)
         private val badgeView: TextView = itemView.findViewById(R.id.dockNotifBadge)
         private var lastIconPx: Int = -1
 
         fun bindApp(app: AppInfo, autoBaseDp: Float) {
-            iconView.alpha = 1f
-            iconView.setImageDrawable(app.icon)
-            iconView.clearColorFilter()
-            val density = itemView.resources.displayMetrics.density
-            val scaledPx = ((autoBaseDp * iconSizePercent / 100f) * density)
-                .toInt()
-                .coerceIn((28 * density).toInt(), (58 * density).toInt())
-            if (scaledPx != lastIconPx) {
-                lastIconPx = scaledPx
-                val lp = iconView.layoutParams
-                lp.width = scaledPx
-                lp.height = scaledPx
-                iconView.layoutParams = lp
+            if (ultraMinimalMode) {
+                iconView.visibility = View.GONE
+                textLabelView.visibility = View.VISIBLE
+                textLabelView.text = app.label.substringBefore(" ")
+            } else {
+                textLabelView.visibility = View.GONE
+                iconView.visibility = View.VISIBLE
+                iconView.alpha = 1f
+                iconView.setImageDrawable(app.icon)
+                iconView.clearColorFilter()
+                val density = itemView.resources.displayMetrics.density
+                val scaledPx = ((autoBaseDp * iconSizePercent / 100f) * density)
+                    .toInt()
+                    .coerceIn((28 * density).toInt(), (58 * density).toInt())
+                if (scaledPx != lastIconPx) {
+                    lastIconPx = scaledPx
+                    val lp = iconView.layoutParams
+                    lp.width = scaledPx
+                    lp.height = scaledPx
+                    iconView.layoutParams = lp
+                }
             }
             bindBadge(app.packageName)
             itemView.contentDescription = app.label
@@ -154,6 +172,8 @@ class DockAdapter(
                 lp.height = sizePx
                 iconView.layoutParams = lp
             }
+            textLabelView.visibility = View.GONE
+            iconView.visibility = View.VISIBLE
             iconView.setImageResource(R.drawable.ic_add)
             iconView.alpha = 0.7f
             badgeView.visibility = View.GONE

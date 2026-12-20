@@ -315,6 +315,16 @@
                     <TextView style="@style/SettingsRowTitle" android:text="Tambah Ikon Aplikasi Baru ke Home" />
                     <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/switchAddNewApps" android:layout_width="wrap_content" android:layout_height="wrap_content" />
                 </LinearLayout>
+
+                <LinearLayout style="@style/SettingsRow">
+                    <TextView style="@style/SettingsRowTitle" android:text="Mode Teks (Ultra-Minimalist)" />
+                    <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/switchUltraMinimalMode" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                </LinearLayout>
+
+                <LinearLayout style="@style/SettingsRow">
+                    <TextView style="@style/SettingsRowTitle" android:text="Auto-Organize Folder Kategori" />
+                    <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/switchAutoOrganizeFolders" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                </LinearLayout>
             </LinearLayout>
 
             <!-- SECTION: APP DRAWER -->

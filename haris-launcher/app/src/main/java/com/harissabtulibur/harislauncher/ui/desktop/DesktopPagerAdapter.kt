@@ -40,7 +40,8 @@ class DesktopPagerAdapter(
     private val onEmptyLongClick: (rawX: Float, rawY: Float) -> Unit,
     private val onAddHomePage: () -> Unit = {},
     private val widgetViewProvider: (PlacedWidgetItem) -> AppWidgetHostView? = { null },
-    private val onWidgetOptionsClick: (PlacedWidgetItem) -> Unit = {}
+    private val onWidgetOptionsClick: (PlacedWidgetItem) -> Unit = {},
+    private val onWidgetBoundsChanged: (PlacedWidgetItem, xDp: Int, yDp: Int, widthDp: Int, heightDp: Int) -> Unit = { _, _, _, _, _ -> }
 ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
     private var pages: List<List<DesktopItem>> = listOf(emptyList())
@@ -51,6 +52,8 @@ class DesktopPagerAdapter(
     private var iconSizePercent: Int = 100
     private var showLabels: Boolean = true
     private var snapToGrid: Boolean = true
+    private var lockLayout: Boolean = false
+    private var ultraMinimalMode: Boolean = false
     private var badgesEnabled: Boolean = true
     private var badgeCounts: Map<String, Int> = emptyMap()
 
@@ -62,7 +65,9 @@ class DesktopPagerAdapter(
         showLabels: Boolean,
         snapToGrid: Boolean = true,
         widgetsByPage: Map<Int, List<PlacedWidgetItem>> = emptyMap(),
-        showAddPage: Boolean = true
+        showAddPage: Boolean = true,
+        lockLayout: Boolean = false,
+        ultraMinimalMode: Boolean = false
     ) {
         this.pages = pages
         this.columns = columns.coerceIn(4, 6)
@@ -72,6 +77,8 @@ class DesktopPagerAdapter(
         this.snapToGrid = snapToGrid
         this.widgetsByPage = widgetsByPage
         this.showAddPage = showAddPage
+        this.lockLayout = lockLayout
+        this.ultraMinimalMode = ultraMinimalMode
         notifyDataSetChanged()
     }
 
@@ -128,7 +135,7 @@ class DesktopPagerAdapter(
     }
 
     inner class PageViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
-        private val widgetsContainer: LinearLayout = itemView.findViewById(R.id.pageWidgetsContainer)
+        private val widgetsContainer: FrameLayout = itemView.findViewById(R.id.pageWidgetsContainer)
         private val recyclerView: RecyclerView = itemView.findViewById(R.id.desktopGridRecyclerView)
         private val gridAdapter = DesktopGridAdapter()
         private var currentCols = -1
@@ -171,26 +178,39 @@ class DesktopPagerAdapter(
         }
 
         fun bind(items: List<DesktopItem>, pageWidgets: List<PlacedWidgetItem>) {
-            // Render placed Android widgets cleanly above app grid on this page
+            // Render placed Android widgets freely positioned (draggable & resizable) over Home page
             widgetsContainer.removeAllViews()
             if (pageWidgets.isEmpty()) {
                 widgetsContainer.visibility = View.GONE
             } else {
                 widgetsContainer.visibility = View.VISIBLE
-                pageWidgets.forEach { widgetItem ->
-                    val hostView = widgetViewProvider(widgetItem) ?: return@forEach
+                val density = itemView.resources.displayMetrics.density
+                pageWidgets.forEachIndexed { idx, widgetItem ->
+                    val hostView = widgetViewProvider(widgetItem) ?: return@forEachIndexed
                     (hostView.parent as? ViewGroup)?.removeView(hostView)
 
+                    val defaultYDp = if (widgetItem.yDp > 0) widgetItem.yDp else 8 + idx * 148
+                    val defaultXDp = if (widgetItem.xDp > 0) widgetItem.xDp else 12
+                    val widthPx = if (widgetItem.widthDp > 0) {
+                        dp(widgetItem.widthDp.coerceAtLeast(110))
+                    } else {
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    }
+                    val heightPx = dp(widgetItem.heightDp.coerceIn(64, 420))
+
                     val card = FrameLayout(itemView.context).apply {
-                        layoutParams = LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                            dp(widgetItem.heightDp.coerceIn(72, 340))
-                        ).apply {
-                            bottomMargin = dp(8)
+                        val lp = FrameLayout.LayoutParams(widthPx, heightPx).apply {
+                            leftMargin = dp(defaultXDp)
+                            topMargin = dp(defaultYDp)
+                            if (widgetItem.widthDp <= 0) {
+                                rightMargin = dp(12)
+                            }
                         }
+                        layoutParams = lp
                         background = GradientDrawable().apply {
                             cornerRadius = dp(14).toFloat()
-                            setColor(Color.parseColor("#18000000"))
+                            setColor(Color.parseColor("#24000000"))
+                            setStroke(dp(1), Color.parseColor("#33FFFFFF"))
                         }
                         clipToOutline = true
                         setOnLongClickListener {
@@ -206,6 +226,142 @@ class DesktopPagerAdapter(
                     )
                     card.addView(hostView)
 
+                    // Top drag handle bar (drag to move widget anywhere)
+                    if (!lockLayout) {
+                        val dragHandle = TextView(itemView.context).apply {
+                            text = "≡ Geser"
+                            textSize = 9f
+                            setTextColor(Color.parseColor("#EEFFFFFF"))
+                            gravity = Gravity.CENTER
+                            setPadding(dp(10), dp(2), dp(10), dp(2))
+                            background = GradientDrawable().apply {
+                                cornerRadius = dp(10).toFloat()
+                                setColor(Color.parseColor("#88000000"))
+                            }
+                            layoutParams = FrameLayout.LayoutParams(
+                                ViewGroup.LayoutParams.WRAP_CONTENT,
+                                ViewGroup.LayoutParams.WRAP_CONTENT,
+                                Gravity.TOP or Gravity.START
+                            ).apply {
+                                topMargin = dp(4)
+                                marginStart = dp(6)
+                            }
+                            var startRawX = 0f
+                            var startRawY = 0f
+                            var startLeft = 0
+                            var startTop = 0
+                            setOnTouchListener { v, event ->
+                                val cardLp = card.layoutParams as FrameLayout.LayoutParams
+                                when (event.actionMasked) {
+                                    MotionEvent.ACTION_DOWN -> {
+                                        v.parent?.requestDisallowInterceptTouchEvent(true)
+                                        widgetsContainer.parent?.requestDisallowInterceptTouchEvent(true)
+                                        startRawX = event.rawX
+                                        startRawY = event.rawY
+                                        startLeft = cardLp.leftMargin
+                                        startTop = cardLp.topMargin
+                                        card.bringToFront()
+                                        true
+                                    }
+                                    MotionEvent.ACTION_MOVE -> {
+                                        val dx = (event.rawX - startRawX).toInt()
+                                        val dy = (event.rawY - startRawY).toInt()
+                                        val maxLeft = (widgetsContainer.width - card.width).coerceAtLeast(0)
+                                        val maxTop = (widgetsContainer.height - card.height).coerceAtLeast(0)
+                                        cardLp.leftMargin = (startLeft + dx).coerceIn(0, maxLeft)
+                                        cardLp.topMargin = (startTop + dy).coerceIn(0, maxTop)
+                                        cardLp.rightMargin = 0
+                                        if (card.width > 0 && cardLp.width == ViewGroup.LayoutParams.MATCH_PARENT) {
+                                            cardLp.width = card.width
+                                        }
+                                        card.layoutParams = cardLp
+                                        true
+                                    }
+                                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                                        v.parent?.requestDisallowInterceptTouchEvent(false)
+                                        widgetsContainer.parent?.requestDisallowInterceptTouchEvent(false)
+                                        val finalW = if (cardLp.width > 0) (cardLp.width / density).toInt() else (card.width / density).toInt()
+                                        val finalH = (cardLp.height / density).toInt()
+                                        onWidgetBoundsChanged(
+                                            widgetItem,
+                                            (cardLp.leftMargin / density).toInt(),
+                                            (cardLp.topMargin / density).toInt(),
+                                            finalW.coerceAtLeast(110),
+                                            finalH.coerceIn(64, 420)
+                                        )
+                                        true
+                                    }
+                                    else -> false
+                                }
+                            }
+                        }
+                        card.addView(dragHandle)
+
+                        // Bottom-right corner drag handle to resize width & height
+                        val resizeHandle = TextView(itemView.context).apply {
+                            text = "◢"
+                            textSize = 12f
+                            setTextColor(Color.WHITE)
+                            gravity = Gravity.CENTER
+                            background = GradientDrawable().apply {
+                                cornerRadius = dp(10).toFloat()
+                                setColor(Color.parseColor("#88000000"))
+                            }
+                            layoutParams = FrameLayout.LayoutParams(
+                                dp(28),
+                                dp(28),
+                                Gravity.BOTTOM or Gravity.END
+                            ).apply {
+                                bottomMargin = dp(2)
+                                marginEnd = dp(2)
+                            }
+                            var startRawX = 0f
+                            var startRawY = 0f
+                            var startW = 0
+                            var startH = 0
+                            setOnTouchListener { v, event ->
+                                val cardLp = card.layoutParams as FrameLayout.LayoutParams
+                                when (event.actionMasked) {
+                                    MotionEvent.ACTION_DOWN -> {
+                                        v.parent?.requestDisallowInterceptTouchEvent(true)
+                                        widgetsContainer.parent?.requestDisallowInterceptTouchEvent(true)
+                                        startRawX = event.rawX
+                                        startRawY = event.rawY
+                                        startW = card.width
+                                        startH = card.height
+                                        card.bringToFront()
+                                        true
+                                    }
+                                    MotionEvent.ACTION_MOVE -> {
+                                        val dx = (event.rawX - startRawX).toInt()
+                                        val dy = (event.rawY - startRawY).toInt()
+                                        val maxW = (widgetsContainer.width - cardLp.leftMargin).coerceAtLeast(dp(110))
+                                        val maxH = (widgetsContainer.height - cardLp.topMargin).coerceAtLeast(dp(64)).coerceAtMost(dp(420))
+                                        cardLp.width = (startW + dx).coerceIn(dp(110), maxW)
+                                        cardLp.height = (startH + dy).coerceIn(dp(64), maxH)
+                                        cardLp.rightMargin = 0
+                                        card.layoutParams = cardLp
+                                        true
+                                    }
+                                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                                        v.parent?.requestDisallowInterceptTouchEvent(false)
+                                        widgetsContainer.parent?.requestDisallowInterceptTouchEvent(false)
+                                        onWidgetBoundsChanged(
+                                            widgetItem,
+                                            (cardLp.leftMargin / density).toInt(),
+                                            (cardLp.topMargin / density).toInt(),
+                                            (cardLp.width / density).toInt().coerceAtLeast(110),
+                                            (cardLp.height / density).toInt().coerceIn(64, 420)
+                                        )
+                                        true
+                                    }
+                                    else -> false
+                                }
+                            }
+                        }
+                        card.addView(resizeHandle)
+                    }
+
                     val menuBtn = TextView(itemView.context).apply {
                         text = "•••"
                         textSize = 11f
@@ -214,7 +370,7 @@ class DesktopPagerAdapter(
                         setPadding(dp(8), dp(2), dp(8), dp(2))
                         background = GradientDrawable().apply {
                             cornerRadius = dp(10).toFloat()
-                            setColor(Color.parseColor("#66000000"))
+                            setColor(Color.parseColor("#88000000"))
                         }
                         layoutParams = FrameLayout.LayoutParams(
                             ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -403,9 +559,31 @@ class DesktopPagerAdapter(
                 iconView.layoutParams = lp
             }
             iconView.setImageDrawable(app.icon)
+            iconView.visibility = if (ultraMinimalMode) View.GONE else View.VISIBLE
             labelView.text = app.label
-            val vis = if (showLabels) View.VISIBLE else View.GONE
-            if (labelView.visibility != vis) labelView.visibility = vis
+            if (ultraMinimalMode) {
+                labelView.visibility = View.VISIBLE
+                labelView.textSize = 12f
+                labelView.setPadding(
+                    (8 * itemView.resources.displayMetrics.density).toInt(),
+                    (6 * itemView.resources.displayMetrics.density).toInt(),
+                    (8 * itemView.resources.displayMetrics.density).toInt(),
+                    (6 * itemView.resources.displayMetrics.density).toInt()
+                )
+                labelView.background = GradientDrawable().apply {
+                    cornerRadius = 8 * itemView.resources.displayMetrics.density
+                    setColor(Color.parseColor("#55000000"))
+                }
+            } else {
+                labelView.textSize = 11f
+                labelView.setPadding(
+                    (2 * itemView.resources.displayMetrics.density).toInt(), 0,
+                    (2 * itemView.resources.displayMetrics.density).toInt(), 0
+                )
+                labelView.background = null
+                val vis = if (showLabels) View.VISIBLE else View.GONE
+                if (labelView.visibility != vis) labelView.visibility = vis
+            }
             bindBadge(app.packageName)
 
             itemView.setOnClickListener { onAppClick(app) }
@@ -530,8 +708,30 @@ class DesktopPagerAdapter(
                     img.visibility = View.INVISIBLE
                 }
             }
-            labelView.text = folder.name
-            labelView.visibility = if (showLabels) View.VISIBLE else View.GONE
+            previewGrid.visibility = if (ultraMinimalMode) View.GONE else View.VISIBLE
+            labelView.text = if (ultraMinimalMode) "[${folder.name}]" else folder.name
+            if (ultraMinimalMode) {
+                labelView.visibility = View.VISIBLE
+                labelView.textSize = 12f
+                labelView.setPadding(
+                    (8 * itemView.resources.displayMetrics.density).toInt(),
+                    (6 * itemView.resources.displayMetrics.density).toInt(),
+                    (8 * itemView.resources.displayMetrics.density).toInt(),
+                    (6 * itemView.resources.displayMetrics.density).toInt()
+                )
+                labelView.background = GradientDrawable().apply {
+                    cornerRadius = 8 * itemView.resources.displayMetrics.density
+                    setColor(Color.parseColor("#66000000"))
+                }
+            } else {
+                labelView.textSize = 11f
+                labelView.setPadding(
+                    (2 * itemView.resources.displayMetrics.density).toInt(), 0,
+                    (2 * itemView.resources.displayMetrics.density).toInt(), 0
+                )
+                labelView.background = null
+                labelView.visibility = if (showLabels) View.VISIBLE else View.GONE
+            }
             bindBadge(apps)
 
             itemView.setOnClickListener { onFolderClick(folder, apps) }

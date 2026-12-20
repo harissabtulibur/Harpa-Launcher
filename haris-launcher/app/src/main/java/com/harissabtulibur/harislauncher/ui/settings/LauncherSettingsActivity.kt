@@ -239,6 +239,8 @@ class LauncherSettingsActivity : AppCompatActivity() {
         binding.switchNotifBadges.isChecked = settings.notificationBadgesEnabled
         binding.switchWallpaperScrolling.isChecked = settings.wallpaperScrolling
         binding.switchAddNewApps.isChecked = settings.addNewAppsToHome
+        binding.switchUltraMinimalMode.isChecked = settings.ultraMinimalMode
+        binding.switchAutoOrganizeFolders.isChecked = settings.autoOrganizeFolders
 
         binding.valDrawerStyle.text = settings.drawerStyle.replaceFirstChar { it.uppercase() }
         binding.valDrawerGrid.text = "${settings.drawerGrid} kolom"
@@ -331,6 +333,8 @@ class LauncherSettingsActivity : AppCompatActivity() {
         binding.switchNotifBadges.setOnCheckedChangeListener { _, checked -> save { it.copy(notificationBadgesEnabled = checked) } }
         binding.switchWallpaperScrolling.setOnCheckedChangeListener { _, checked -> save { it.copy(wallpaperScrolling = checked) } }
         binding.switchAddNewApps.setOnCheckedChangeListener { _, checked -> save { it.copy(addNewAppsToHome = checked) } }
+        binding.switchUltraMinimalMode.setOnCheckedChangeListener { _, checked -> save { it.copy(ultraMinimalMode = checked) } }
+        binding.switchAutoOrganizeFolders.setOnCheckedChangeListener { _, checked -> save { it.copy(autoOrganizeFolders = checked) } }
 
         // App Drawer
         binding.rowDrawerStyle.setOnClickListener {

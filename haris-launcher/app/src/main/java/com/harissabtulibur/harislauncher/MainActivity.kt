@@ -19,12 +19,15 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.AlarmClock
+import android.provider.Settings
 import android.text.Editable
 import android.text.TextWatcher
 import android.text.format.DateFormat
@@ -544,7 +547,18 @@ class MainActivity : AppCompatActivity() {
                 }
             },
             widgetViewProvider = { widgetItem -> getOrCreateWidgetView(widgetItem) },
-            onWidgetOptionsClick = { widgetItem -> showWidgetOptionsDialog(widgetItem) }
+            onWidgetOptionsClick = { widgetItem -> showWidgetOptionsDialog(widgetItem) },
+            onWidgetBoundsChanged = { widgetItem, xDp, yDp, widthDp, heightDp ->
+                lifecycleScope.launch {
+                    preferences.updatePlacedWidgetBounds(
+                        appWidgetId = widgetItem.appWidgetId,
+                        xDp = xDp,
+                        yDp = yDp,
+                        widthDp = widthDp,
+                        heightDp = heightDp
+                    )
+                }
+            }
         )
         binding.desktopViewPager.offscreenPageLimit = 1
         binding.desktopViewPager.adapter = desktopAdapter
@@ -1163,7 +1177,7 @@ class MainActivity : AppCompatActivity() {
         activeDrawerTab = tab
         val drawer = binding.drawerLayout
         val isApps = tab == "apps"
-        drawer.drawerAppsRecyclerView.visibility = if (isApps) View.VISIBLE else View.GONE
+        drawer.drawerAppsContainer.visibility = if (isApps) View.VISIBLE else View.GONE
         drawer.drawerWidgetsRecyclerView.visibility = if (tab == "widgets") View.VISIBLE else View.GONE
 
         drawer.tabApps.alpha = if (isApps) 1f else 0.6f
@@ -1483,7 +1497,9 @@ class MainActivity : AppCompatActivity() {
             showLabels = currentSettings.showLabels,
             snapToGrid = currentSettings.snapToGrid,
             widgetsByPage = widgetsByPage,
-            showAddPage = pageCount < 8
+            showAddPage = pageCount < 8,
+            lockLayout = currentSettings.lockLayout,
+            ultraMinimalMode = currentSettings.ultraMinimalMode
         )
         renderPageIndicators(binding.desktopViewPager.currentItem, pages.size)
 
@@ -1494,33 +1510,43 @@ class MainActivity : AppCompatActivity() {
             apps = dockApps,
             iconSizePercent = currentSettings.iconSize,
             maxVisible = LauncherPreferences.MAX_DOCK_ICONS,
-            showAddSlot = dockApps.size < LauncherPreferences.MAX_DOCK_ICONS
+            showAddSlot = dockApps.size < LauncherPreferences.MAX_DOCK_ICONS,
+            ultraMinimalMode = currentSettings.ultraMinimalMode
         )
         pushBadgesToAdapters()
         filterDrawerApps(binding.drawerLayout.drawerSearchInput.text?.toString().orEmpty())
     }
 
     private fun filterDrawerApps(query: String) {
-        val visible = allInstalledApps.filterNot { it.packageName in currentSettings.hiddenApps }
+        val visible = allInstalledApps
+            .filterNot { it.packageName in currentSettings.hiddenApps }
+            .sortedBy { it.label.lowercase(Locale.ROOT) }
         val filtered = if (query.isBlank()) {
             visible
         } else {
             val q = query.trim().lowercase(Locale.ROOT)
-            visible.filter {
-                it.label.lowercase(Locale.ROOT).contains(q) ||
-                    it.packageName.lowercase(Locale.ROOT).contains(q)
-            }
+            visible
+                .map { app ->
+                    val labelScore = FuzzySearchHelper.fuzzyScore(q, app.label)
+                    val pkgMatch = if (app.packageName.lowercase(Locale.ROOT).contains(q)) 60 else 0
+                    app to maxOf(labelScore, pkgMatch)
+                }
+                .filter { it.second > 0 }
+                .sortedByDescending { it.second }
+                .map { it.first }
         }
+        val effectiveStyle = if (currentSettings.ultraMinimalMode) "list" else currentSettings.drawerStyle
         drawerAdapter.updateConfig(
-            style = currentSettings.drawerStyle,
+            style = effectiveStyle,
             iconSizePercent = currentSettings.iconSize,
             showLabels = currentSettings.showLabels,
-            badgesEnabled = currentSettings.notificationBadgesEnabled
+            badgesEnabled = currentSettings.notificationBadgesEnabled && !currentSettings.focusMode,
+            ultraMinimalMode = currentSettings.ultraMinimalMode
         )
-        if (lastDrawerStyle != currentSettings.drawerStyle || lastDrawerGrid != currentSettings.drawerGrid) {
-            lastDrawerStyle = currentSettings.drawerStyle
+        if (lastDrawerStyle != effectiveStyle || lastDrawerGrid != currentSettings.drawerGrid) {
+            lastDrawerStyle = effectiveStyle
             lastDrawerGrid = currentSettings.drawerGrid
-            val layoutManager = when (currentSettings.drawerStyle) {
+            val layoutManager = when (effectiveStyle) {
                 "list" -> LinearLayoutManager(this)
                 "horizontal" -> GridLayoutManager(this, currentSettings.drawerGrid, GridLayoutManager.HORIZONTAL, false)
                 else -> GridLayoutManager(this, currentSettings.drawerGrid)
@@ -1528,6 +1554,71 @@ class MainActivity : AppCompatActivity() {
             binding.drawerLayout.drawerAppsRecyclerView.layoutManager = layoutManager
         }
         drawerAdapter.submitList(filtered)
+        renderDrawerIndexRail(filtered, query.isBlank() && effectiveStyle != "horizontal")
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun renderDrawerIndexRail(apps: List<AppInfo>, visible: Boolean) {
+        val rail = binding.drawerLayout.drawerIndexRail
+        rail.removeAllViews()
+        if (!visible || apps.isEmpty()) {
+            rail.visibility = View.GONE
+            return
+        }
+        val letterToIndex = linkedMapOf<String, Int>()
+        apps.forEachIndexed { idx, app ->
+            val letter = app.label.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "#"
+            if (!letterToIndex.containsKey(letter)) {
+                letterToIndex[letter] = idx
+            }
+        }
+        val letters = letterToIndex.keys.toList()
+        if (letters.isEmpty()) {
+            rail.visibility = View.GONE
+            return
+        }
+        rail.visibility = View.VISIBLE
+        letters.forEach { letter ->
+            val tv = TextView(this).apply {
+                text = letter
+                textSize = 9f
+                setTextColor(Color.parseColor("#CCFFFFFF"))
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    0,
+                    1f
+                )
+            }
+            rail.addView(tv)
+        }
+        var lastLetter = ""
+        rail.setOnTouchListener { v, event ->
+            val h = v.height.coerceAtLeast(1)
+            val idx = ((event.y / h) * letters.size).toInt().coerceIn(0, letters.lastIndex)
+            val letter = letters[idx]
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
+                    if (letter != lastLetter) {
+                        lastLetter = letter
+                        v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        val targetPos = letterToIndex[letter] ?: 0
+                        val lm = binding.drawerLayout.drawerAppsRecyclerView.layoutManager
+                        when (lm) {
+                            is GridLayoutManager -> lm.scrollToPositionWithOffset(targetPos, 0)
+                            is LinearLayoutManager -> lm.scrollToPositionWithOffset(targetPos, 0)
+                            else -> binding.drawerLayout.drawerAppsRecyclerView.scrollToPosition(targetPos)
+                        }
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    lastLetter = ""
+                    true
+                }
+                else -> false
+            }
+        }
     }
 
     private fun applyLauncherAppearance(settings: LauncherSettings) {
@@ -2425,14 +2516,193 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showQuickActionsDialog() {
-        val titles = novaActionManager.actions.map { "${it.title} — ${it.subtitle}" }.toTypedArray()
-        AlertDialog.Builder(this)
-            .setTitle("Quick Actions")
-            .setItems(titles) { _, index ->
-                novaActionManager.execute(novaActionManager.actions[index].id)
+        val dialog = BottomSheetDialog(this)
+        val density = resources.displayMetrics.density
+        fun dp(v: Int): Int = (v * density).toInt()
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(16), dp(18), dp(22))
+            setBackgroundColor(Color.parseColor("#111827"))
+        }
+
+        val header = TextView(this).apply {
+            text = "Edit Cepat & Quick Actions"
+            textSize = 16f
+            setTextColor(Color.WHITE)
+            setPadding(0, 0, 0, dp(12))
+        }
+        root.addView(header)
+
+        // Live Brightness Slider
+        val currentWinBrightness = window.attributes.screenBrightness
+        val initialBrightPct = if (currentWinBrightness in 0.05f..1f) {
+            (currentWinBrightness * 100f).toInt()
+        } else {
+            runCatching {
+                (Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS) * 100 / 255)
+            }.getOrDefault(75)
+        }.coerceIn(10, 100)
+
+        val brightLabel = TextView(this).apply {
+            text = "Kecerahan Layar: $initialBrightPct%"
+            textSize = 12f
+            setTextColor(Color.parseColor("#E2E8F0"))
+        }
+        root.addView(brightLabel)
+        val brightSeek = SeekBar(this).apply {
+            max = 90
+            progress = initialBrightPct - 10
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                    val pct = (10 + progress).coerceIn(10, 100)
+                    brightLabel.text = "Kecerahan Layar: $pct%"
+                    if (fromUser) {
+                        val lp = window.attributes
+                        lp.screenBrightness = pct / 100f
+                        window.attributes = lp
+                        if (Settings.System.canWrite(this@MainActivity)) {
+                            runCatching {
+                                Settings.System.putInt(
+                                    contentResolver,
+                                    Settings.System.SCREEN_BRIGHTNESS,
+                                    (pct * 255 / 100).coerceIn(15, 255)
+                                )
+                            }
+                        }
+                    }
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) = Unit
+                override fun onStopTrackingTouch(sb: SeekBar?) = Unit
+            })
+        }
+        root.addView(brightSeek)
+
+        // Live Media Volume Slider
+        val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        val curVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).coerceIn(0, maxVol)
+        val volLabel = TextView(this).apply {
+            text = "Volume Media: ${(curVol * 100) / maxVol}%"
+            textSize = 12f
+            setTextColor(Color.parseColor("#E2E8F0"))
+            setPadding(0, dp(8), 0, 0)
+        }
+        root.addView(volLabel)
+        val volSeek = SeekBar(this).apply {
+            max = maxVol
+            progress = curVol
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                    volLabel.text = "Volume Media: ${(progress * 100) / maxVol}%"
+                    if (fromUser) {
+                        runCatching {
+                            audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, progress, 0)
+                        }
+                    }
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) = Unit
+                override fun onStopTrackingTouch(sb: SeekBar?) = Unit
+            })
+        }
+        root.addView(volSeek)
+
+        // Quick Toggles Row (Mode Teks, Fokus, Kunci Layout)
+        val togglesRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(12), 0, dp(12))
+        }
+        fun addToggleChip(label: String, active: Boolean, onTap: () -> Unit) {
+            val chip = TextView(this).apply {
+                text = label
+                textSize = 11f
+                setTextColor(if (active) Color.WHITE else Color.parseColor("#CBD5E1"))
+                gravity = Gravity.CENTER
+                setPadding(dp(8), dp(8), dp(8), dp(8))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(10).toFloat()
+                    setColor(Color.parseColor(if (active) "#2563EB" else "#1E293B"))
+                }
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = dp(6)
+                }
+                setOnClickListener {
+                    dialog.dismiss()
+                    onTap()
+                }
             }
-            .setNegativeButton("Tutup", null)
-            .show()
+            togglesRow.addView(chip)
+        }
+        addToggleChip(
+            if (currentSettings.ultraMinimalMode) "Teks: ON" else "Mode Teks",
+            currentSettings.ultraMinimalMode
+        ) {
+            lifecycleScope.launch {
+                val next = !currentSettings.ultraMinimalMode
+                preferences.updateSettings { it.copy(ultraMinimalMode = next) }
+                Toast.makeText(
+                    this@MainActivity,
+                    if (next) "Mode Teks Ultra-Minimalis aktif" else "Mode ikon aktif",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+        addToggleChip(
+            if (currentSettings.focusMode) "Fokus: ON" else "Mode Fokus",
+            currentSettings.focusMode
+        ) {
+            lifecycleScope.launch {
+                val next = !currentSettings.focusMode
+                preferences.updateSettings { it.copy(focusMode = next) }
+                Toast.makeText(
+                    this@MainActivity,
+                    if (next) "Mode Fokus aktif" else "Mode Fokus mati",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+        addToggleChip(
+            if (currentSettings.lockLayout) "Terkunci" else "Kunci Layout",
+            currentSettings.lockLayout
+        ) {
+            lifecycleScope.launch {
+                val next = !currentSettings.lockLayout
+                preferences.updateSettings { it.copy(lockLayout = next) }
+                Toast.makeText(
+                    this@MainActivity,
+                    if (next) "Tata letak dikunci" else "Tata letak dibuka",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+        root.addView(togglesRow)
+
+        val actionsBtn = TextView(this).apply {
+            text = "Semua Quick Actions →"
+            textSize = 13f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
+                setColor(Color.parseColor("#1E293B"))
+            }
+            setOnClickListener {
+                dialog.dismiss()
+                val titles = novaActionManager.actions.map { "${it.title} — ${it.subtitle}" }.toTypedArray()
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("Quick Actions")
+                    .setItems(titles) { _, index ->
+                        novaActionManager.execute(novaActionManager.actions[index].id)
+                    }
+                    .setNegativeButton("Tutup", null)
+                    .show()
+            }
+        }
+        root.addView(actionsBtn)
+
+        dialog.setContentView(root)
+        dialog.show()
     }
 
     private fun showAppContextMenu(app: AppInfo, fromDock: Boolean = false) {

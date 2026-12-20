@@ -240,7 +240,10 @@ data class PlacedWidgetItem(
     val providerPackage: String,
     val providerClass: String,
     val pageIndex: Int = 0,
-    val heightDp: Int = 140
+    val heightDp: Int = 140,
+    val xDp: Int = 0,
+    val yDp: Int = 0,
+    val widthDp: Int = 0
 )
 
 data class WidgetInfoItem(

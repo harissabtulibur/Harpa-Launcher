@@ -462,7 +462,30 @@ class LauncherPreferences(private val context: Context) {
         updateSettings { current ->
             current.copy(
                 placedWidgets = current.placedWidgets.map { w ->
-                    if (w.appWidgetId == appWidgetId) w.copy(heightDp = heightDp.coerceIn(72, 340)) else w
+                    if (w.appWidgetId == appWidgetId) w.copy(heightDp = heightDp.coerceIn(64, 420)) else w
+                }
+            )
+        }
+    }
+
+    suspend fun updatePlacedWidgetBounds(
+        appWidgetId: Int,
+        xDp: Int,
+        yDp: Int,
+        widthDp: Int,
+        heightDp: Int
+    ) {
+        updateSettings { current ->
+            current.copy(
+                placedWidgets = current.placedWidgets.map { w ->
+                    if (w.appWidgetId == appWidgetId) {
+                        w.copy(
+                            xDp = xDp.coerceAtLeast(0),
+                            yDp = yDp.coerceAtLeast(0),
+                            widthDp = if (widthDp <= 0) 0 else widthDp.coerceIn(110, 600),
+                            heightDp = heightDp.coerceIn(64, 420)
+                        )
+                    } else w
                 }
             )
         }
@@ -775,6 +798,9 @@ class LauncherPreferences(private val context: Context) {
                 put("cls", w.providerClass)
                 put("page", w.pageIndex)
                 put("heightDp", w.heightDp)
+                put("xDp", w.xDp)
+                put("yDp", w.yDp)
+                put("widthDp", w.widthDp)
             })
         }
         return arr.toString()
@@ -795,7 +821,10 @@ class LauncherPreferences(private val context: Context) {
                     providerPackage = pkg,
                     providerClass = cls,
                     pageIndex = obj.optInt("page", 0).coerceAtLeast(0),
-                    heightDp = obj.optInt("heightDp", 140).coerceIn(72, 340)
+                    heightDp = obj.optInt("heightDp", 140).coerceIn(64, 420),
+                    xDp = obj.optInt("xDp", 0).coerceAtLeast(0),
+                    yDp = obj.optInt("yDp", 0).coerceAtLeast(0),
+                    widthDp = obj.optInt("widthDp", 0).coerceAtLeast(0)
                 )
             }
         }.getOrDefault(emptyList())

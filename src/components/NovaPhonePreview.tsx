@@ -1505,6 +1505,14 @@ export function NovaPhonePreview({
           <Sparkles className="w-3 h-3 text-[#2563EB]" />
           HUD
         </button>
+        <button
+          onClick={() => setShowQuickEditSheet(true)}
+          className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#111827] border border-[#E5E7EB] dark:border-[#1E293B] text-[#475569] dark:text-[#CBD5E1] hover:text-[#111827] dark:hover:text-white whitespace-nowrap flex items-center gap-1"
+          title="Buka Edit Beranda Cepat (Slider Kecerahan, Volume, Mode Teks, Timer)"
+        >
+          <SlidersHorizontal className="w-3 h-3 text-[#2563EB]" />
+          Cepat
+        </button>
       </div>
 
       {/* Smartphone Frame */}
@@ -1950,14 +1958,14 @@ export function NovaPhonePreview({
                     const dx = e.clientX - st.startX;
                     const dy = e.clientY - st.startY;
                     if (st.mode === 'move') {
-                      const nextX = Math.max(8, Math.min(318 - w.width, Math.round(st.origX + dx)));
-                      const nextY = Math.max(46, Math.min(545 - w.height, Math.round(st.origY + dy)));
+                      const nextX = Math.max(8, Math.min(318 - st.origW, Math.round(st.origX + dx)));
+                      const nextY = Math.max(46, Math.min(545 - st.origH, Math.round(st.origY + dy)));
                       setPlacedWidgets((prev) =>
                         prev.map((item) => (item.id === w.id ? { ...item, x: nextX, y: nextY } : item))
                       );
                     } else {
-                      const nextW = Math.max(115, Math.min(308 - w.x, Math.round(st.origW + dx)));
-                      const nextH = Math.max(58, Math.min(240, Math.round(st.origH + dy)));
+                      const nextW = Math.max(115, Math.min(318 - st.origX, Math.round(st.origW + dx)));
+                      const nextH = Math.max(58, Math.min(260, Math.round(st.origH + dy)));
                       setPlacedWidgets((prev) =>
                         prev.map((item) => (item.id === w.id ? { ...item, width: nextW, height: nextH } : item))
                       );
@@ -1969,13 +1977,19 @@ export function NovaPhonePreview({
                       widgetDragRef.current = null;
                     }
                   }}
+                  onPointerCancel={() => {
+                    if (widgetDragRef.current?.id === w.id) widgetDragRef.current = null;
+                  }}
+                  onLostPointerCapture={() => {
+                    if (widgetDragRef.current?.id === w.id) widgetDragRef.current = null;
+                  }}
                   style={{
                     left: `${w.x}px`,
                     top: `${w.y}px`,
                     width: `${w.width}px`,
                     height: `${w.height}px`,
                   }}
-                  className={`absolute z-20 rounded-2xl bg-slate-900/65 backdrop-blur-md border border-white/25 text-white p-2.5 shadow-lg flex flex-col justify-between overflow-hidden select-none ${
+                  className={`absolute z-20 rounded-2xl bg-slate-900/65 backdrop-blur-md border border-white/25 text-white p-2.5 shadow-lg flex flex-col justify-between overflow-hidden select-none touch-none ${
                     config.lockLayout ? 'cursor-default' : 'cursor-move'
                   }`}
                   title={config.lockLayout ? 'Terkunci' : 'Geser untuk pindah · Tarik sudut kanan bawah untuk resize'}
@@ -2045,10 +2059,10 @@ export function NovaPhonePreview({
                         };
                         (e.currentTarget.parentElement as HTMLElement)?.setPointerCapture(e.pointerId);
                       }}
-                      className="absolute bottom-0.5 right-0.5 w-4 h-4 cursor-se-resize flex items-end justify-end p-0.5"
+                      className="absolute bottom-0 right-0 w-6 h-6 cursor-se-resize flex items-end justify-end p-1 touch-none"
                       title="Tarik untuk mengubah ukuran widget"
                     >
-                      <span className="block w-2 h-2 border-r-2 border-b-2 border-white/70 rounded-br-sm" />
+                      <span className="block w-2.5 h-2.5 border-r-2 border-b-2 border-white/85 rounded-br-sm" />
                     </div>
                   )}
                 </div>

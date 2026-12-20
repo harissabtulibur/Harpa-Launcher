@@ -110,6 +110,9 @@ class SettingsExportImportManager(private val context: Context) {
                     put("cls", w.providerClass)
                     put("page", w.pageIndex)
                     put("heightDp", w.heightDp)
+                    put("xDp", w.xDp)
+                    put("yDp", w.yDp)
+                    put("widthDp", w.widthDp)
                 })
             }
             put("placedWidgets", widgetsArr)
@@ -262,7 +265,10 @@ class SettingsExportImportManager(private val context: Context) {
                         providerPackage = pkg,
                         providerClass = cls,
                         pageIndex = obj.optInt("page", 0).coerceAtLeast(0),
-                        heightDp = obj.optInt("heightDp", 140).coerceIn(72, 340)
+                        heightDp = obj.optInt("heightDp", 140).coerceIn(64, 420),
+                        xDp = obj.optInt("xDp", 0).coerceAtLeast(0),
+                        yDp = obj.optInt("yDp", 0).coerceAtLeast(0),
+                        widthDp = obj.optInt("widthDp", 0).coerceAtLeast(0)
                     )
                 }
             },

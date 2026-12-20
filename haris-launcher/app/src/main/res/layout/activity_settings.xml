@@ -518,6 +518,37 @@
                         android:layout_weight="1"
                         android:text="Clear Index" />
                 </LinearLayout>
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:text="Jika file SD Card / USB OTG belum terbaca karena pembatasan Android 11–14 atau MIUI/HyperOS, pilih folder SD Card/OTG langsung di bawah ini (izin tersimpan permanen):"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="12sp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnPickSafStorage"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="8dp"
+                        android:layout_weight="1.4"
+                        android:text="Pilih Folder SD / OTG" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnClearSafStorage"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="Hapus Izin" />
+                </LinearLayout>
             </LinearLayout>
 
             <!-- SECTION: PERFORMA & LOADING -->
@@ -646,7 +677,7 @@
 
                 <LinearLayout android:id="@+id/rowAbout" style="@style/SettingsRow" android:layout_marginTop="12dp">
                     <TextView style="@style/SettingsRowTitle" android:text="Tentang Aplikasi" />
-                    <TextView android:id="@+id/valAboutSummary" style="@style/SettingsRowValue" android:text="Harpa Launcher v1.0.0 (1)" />
+                    <TextView android:id="@+id/valAboutSummary" style="@style/SettingsRowValue" android:text="Harpa Launcher v1.0.1 (2)" />
                 </LinearLayout>
             </LinearLayout>
 

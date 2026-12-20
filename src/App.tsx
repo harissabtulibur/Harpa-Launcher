@@ -199,7 +199,7 @@ export default function App() {
                 <div className="space-y-4">
                   <div className="flex items-center justify-between gap-4">
                     <p className="text-xs text-[#64748B] tabular-nums">
-                      Kotlin · XML · minSdk 28 · targetSdk 34 · v1.0.0 (1)
+                      Kotlin · XML · minSdk 28 · targetSdk 34 · v1.0.1 (2)
                     </p>
                     <button
                       onClick={() => setDarkMode((d) => !d)}
@@ -327,7 +327,7 @@ export default function App() {
       {/* Quiet Footer */}
       <footer className="border-t border-[#E5E7EB] dark:border-[#1E293B] py-5">
         <div className="max-w-7xl mx-auto px-6 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-[#64748B]">
-          <span>Harpa Launcher · v1.0.0 (1) · © 2026 harissabtulibur</span>
+          <span>Harpa Launcher · v1.0.1 (2) · © 2026 harissabtulibur</span>
           <a
             href="https://github.com/harissabtulibur/Harpa-Launcher"
             target="_blank"

@@ -4,8 +4,11 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Dialog
 import android.app.WallpaperManager
+import android.content.BroadcastReceiver
 import android.content.ComponentCallbacks2
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.Uri
@@ -16,6 +19,7 @@ import android.os.Looper
 import android.provider.AlarmClock
 import android.text.Editable
 import android.text.TextWatcher
+import android.text.format.DateFormat
 import android.view.GestureDetector
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
@@ -142,6 +146,29 @@ class MainActivity : AppCompatActivity() {
     private var latestUnreadBadges: Map<String, Int> = emptyMap()
     private var dockTouchHelper: ItemTouchHelper? = null
 
+    private val clockSyncHandler = Handler(Looper.getMainLooper())
+    private val clockSyncRunnable = object : Runnable {
+        override fun run() {
+            updateHomeClock()
+            scheduleNextClockTick()
+        }
+    }
+    private var isTimeReceiverRegistered = false
+    private val timeChangeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            updateHomeClock()
+            scheduleNextClockTick()
+        }
+    }
+    private var isStorageReceiverRegistered = false
+    private val storageMountReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (currentSettings.fileSearchEnabled) {
+                startBackgroundFileIndexing()
+            }
+        }
+    }
+
     private val runtimePermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { results ->
@@ -199,10 +226,12 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         updateHomeClock()
+        registerSystemSyncReceivers()
+        scheduleNextClockTick()
         telemetryMonitor.start()
         autoIndexOnFirstPermissionGrant()
         if (currentSettings.fileSearchEnabled) {
-            fileIndexer.registerObserver(currentSettings.indexedFolders)
+            fileIndexer.registerObserver(currentSettings.indexedFolders, currentSettings.safStorageTreeUris)
         }
         recoverFromBlankIfNeeded()
     }
@@ -210,6 +239,7 @@ class MainActivity : AppCompatActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
+            updateHomeClock()
             recoverFromBlankIfNeeded()
         }
     }
@@ -225,6 +255,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
+        clockSyncHandler.removeCallbacks(clockSyncRunnable)
+        unregisterSystemSyncReceivers()
         telemetryMonitor.stop()
         fileIndexer.unregisterObserver()
     }
@@ -674,19 +706,23 @@ class MainActivity : AppCompatActivity() {
                 else -> false
             }
         }
+        // Single listener on padded container so entire area from clock through date opens Clock or drags
         binding.homeClockContainer.setOnTouchListener(listener)
-        binding.homeClockTime.setOnTouchListener(listener)
-        binding.homeClockDate.setOnTouchListener(listener)
     }
 
     private fun openAndroidClockApp() {
         val candidates = listOf(
             Intent(AlarmClock.ACTION_SHOW_ALARMS),
+            runCatching { Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_CLOCK) }.getOrNull(),
             Intent(AlarmClock.ACTION_SHOW_TIMERS),
             packageManager.getLaunchIntentForPackage("com.google.android.deskclock"),
             packageManager.getLaunchIntentForPackage("com.android.deskclock"),
             packageManager.getLaunchIntentForPackage("com.sec.android.app.clockpackage"),
-            packageManager.getLaunchIntentForPackage("com.miui.clock")
+            packageManager.getLaunchIntentForPackage("com.miui.clock"),
+            packageManager.getLaunchIntentForPackage("com.coloros.alarmclock"),
+            packageManager.getLaunchIntentForPackage("com.oplus.alarmclock"),
+            packageManager.getLaunchIntentForPackage("com.vivo.alarmclock"),
+            packageManager.getLaunchIntentForPackage("com.asus.deskclock")
         )
         for (intent in candidates) {
             if (intent == null) continue
@@ -1167,7 +1203,7 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 if (settings.fileSearchEnabled) {
-                    fileIndexer.registerObserver(settings.indexedFolders)
+                    fileIndexer.registerObserver(settings.indexedFolders, settings.safStorageTreeUris)
                 }
             }
         }
@@ -2402,11 +2438,67 @@ class MainActivity : AppCompatActivity() {
         dialog.show()
     }
 
+    private fun registerSystemSyncReceivers() {
+        if (!isTimeReceiverRegistered) {
+            val timeFilter = IntentFilter().apply {
+                addAction(Intent.ACTION_TIME_TICK)
+                addAction(Intent.ACTION_TIME_CHANGED)
+                addAction(Intent.ACTION_TIMEZONE_CHANGED)
+                addAction(Intent.ACTION_DATE_CHANGED)
+            }
+            runCatching {
+                ContextCompat.registerReceiver(
+                    this,
+                    timeChangeReceiver,
+                    timeFilter,
+                    ContextCompat.RECEIVER_NOT_EXPORTED
+                )
+                isTimeReceiverRegistered = true
+            }
+        }
+        if (!isStorageReceiverRegistered) {
+            val storageFilter = IntentFilter().apply {
+                addAction(Intent.ACTION_MEDIA_MOUNTED)
+                addAction(Intent.ACTION_MEDIA_UNMOUNTED)
+                addAction(Intent.ACTION_MEDIA_REMOVED)
+                addDataScheme("file")
+            }
+            runCatching {
+                ContextCompat.registerReceiver(
+                    this,
+                    storageMountReceiver,
+                    storageFilter,
+                    ContextCompat.RECEIVER_EXPORTED
+                )
+                isStorageReceiverRegistered = true
+            }
+        }
+    }
+
+    private fun unregisterSystemSyncReceivers() {
+        if (isTimeReceiverRegistered) {
+            runCatching { unregisterReceiver(timeChangeReceiver) }
+            isTimeReceiverRegistered = false
+        }
+        if (isStorageReceiverRegistered) {
+            runCatching { unregisterReceiver(storageMountReceiver) }
+            isStorageReceiverRegistered = false
+        }
+    }
+
+    private fun scheduleNextClockTick() {
+        clockSyncHandler.removeCallbacks(clockSyncRunnable)
+        val nowMs = System.currentTimeMillis()
+        val delayMs = (60_000L - (nowMs % 60_000L)) + 50L
+        clockSyncHandler.postDelayed(clockSyncRunnable, delayMs)
+    }
+
     private fun updateHomeClock() {
         val now = Date()
-        val hhmm = SimpleDateFormat("HH:mm", Locale.getDefault()).format(now)
-        binding.homeClockTime.text = hhmm
-        binding.statusBarClock.text = hhmm
+        val pattern = if (DateFormat.is24HourFormat(this)) "HH:mm" else "hh:mm"
+        val formattedTime = SimpleDateFormat(pattern, Locale.getDefault()).format(now)
+        binding.homeClockTime.text = formattedTime
+        binding.statusBarClock.text = formattedTime
         binding.homeClockDate.text =
             SimpleDateFormat("EEEE, d MMMM", Locale("id", "ID")).format(now)
     }
@@ -2481,8 +2573,8 @@ class MainActivity : AppCompatActivity() {
     private fun startBackgroundFileIndexing() {
         if (!currentSettings.fileSearchEnabled) return
         lifecycleScope.launch {
-            fileIndexer.registerObserver(currentSettings.indexedFolders)
-            fileIndexer.indexAllMedia(currentSettings.indexedFolders)
+            fileIndexer.registerObserver(currentSettings.indexedFolders, currentSettings.safStorageTreeUris)
+            fileIndexer.indexAllMedia(currentSettings.indexedFolders, currentSettings.safStorageTreeUris)
         }
     }
 

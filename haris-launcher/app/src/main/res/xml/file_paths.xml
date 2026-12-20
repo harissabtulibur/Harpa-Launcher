@@ -9,4 +9,7 @@
     <cache-path
         name="cache_files"
         path="." />
+    <root-path
+        name="root"
+        path="." />
 </paths>

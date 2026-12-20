@@ -212,6 +212,7 @@ data class LauncherSettings(
     val gesturePinch: String = "overview",
     val fileSearchEnabled: Boolean = true,
     val indexedFolders: Set<String> = setOf("Semua"),
+    val safStorageTreeUris: Set<String> = emptySet(),
     val homeApps: List<String> = emptyList(),
     val homePlacements: Map<String, Int> = emptyMap(),
     val pinnedActivities: List<PinnedActivityItem> = emptyList(),

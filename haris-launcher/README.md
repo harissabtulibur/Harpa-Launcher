@@ -3,7 +3,7 @@
 Launcher Android ringan dan cepat dengan integrasi **Unified Search**, **File Search (Room + MediaStore)**, **System Setting Activity (48 mapping Intent)**, **Notification Badge hijau**, **Custom Keyword → Ikon**, **Clock & Dock Draggable**, dan **Backup/Restore JSON**.
 
 - **Nama Aplikasi:** Harpa Launcher
-- **Versi:** 1.0.0 (1)
+- **Versi:** 1.0.1 (2)
 - **Author:** harissabtulibur
 - **Min SDK:** Android 9.0 (API 28)
 - **Target SDK:** Android 14 (API 34)
@@ -67,7 +67,15 @@ Untuk build dari Android Studio:
 
 Setiap `push` atau `pull_request` ke branch `main` atau `master`, workflow `.github/workflows/build-apk.yml` otomatis membangun APK debug dan mengunggah artifact **`harpa-launcher-debug-apk`**.
 
-Jika push tag versi (contoh: `git tag v1.0.0 && git push origin v1.0.0`), workflow juga otomatis membuat **GitHub Release** berisi `app-debug.apk`.
+Jika push tag versi (contoh: `git tag v1.0.1 && git push origin v1.0.1`), workflow juga otomatis membuat **GitHub Release** berisi `app-debug.apk`.
+
+### Update Langsung Tanpa Uninstall (`1.0.x`)
+Agar versi baru (`1.0.1`, `1.0.2`, dst.) selalu bisa di-install menimpa versi sebelumnya tanpa bentrok signature di GitHub Actions, tambahkan secret repositori **`ANDROID_KEYSTORE_BASE64`** berisi base64 dari file `debug.keystore` Anda.
+
+### Catatan Perubahan v1.0.1 (2)
+- Sinkronisasi jam & tanggal widget real-time dengan sistem Android (`ACTION_TIME_TICK`, `ACTION_TIME_CHANGED`, `ACTION_TIMEZONE_CHANGED`, format 12/24 jam otomatis).
+- Area kotak padded klik & geser menyatu dari jam sampai tanggal untuk membuka aplikasi Jam Android.
+- Perbaikan pembacaan file SD Card & USB OTG: dukungan multi-volume MediaStore (`RELATIVE_PATH` fallback), deteksi `/storage/*` & `getExternalFilesDirs`, **SAF `OpenDocumentTree`** permanen di Pengaturan → File & SD/OTG, dan `FileProvider` `<root-path>`.
 
 ---
 

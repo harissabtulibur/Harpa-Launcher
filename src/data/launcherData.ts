@@ -116,7 +116,7 @@ export const INITIAL_INDEXED_FILES: MockIndexedFile[] = [
   { id: 6, name: 'Laporan_Proyek_2026.docx', extension: 'docx', category: 'DOCUMENT', size: '410 KB', folder: 'Documents', date: '15 Des 2026', path: '/storage/emulated/0/Documents/Laporan_Proyek_2026.docx' },
   { id: 7, name: 'Daftar_Fitur_Checklist.xlsx', extension: 'xlsx', category: 'DOCUMENT', size: '128 KB', folder: 'Download', date: '16 Des 2026', path: '/storage/emulated/0/Download/Daftar_Fitur_Checklist.xlsx' },
   { id: 8, name: 'Presentasi_Arsitektur.pptx', extension: 'pptx', category: 'DOCUMENT', size: '5.1 MB', folder: 'Download', date: '14 Des 2026', path: '/storage/emulated/0/Download/Presentasi_Arsitektur.pptx' },
-  { id: 9, name: 'harpa-launcher-v1.0.0.apk', extension: 'apk', category: 'APK', size: '7.4 MB', folder: 'Download', date: '19 Des 2026', path: '/storage/emulated/0/Download/harpa-launcher-v1.0.0.apk' },
+  { id: 9, name: 'harpa-launcher-v1.0.1.apk', extension: 'apk', category: 'APK', size: '7.4 MB', folder: 'Download', date: '20 Des 2026', path: '/storage/emulated/0/Download/harpa-launcher-v1.0.1.apk' },
   { id: 10, name: 'icon_pack_rounded.zip', extension: 'zip', category: 'ARCHIVE', size: '14.2 MB', folder: 'Download', date: '10 Des 2026', path: '/storage/emulated/0/Download/icon_pack_rounded.zip' },
 ];
 

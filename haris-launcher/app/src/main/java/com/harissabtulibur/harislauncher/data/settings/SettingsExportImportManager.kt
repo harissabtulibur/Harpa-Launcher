@@ -91,6 +91,7 @@ class SettingsExportImportManager(private val context: Context) {
             put("gesturePinch", settings.gesturePinch)
             put("fileSearchEnabled", settings.fileSearchEnabled)
             put("indexedFolders", JSONArray(settings.indexedFolders.toList()))
+            put("safStorageTreeUris", JSONArray(settings.safStorageTreeUris.toList()))
             put("homeApps", JSONArray(settings.homeApps))
             val placementsObj = JSONObject()
             settings.homePlacements.forEach { (k, v) -> placementsObj.put(k, v) }
@@ -224,6 +225,7 @@ class SettingsExportImportManager(private val context: Context) {
             gesturePinch = json.optString("gesturePinch", "overview"),
             fileSearchEnabled = json.optBoolean("fileSearchEnabled", true),
             indexedFolders = json.optStringArray("indexedFolders").toSet().ifEmpty { setOf("Semua") },
+            safStorageTreeUris = json.optStringArray("safStorageTreeUris").toSet(),
             homeApps = json.optStringArray("homeApps"),
             homePlacements = placementsMap,
             pinnedActivities = pinned,

@@ -97,6 +97,35 @@ class LauncherSettingsActivity : AppCompatActivity() {
         }
     }
 
+    private val safTreePickerLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { treeUri ->
+        if (treeUri == null) return@registerForActivityResult
+        runCatching {
+            val takeFlags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            contentResolver.takePersistableUriPermission(treeUri, takeFlags)
+        }.onFailure {
+            runCatching {
+                contentResolver.takePersistableUriPermission(treeUri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+        }
+        val uriStr = treeUri.toString()
+        lifecycleScope.launch {
+            preferences.addSafTreeUri(uriStr)
+            settings = settings.copy(safStorageTreeUris = settings.safStorageTreeUris + uriStr)
+            showLoadingPopup("Memindai SD Card / OTG", "Mengindeks semua file di folder yang dipilih...")
+            val count = fileIndexer.rebuildIndex(settings.indexedFolders, settings.safStorageTreeUris)
+            hideLoadingPopup()
+            binding.valIndexCount.text = "$count file terindeks"
+            refreshStorageVolumes()
+            Toast.makeText(
+                this@LauncherSettingsActivity,
+                "Folder SD/OTG tersambung! Total: $count file",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivitySettingsBinding.inflate(layoutInflater)
@@ -454,7 +483,7 @@ class LauncherSettingsActivity : AppCompatActivity() {
         binding.btnRebuildIndex.setOnClickListener {
             lifecycleScope.launch {
                 showLoadingPopup("Memindai Penyimpanan", "Mengindeks memori internal, SD Card & USB OTG...")
-                val count = fileIndexer.rebuildIndex(settings.indexedFolders)
+                val count = fileIndexer.rebuildIndex(settings.indexedFolders, settings.safStorageTreeUris)
                 hideLoadingPopup()
                 binding.valIndexCount.text = "$count file terindeks"
                 refreshStorageVolumes()
@@ -466,6 +495,30 @@ class LauncherSettingsActivity : AppCompatActivity() {
                 fileIndexer.clearIndex()
                 binding.valIndexCount.text = "0 file terindeks"
                 Toast.makeText(this@LauncherSettingsActivity, "Index file dibersihkan.", Toast.LENGTH_SHORT).show()
+            }
+        }
+        binding.btnPickSafStorage.setOnClickListener {
+            runCatching {
+                safTreePickerLauncher.launch(null)
+            }.onFailure {
+                Toast.makeText(this, "Tidak dapat membuka pemilih folder di perangkat ini.", Toast.LENGTH_SHORT).show()
+            }
+        }
+        binding.btnClearSafStorage.setOnClickListener {
+            lifecycleScope.launch {
+                val persisted = runCatching { contentResolver.persistedUriPermissions }.getOrDefault(emptyList())
+                persisted.forEach { perm ->
+                    runCatching {
+                        contentResolver.releasePersistableUriPermission(
+                            perm.uri,
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                        )
+                    }
+                }
+                preferences.clearSafTreeUris()
+                settings = settings.copy(safStorageTreeUris = emptySet())
+                refreshStorageVolumes()
+                Toast.makeText(this@LauncherSettingsActivity, "Izin folder SD/OTG dihapus.", Toast.LENGTH_SHORT).show()
             }
         }
 
@@ -685,21 +738,32 @@ class LauncherSettingsActivity : AppCompatActivity() {
 
     private fun refreshStorageVolumes() {
         val volumes = FileIndexer.getConnectedStorageVolumes(this)
-        if (volumes.isEmpty()) {
-            binding.valStorageVolumes.text = "Internal Storage"
-            return
+        val lines = if (volumes.isEmpty()) {
+            listOf("• Internal Storage")
+        } else {
+            volumes.map { vol ->
+                val kind = if (vol.isRemovable) "SD Card / OTG" else "Internal"
+                val status = if (vol.isMounted) "Terhubung" else "Tidak terpasang"
+                val pathHint = if (vol.path.isNotBlank()) " [${vol.path}]" else ""
+                "• ${vol.label} ($kind) — $status$pathHint"
+            }
         }
-        val lines = volumes.map { vol ->
-            val kind = if (vol.isRemovable) "SD Card / OTG" else "Internal"
-            val status = if (vol.isMounted) "Terhubung" else "Tidak terpasang"
-            "• ${vol.label} ($kind) — $status"
+        val safCount = settings.safStorageTreeUris.size
+        val persistedCount = runCatching {
+            contentResolver.persistedUriPermissions.count { it.isReadPermission }
+        }.getOrDefault(0)
+        val totalSaf = maxOf(safCount, persistedCount)
+        val safInfo = if (totalSaf > 0) {
+            "Izin Folder SAF SD/OTG aktif: $totalSaf folder."
+        } else {
+            "Folder SD/OTG via SAF: belum dipilih (ketuk 'Pilih Folder SD / OTG' jika belum terbaca)."
         }
         val permHint = if (PermissionHelper.hasAllFilesAccess()) {
-            "Izin All Files aktif (scan menyeluruh)."
+            "Izin All Files aktif."
         } else {
-            "Izin All Files belum aktif — aktifkan di Gestur & Izin agar SD Card/OTG terbaca penuh."
+            "Izin All Files belum aktif — aktifkan di Gestur & Izin."
         }
-        binding.valStorageVolumes.text = (lines + permHint).joinToString("\n")
+        binding.valStorageVolumes.text = (lines + safInfo + permHint).joinToString("\n")
     }
 
     private fun renderPermissions() {

@@ -4,6 +4,8 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.provider.DocumentsContract
+import android.provider.Settings
 import android.widget.Toast
 import androidx.core.content.FileProvider
 import com.harissabtulibur.harislauncher.data.IndexedFileItem
@@ -17,7 +19,7 @@ object FileActionsHelper {
 
     fun openFile(context: Context, item: IndexedFileItem) {
         val uri = resolveShareableUri(context, item) ?: run {
-            Toast.makeText(context, "File tidak ditemukan di penyimpanan.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "File tidak ditemukan atau izin penyimpanan belum aktif.", Toast.LENGTH_SHORT).show()
             return
         }
         val intent = Intent(Intent.ACTION_VIEW).apply {
@@ -28,6 +30,10 @@ object FileActionsHelper {
             context.startActivity(intent)
         } catch (_: ActivityNotFoundException) {
             Toast.makeText(context, "Tidak ada aplikasi untuk membuka .${item.extension}", Toast.LENGTH_SHORT).show()
+        } catch (_: SecurityException) {
+            Toast.makeText(context, "Izin baca file SD/OTG diperlukan. Pilih ulang folder di Pengaturan → File & SD/OTG.", Toast.LENGTH_LONG).show()
+        } catch (_: Exception) {
+            Toast.makeText(context, "Gagal membuka ${item.name}", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -41,21 +47,33 @@ object FileActionsHelper {
             putExtra(Intent.EXTRA_STREAM, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        context.startActivity(Intent.createChooser(shareIntent, "Bagikan ${item.name}"))
+        runCatching {
+            context.startActivity(Intent.createChooser(shareIntent, "Bagikan ${item.name}"))
+        }.onFailure {
+            Toast.makeText(context, "Gagal membagikan file.", Toast.LENGTH_SHORT).show()
+        }
     }
 
     fun openContainingFolder(context: Context, item: IndexedFileItem) {
-        val folder = File(item.path).parentFile ?: return
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(Uri.fromFile(folder), "resource/folder")
+        if (item.contentUri.startsWith("content://")) {
+            val uri = Uri.parse(item.contentUri)
+            val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, DocumentsContract.Document.MIME_TYPE_DIR)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (runCatching { context.startActivity(viewIntent) }.isSuccess) return
+        }
+        val docFallback = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         runCatching {
-            context.startActivity(intent)
+            context.startActivity(docFallback)
         }.onFailure {
-            val fallback = Intent(android.provider.Settings.ACTION_INTERNAL_STORAGE_SETTINGS)
+            val fallback = Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            context.startActivity(fallback)
+            runCatching { context.startActivity(fallback) }
         }
     }
 
@@ -89,6 +107,10 @@ object FileActionsHelper {
     }
 
     private fun resolveShareableUri(context: Context, item: IndexedFileItem): Uri? {
+        // Prefer SAF / MediaStore content:// URIs for SD Card & USB OTG reliability
+        if (item.contentUri.startsWith("content://")) {
+            return runCatching { Uri.parse(item.contentUri) }.getOrNull()
+        }
         val file = File(item.path)
         if (file.exists()) {
             return runCatching {

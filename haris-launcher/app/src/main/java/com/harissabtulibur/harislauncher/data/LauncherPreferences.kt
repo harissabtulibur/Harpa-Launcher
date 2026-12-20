@@ -64,6 +64,7 @@ class LauncherPreferences(private val context: Context) {
         val GESTURE_PINCH = stringPreferencesKey("gesture_pinch")
         val FILE_SEARCH_ENABLED = booleanPreferencesKey("file_search_enabled")
         val INDEXED_FOLDERS = stringSetPreferencesKey("indexed_folders")
+        val SAF_STORAGE_TREE_URIS = stringSetPreferencesKey("saf_storage_tree_uris")
         val HOME_APPS = stringPreferencesKey("home_apps")
         val HOME_PLACEMENTS_JSON = stringPreferencesKey("home_placements_json")
         val PINNED_ACTIVITIES_JSON = stringPreferencesKey("pinned_activities_json")
@@ -122,6 +123,7 @@ class LauncherPreferences(private val context: Context) {
             gesturePinch = prefs[Keys.GESTURE_PINCH] ?: "overview",
             fileSearchEnabled = prefs[Keys.FILE_SEARCH_ENABLED] ?: true,
             indexedFolders = prefs[Keys.INDEXED_FOLDERS] ?: setOf("Semua"),
+            safStorageTreeUris = prefs[Keys.SAF_STORAGE_TREE_URIS] ?: emptySet(),
             homeApps = decodeList(prefs[Keys.HOME_APPS]),
             homePlacements = decodeCounts(prefs[Keys.HOME_PLACEMENTS_JSON]),
             pinnedActivities = decodePinnedActivities(prefs[Keys.PINNED_ACTIVITIES_JSON]),
@@ -184,6 +186,7 @@ class LauncherPreferences(private val context: Context) {
             prefs[Keys.GESTURE_PINCH] = settings.gesturePinch
             prefs[Keys.FILE_SEARCH_ENABLED] = settings.fileSearchEnabled
             prefs[Keys.INDEXED_FOLDERS] = settings.indexedFolders
+            prefs[Keys.SAF_STORAGE_TREE_URIS] = settings.safStorageTreeUris
             prefs[Keys.HOME_APPS] = encodeList(settings.homeApps)
             prefs[Keys.HOME_PLACEMENTS_JSON] = encodeCounts(settings.homePlacements)
             prefs[Keys.PINNED_ACTIVITIES_JSON] = encodePinnedActivities(settings.pinnedActivities)
@@ -358,6 +361,15 @@ class LauncherPreferences(private val context: Context) {
 
     suspend fun setEnabledKeywordPackages(packages: Set<String>) {
         updateSettings { it.copy(enabledKeywordPackages = packages) }
+    }
+
+    suspend fun addSafTreeUri(uriString: String) {
+        if (uriString.isBlank()) return
+        updateSettings { it.copy(safStorageTreeUris = it.safStorageTreeUris + uriString) }
+    }
+
+    suspend fun clearSafTreeUris() {
+        updateSettings { it.copy(safStorageTreeUris = emptySet()) }
     }
 
     suspend fun moveItemToSlot(itemKey: String, targetSlot: Int) {

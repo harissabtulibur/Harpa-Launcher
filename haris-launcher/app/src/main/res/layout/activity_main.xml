@@ -130,20 +130,30 @@
             </LinearLayout>
         </FrameLayout>
 
-        <!-- Draggable & Resizable Clock Header -->
+        <!-- Draggable & Clickable Padded Clock + Date Area -->
         <LinearLayout
             android:id="@+id/homeClockContainer"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginHorizontal="18dp"
-            android:layout_marginTop="4dp"
+            android:layout_marginHorizontal="14dp"
+            android:layout_marginTop="6dp"
+            android:background="@drawable/bg_clock_touch_area"
+            android:clickable="true"
+            android:focusable="true"
             android:gravity="bottom"
-            android:orientation="horizontal">
+            android:minHeight="60dp"
+            android:orientation="horizontal"
+            android:paddingStart="16dp"
+            android:paddingTop="10dp"
+            android:paddingEnd="22dp"
+            android:paddingBottom="10dp">
 
             <TextView
                 android:id="@+id/homeClockTime"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:clickable="false"
+                android:focusable="false"
                 android:fontFamily="sans-serif-light"
                 android:shadowColor="#99000000"
                 android:shadowDx="0"
@@ -157,8 +167,10 @@
                 android:id="@+id/homeClockDate"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="10dp"
+                android:layout_marginStart="12dp"
                 android:layout_marginBottom="4dp"
+                android:clickable="false"
+                android:focusable="false"
                 android:shadowColor="#99000000"
                 android:shadowDx="0"
                 android:shadowDy="1"

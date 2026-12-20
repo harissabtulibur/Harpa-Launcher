@@ -73,8 +73,89 @@ const APP_CATEGORY_MAP: Record<string, Exclude<AppCategory, 'Semua'>> = {
   'com.android.vending': 'Sistem',
 };
 
-export function getAppCategory(packageName: string): Exclude<AppCategory, 'Semua'> {
+export function getAppCategory(
+  packageName: string,
+  overrides?: Record<string, Exclude<AppCategory, 'Semua'>>
+): Exclude<AppCategory, 'Semua'> {
+  if (overrides && overrides[packageName]) return overrides[packageName];
   return APP_CATEGORY_MAP[packageName] || 'Sistem';
+}
+
+/**
+ * Returns a positive score if `query` matches `target` directly, by subsequence, or by small typo distance;
+ * returns 0 when there is no match. Higher is better.
+ */
+export function fuzzyScore(query: string, target: string): number {
+  const q = query.trim().toLowerCase();
+  const t = target.toLowerCase();
+  if (!q) return 1;
+  if (t === q) return 100;
+  if (t.startsWith(q)) return 90;
+  if (t.includes(q)) return 75;
+
+  // Ordered subsequence check (e.g. "whtsp" -> "whatsapp")
+  let qi = 0;
+  for (let ti = 0; ti < t.length && qi < q.length; ti++) {
+    if (t[ti] === q[qi]) qi++;
+  }
+  if (q.length >= 3 && qi === q.length) {
+    return 55;
+  }
+
+  // Light typo tolerance (Levenshtein distance <= 1 for short words, <= 2 for longer words)
+  if (q.length >= 4) {
+    const words = t.split(/[\s._-]+/);
+    const maxDist = q.length >= 6 ? 2 : 1;
+    for (const w of words) {
+      if (Math.abs(w.length - q.length) > maxDist) continue;
+      if (levenshtein(q, w) <= maxDist) return 45;
+    }
+  }
+  return 0;
+}
+
+export function fuzzyMatch(query: string, target: string): boolean {
+  return fuzzyScore(query, target) > 0;
+}
+
+function levenshtein(a: string, b: string): number {
+  const m = a.length;
+  const n = b.length;
+  const dp = new Array<number>(n + 1);
+  for (let j = 0; j <= n; j++) dp[j] = j;
+  for (let i = 1; i <= m; i++) {
+    let prev = dp[0];
+    dp[0] = i;
+    for (let j = 1; j <= n; j++) {
+      const temp = dp[j];
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      dp[j] = Math.min(dp[j] + 1, dp[j - 1] + 1, prev + cost);
+      prev = temp;
+    }
+  }
+  return dp[n];
+}
+
+/**
+ * Detects direct domain/URL input such as "detik.com", "sub.domain.co.id", or "https://example.com".
+ */
+export function detectDirectUrl(raw: string): { displayUrl: string; fullUrl: string } | null {
+  const trimmed = raw.trim();
+  if (!trimmed || /\s/.test(trimmed)) return null;
+  if (/^https?:\/\/[^\s/]+\.[a-z]{2,24}(\/.*)?$/i.test(trimmed)) {
+    return {
+      displayUrl: trimmed.replace(/^https?:\/\//i, ''),
+      fullUrl: trimmed,
+    };
+  }
+  // Matches domain like xxx.xx, xxx.xxxxx.xx, with optional path/query
+  if (/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}(?:[/:?#][^\s]*)?$/i.test(trimmed)) {
+    return {
+      displayUrl: trimmed,
+      fullUrl: `https://${trimmed}`,
+    };
+  }
+  return null;
 }
 
 /**
@@ -154,6 +235,68 @@ export function evaluateQuickCalc(raw: string): { expression: string; result: st
     expression: raw.trim(),
     result: formatted,
   };
+}
+
+/**
+ * Offline unit & approximate currency converter for Unified Search.
+ * Examples: "10 km to m", "25 c ke f", "2 gb to mb", "50 usd to idr".
+ */
+export function evaluateQuickConvert(
+  raw: string
+): { expression: string; result: string; unit: string; note?: string } | null {
+  const m = raw
+    .trim()
+    .toLowerCase()
+    .match(/^(-?\d+(?:[.,]\d+)?)\s*([a-z]+)\s+(?:to|ke|in|=)\s*([a-z]+)$/);
+  if (!m) return null;
+
+  const value = Number(m[1].replace(',', '.'));
+  if (!Number.isFinite(value)) return null;
+  const from = m[2];
+  const to = m[3];
+  if (from === to) return null;
+
+  const fmt = (n: number, maxFrac = 4) =>
+    new Intl.NumberFormat('id-ID', { maximumFractionDigits: maxFrac }).format(
+      Math.abs(n) < 1e-12 ? 0 : n
+    );
+
+  // Temperature
+  const tempUnits = new Set(['c', 'f', 'k']);
+  if (tempUnits.has(from) && tempUnits.has(to)) {
+    const celsius = from === 'c' ? value : from === 'f' ? ((value - 32) * 5) / 9 : value - 273.15;
+    const out = to === 'c' ? celsius : to === 'f' ? (celsius * 9) / 5 + 32 : celsius + 273.15;
+    const label = to === 'c' ? '°C' : to === 'f' ? '°F' : 'K';
+    return { expression: raw.trim(), result: `${fmt(out, 2)} ${label}`, unit: label };
+  }
+
+  // Factor-based tables (unit -> base)
+  const tables: { map: Record<string, number>; note?: string; maxFrac?: number }[] = [
+    { map: { mm: 0.001, cm: 0.01, m: 1, km: 1000, in: 0.0254, ft: 0.3048, mi: 1609.344 } },
+    { map: { mg: 0.001, g: 1, kg: 1000, oz: 28.3495, lb: 453.592 } },
+    { map: { b: 1, kb: 1024, mb: 1024 ** 2, gb: 1024 ** 3, tb: 1024 ** 4 } },
+    {
+      map: { idr: 1, rp: 1, usd: 16000, eur: 17300, sgd: 11900, jpy: 105, myr: 3600 },
+      note: 'Kurs estimasi offline',
+      maxFrac: 2,
+    },
+  ];
+
+  for (const t of tables) {
+    if (from in t.map && to in t.map) {
+      const base = value * t.map[from];
+      const out = base / t.map[to];
+      const displayUnit = to === 'rp' ? 'IDR' : to.toUpperCase();
+      return {
+        expression: raw.trim(),
+        result: `${fmt(out, t.maxFrac ?? 4)} ${displayUnit}`,
+        unit: displayUnit,
+        note: t.note,
+      };
+    }
+  }
+
+  return null;
 }
 
 export const WALLPAPERS = [
@@ -362,6 +505,13 @@ export interface LauncherConfig {
   indexedFolders: string[];
   wallpaperId: string;
   lockLayout: boolean;
+  focusMode: boolean;
+  vaultPin: string;
+  autoOrganizeFolders: boolean;
+  customAppCategories: Record<string, Exclude<AppCategory, 'Semua'>>;
+  ultraMinimalMode: boolean;
+  quickBrightness: number;
+  quickVolume: number;
 }
 
 export interface LauncherPreset {
@@ -503,6 +653,13 @@ export const DEFAULT_LAUNCHER_CONFIG: LauncherConfig = {
   indexedFolders: ['Semua'],
   wallpaperId: 'alpine',
   lockLayout: false,
+  focusMode: false,
+  vaultPin: '',
+  autoOrganizeFolders: false,
+  customAppCategories: {},
+  ultraMinimalMode: false,
+  quickBrightness: 100,
+  quickVolume: 70,
 };
 
 export interface MockContact {

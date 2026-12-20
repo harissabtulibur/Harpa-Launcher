@@ -62,6 +62,9 @@ class SettingsExportImportManager(private val context: Context) {
             put("homeDateSizeSp", settings.homeDateSizeSp)
             put("homeClockDraggable", settings.homeClockDraggable)
             put("lockLayout", settings.lockLayout)
+            put("focusMode", settings.focusMode)
+            put("autoOrganizeFolders", settings.autoOrganizeFolders)
+            put("ultraMinimalMode", settings.ultraMinimalMode)
             put("homeClockOffsetX", settings.homeClockOffsetX)
             put("homeClockOffsetY", settings.homeClockOffsetY)
             put("myAppsGridColumns", settings.myAppsGridColumns)
@@ -209,6 +212,9 @@ class SettingsExportImportManager(private val context: Context) {
             homeDateSizeSp = json.optInt("homeDateSizeSp", 12).coerceIn(10, 26),
             homeClockDraggable = json.optBoolean("homeClockDraggable", true),
             lockLayout = json.optBoolean("lockLayout", false),
+            focusMode = json.optBoolean("focusMode", false),
+            autoOrganizeFolders = json.optBoolean("autoOrganizeFolders", false),
+            ultraMinimalMode = json.optBoolean("ultraMinimalMode", false),
             homeClockOffsetX = json.optInt("homeClockOffsetX", 0),
             homeClockOffsetY = json.optInt("homeClockOffsetY", 0),
             myAppsGridColumns = json.optInt("myAppsGridColumns", 4).coerceIn(3, 5),

@@ -223,7 +223,10 @@ data class LauncherSettings(
     val hudQuickApps: List<String> = emptyList(),
     val customSearchKeywords: List<CustomSearchKeyword> = emptyList(),
     val launchCounts: Map<String, Int> = emptyMap(),
-    val lockLayout: Boolean = false
+    val lockLayout: Boolean = false,
+    val focusMode: Boolean = false,
+    val autoOrganizeFolders: Boolean = false,
+    val ultraMinimalMode: Boolean = false
 ) {
     val desktopColumns: Int
         get() = desktopGrid.substringBefore("x").toIntOrNull()?.coerceIn(4, 6) ?: 5

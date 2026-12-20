@@ -98,7 +98,9 @@ import com.harissabtulibur.harislauncher.ui.search.SearchAdapter
 import com.harissabtulibur.harislauncher.ui.settings.LauncherSettingsActivity
 import com.harissabtulibur.harislauncher.util.FileActionsHelper
 import com.harissabtulibur.harislauncher.util.IconShapeHelper
+import com.harissabtulibur.harislauncher.util.FuzzySearchHelper
 import com.harissabtulibur.harislauncher.util.QuickCalcHelper
+import com.harissabtulibur.harislauncher.util.QuickConvertHelper
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -611,6 +613,14 @@ class MainActivity : AppCompatActivity() {
                     val cb = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                     cb?.setPrimaryClip(ClipData.newPlainText("Harpa Calc", smart.query))
                     Toast.makeText(this, "Hasil disalin: ${smart.query}", Toast.LENGTH_SHORT).show()
+                } else if (smart.targetType == "url") {
+                    val chromeIntent = Intent(Intent.ACTION_VIEW, Uri.parse(smart.query)).apply {
+                        setPackage("com.android.chrome")
+                    }
+                    runCatching { startActivity(chromeIntent) }
+                        .onFailure {
+                            runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(smart.query))) }
+                        }
                 } else if (smart.targetType == "help") {
                     startActivity(Intent(this, HelpActivity::class.java))
                 } else if (smart.targetType.startsWith("custom:")) {
@@ -1057,6 +1067,17 @@ class MainActivity : AppCompatActivity() {
         if (query.equals("help", ignoreCase = true) || query.equals("bantuan", ignoreCase = true)) {
             closeUnifiedSearch()
             startActivity(Intent(this, HelpActivity::class.java))
+            return
+        }
+        FuzzySearchHelper.detectDirectUrl(query)?.let { direct ->
+            closeUnifiedSearch()
+            val chromeIntent = Intent(Intent.ACTION_VIEW, Uri.parse(direct.fullUrl)).apply {
+                setPackage("com.android.chrome")
+            }
+            runCatching { startActivity(chromeIntent) }
+                .onFailure {
+                    runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(direct.fullUrl))) }
+                }
             return
         }
         // If there are already matching local results, ONLY hide keyboard (do NOT open Chrome!)
@@ -1751,8 +1772,19 @@ class MainActivity : AppCompatActivity() {
                     )
                 )
 
-                // 0. Quick Calculator + Smart Quick Intents (YouTube, WhatsApp, Gmail)
+                // 0. Direct URL + Quick Calculator + Smart Quick Intents (YouTube, WhatsApp, Gmail)
                 if (query.isNotEmpty()) {
+                    FuzzySearchHelper.detectDirectUrl(query)?.let { direct ->
+                        results.add(
+                            SearchResultItem.SmartIntent(
+                                id = "smart_direct_url",
+                                title = "Buka Website: ${direct.fullUrl}",
+                                subtitle = "Tekan Enter atau ketuk untuk membuka di Chrome",
+                                targetType = "url",
+                                query = direct.fullUrl
+                            )
+                        )
+                    }
                     QuickCalcHelper.evaluate(query)?.let { calc ->
                         results.add(
                             SearchResultItem.SmartIntent(
@@ -1761,6 +1793,18 @@ class MainActivity : AppCompatActivity() {
                                 subtitle = "${calc.expression} · Ketuk untuk salin hasil",
                                 targetType = "calc",
                                 query = calc.formattedResult
+                            )
+                        )
+                    }
+                    QuickConvertHelper.evaluate(query)?.let { conv ->
+                        val noteSuffix = conv.note?.let { " · $it" } ?: ""
+                        results.add(
+                            SearchResultItem.SmartIntent(
+                                id = "smart_convert",
+                                title = "= ${conv.formattedResult}",
+                                subtitle = "${conv.expression}$noteSuffix · Ketuk untuk salin",
+                                targetType = "calc",
+                                query = conv.formattedResult
                             )
                         )
                     }
@@ -1816,10 +1860,16 @@ class MainActivity : AppCompatActivity() {
                         allInstalledApps.take(8)
                     } else {
                         val q = query.lowercase(Locale.ROOT)
-                        allInstalledApps.filter {
-                            it.label.lowercase(Locale.ROOT).contains(q) ||
-                                it.packageName.lowercase(Locale.ROOT).contains(q)
-                        }.take(20)
+                        allInstalledApps
+                            .map { app ->
+                                val labelScore = FuzzySearchHelper.fuzzyScore(q, app.label)
+                                val pkgMatch = if (app.packageName.lowercase(Locale.ROOT).contains(q)) 60 else 0
+                                app to maxOf(labelScore, pkgMatch)
+                            }
+                            .filter { it.second > 0 }
+                            .sortedByDescending { it.second }
+                            .map { it.first }
+                            .take(20)
                     }
                     if (apps.isNotEmpty()) {
                         results.add(SearchResultItem.Header("Aplikasi Terpasang", apps.size))

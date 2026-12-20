@@ -11,7 +11,8 @@ data class AppInfo(
     val isHidden: Boolean = false,
     val isOnHome: Boolean = false,
     val installTime: Long = 0L,
-    val versionName: String = ""
+    val versionName: String = "",
+    val launchCount: Int = 0
 )
 
 data class AppShortcutItem(
@@ -20,6 +21,17 @@ data class AppShortcutItem(
     val packageName: String,
     val icon: Drawable?
 )
+
+data class DesktopFolder(
+    val id: String,
+    val name: String,
+    val packageNames: List<String>
+)
+
+sealed class DesktopItem {
+    data class SingleApp(val app: AppInfo) : DesktopItem()
+    data class Folder(val folder: DesktopFolder, val apps: List<AppInfo>) : DesktopItem()
+}
 
 data class NovaActionItem(
     val id: String,
@@ -36,6 +48,23 @@ data class SystemSettingItem(
     val keywords: List<String>,
     val intentAction: String,
     val category: String = "System"
+)
+
+data class ContactSearchItem(
+    val id: String,
+    val displayName: String,
+    val phoneNumber: String,
+    val isWhatsApp: Boolean = false,
+    val email: String = ""
+)
+
+data class ActivityEntryItem(
+    val appLabel: String,
+    val packageName: String,
+    val activityName: String,
+    val exported: Boolean,
+    val totalActivitiesInPackage: Int,
+    val icon: Drawable?
 )
 
 data class IndexedFileItem(
@@ -64,6 +93,8 @@ enum class FileCategory(val label: String) {
 enum class SearchFilter(val label: String) {
     ALL("Semua"),
     APPS("Apps"),
+    ACTIVITIES("Activities"),
+    CONTACTS("Kontak"),
     FILES("Files"),
     IMAGES("Images"),
     VIDEO("Video"),
@@ -75,7 +106,16 @@ enum class SearchFilter(val label: String) {
 sealed class SearchResultItem {
     data class Header(val title: String, val count: Int) : SearchResultItem()
     data class NovaAction(val action: NovaActionItem) : SearchResultItem()
+    data class SmartIntent(
+        val id: String,
+        val title: String,
+        val subtitle: String,
+        val targetType: String,
+        val query: String
+    ) : SearchResultItem()
     data class App(val app: AppInfo) : SearchResultItem()
+    data class ActivityEntry(val entry: ActivityEntryItem) : SearchResultItem()
+    data class Contact(val contact: ContactSearchItem) : SearchResultItem()
     data class Setting(val setting: SystemSettingItem) : SearchResultItem()
     data class FileEntry(val file: IndexedFileItem) : SearchResultItem()
     data class WebFallback(val query: String) : SearchResultItem()
@@ -87,6 +127,8 @@ data class LauncherSettings(
     val showLabels: Boolean = true,
     val wallpaperScrolling: Boolean = true,
     val addNewAppsToHome: Boolean = true,
+    val searchBarPosition: String = "top",
+    val showCustomStatusBar: Boolean = true,
     val drawerStyle: String = "vertical",
     val drawerGrid: Int = 5,
     val drawerSearchBar: Boolean = true,
@@ -107,7 +149,10 @@ data class LauncherSettings(
     val fileSearchEnabled: Boolean = true,
     val indexedFolders: Set<String> = setOf("Semua"),
     val homeApps: List<String> = emptyList(),
-    val dockApps: List<String> = emptyList()
+    val dockApps: List<String> = emptyList(),
+    val folders: List<DesktopFolder> = emptyList(),
+    val hudQuickApps: List<String> = emptyList(),
+    val launchCounts: Map<String, Int> = emptyMap()
 ) {
     val desktopColumns: Int
         get() = desktopGrid.substringBefore("x").toIntOrNull()?.coerceIn(4, 6) ?: 5

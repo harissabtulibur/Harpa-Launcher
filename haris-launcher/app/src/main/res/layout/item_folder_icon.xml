@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="?attr/selectableItemBackground"
+    android:gravity="center"
+    android:orientation="vertical"
+    android:paddingVertical="10dp">
+
+    <GridLayout
+        android:id="@+id/folderPreviewGrid"
+        android:layout_width="50dp"
+        android:layout_height="50dp"
+        android:background="@drawable/bg_folder_tile"
+        android:columnCount="2"
+        android:padding="5dp"
+        android:rowCount="2">
+
+        <ImageView
+            android:id="@+id/folderMini1"
+            android:layout_width="18dp"
+            android:layout_height="18dp"
+            android:layout_margin="1dp"
+            android:contentDescription="App 1"
+            android:scaleType="fitCenter" />
+
+        <ImageView
+            android:id="@+id/folderMini2"
+            android:layout_width="18dp"
+            android:layout_height="18dp"
+            android:layout_margin="1dp"
+            android:contentDescription="App 2"
+            android:scaleType="fitCenter" />
+
+        <ImageView
+            android:id="@+id/folderMini3"
+            android:layout_width="18dp"
+            android:layout_height="18dp"
+            android:layout_margin="1dp"
+            android:contentDescription="App 3"
+            android:scaleType="fitCenter" />
+
+        <ImageView
+            android:id="@+id/folderMini4"
+            android:layout_width="18dp"
+            android:layout_height="18dp"
+            android:layout_margin="1dp"
+            android:contentDescription="App 4"
+            android:scaleType="fitCenter" />
+    </GridLayout>
+
+    <TextView
+        android:id="@+id/folderLabel"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="5dp"
+        android:ellipsize="end"
+        android:gravity="center"
+        android:maxLines="1"
+        android:paddingHorizontal="2dp"
+        android:shadowColor="#B3000000"
+        android:shadowDx="0"
+        android:shadowDy="1"
+        android:shadowRadius="3"
+        android:text="Folder"
+        android:textColor="@android:color/white"
+        android:textSize="11sp" />
+</LinearLayout>

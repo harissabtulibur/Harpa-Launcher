@@ -12,6 +12,8 @@ import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import org.json.JSONArray
+import org.json.JSONObject
 
 private val Context.launcherDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "haris_launcher_settings"
@@ -25,6 +27,8 @@ class LauncherPreferences(private val context: Context) {
         val SHOW_LABELS = booleanPreferencesKey("show_labels")
         val WALLPAPER_SCROLLING = booleanPreferencesKey("wallpaper_scrolling")
         val ADD_NEW_APPS_TO_HOME = booleanPreferencesKey("add_new_apps_to_home")
+        val SEARCH_BAR_POSITION = stringPreferencesKey("search_bar_position")
+        val SHOW_CUSTOM_STATUS_BAR = booleanPreferencesKey("show_custom_status_bar")
         val DRAWER_STYLE = stringPreferencesKey("drawer_style")
         val DRAWER_GRID = intPreferencesKey("drawer_grid")
         val DRAWER_SEARCH_BAR = booleanPreferencesKey("drawer_search_bar")
@@ -46,6 +50,9 @@ class LauncherPreferences(private val context: Context) {
         val INDEXED_FOLDERS = stringSetPreferencesKey("indexed_folders")
         val HOME_APPS = stringPreferencesKey("home_apps")
         val DOCK_APPS = stringPreferencesKey("dock_apps")
+        val FOLDERS_JSON = stringPreferencesKey("folders_json")
+        val HUD_QUICK_APPS = stringPreferencesKey("hud_quick_apps")
+        val LAUNCH_COUNTS_JSON = stringPreferencesKey("launch_counts_json")
         val ONBOARDING_PERMISSIONS_SHOWN = booleanPreferencesKey("onboarding_permissions_shown")
     }
 
@@ -56,6 +63,8 @@ class LauncherPreferences(private val context: Context) {
             showLabels = prefs[Keys.SHOW_LABELS] ?: true,
             wallpaperScrolling = prefs[Keys.WALLPAPER_SCROLLING] ?: true,
             addNewAppsToHome = prefs[Keys.ADD_NEW_APPS_TO_HOME] ?: true,
+            searchBarPosition = prefs[Keys.SEARCH_BAR_POSITION] ?: "top",
+            showCustomStatusBar = prefs[Keys.SHOW_CUSTOM_STATUS_BAR] ?: true,
             drawerStyle = prefs[Keys.DRAWER_STYLE] ?: "vertical",
             drawerGrid = (prefs[Keys.DRAWER_GRID] ?: 5).coerceIn(4, 6),
             drawerSearchBar = prefs[Keys.DRAWER_SEARCH_BAR] ?: true,
@@ -76,7 +85,10 @@ class LauncherPreferences(private val context: Context) {
             fileSearchEnabled = prefs[Keys.FILE_SEARCH_ENABLED] ?: true,
             indexedFolders = prefs[Keys.INDEXED_FOLDERS] ?: setOf("Semua"),
             homeApps = decodeList(prefs[Keys.HOME_APPS]),
-            dockApps = decodeList(prefs[Keys.DOCK_APPS])
+            dockApps = decodeList(prefs[Keys.DOCK_APPS]),
+            folders = decodeFolders(prefs[Keys.FOLDERS_JSON]),
+            hudQuickApps = decodeList(prefs[Keys.HUD_QUICK_APPS]),
+            launchCounts = decodeCounts(prefs[Keys.LAUNCH_COUNTS_JSON])
         )
     }
 
@@ -94,6 +106,8 @@ class LauncherPreferences(private val context: Context) {
             prefs[Keys.SHOW_LABELS] = settings.showLabels
             prefs[Keys.WALLPAPER_SCROLLING] = settings.wallpaperScrolling
             prefs[Keys.ADD_NEW_APPS_TO_HOME] = settings.addNewAppsToHome
+            prefs[Keys.SEARCH_BAR_POSITION] = if (settings.searchBarPosition == "bottom") "bottom" else "top"
+            prefs[Keys.SHOW_CUSTOM_STATUS_BAR] = settings.showCustomStatusBar
             prefs[Keys.DRAWER_STYLE] = settings.drawerStyle
             prefs[Keys.DRAWER_GRID] = settings.drawerGrid.coerceIn(4, 6)
             prefs[Keys.DRAWER_SEARCH_BAR] = settings.drawerSearchBar
@@ -115,15 +129,16 @@ class LauncherPreferences(private val context: Context) {
             prefs[Keys.INDEXED_FOLDERS] = settings.indexedFolders
             prefs[Keys.HOME_APPS] = encodeList(settings.homeApps)
             prefs[Keys.DOCK_APPS] = encodeList(settings.dockApps)
+            prefs[Keys.FOLDERS_JSON] = encodeFolders(settings.folders)
+            prefs[Keys.HUD_QUICK_APPS] = encodeList(settings.hudQuickApps)
+            prefs[Keys.LAUNCH_COUNTS_JSON] = encodeCounts(settings.launchCounts)
         }
     }
 
     suspend fun toggleHiddenApp(packageName: String) {
         updateSettings { current ->
             val updated = current.hiddenApps.toMutableSet()
-            if (!updated.add(packageName)) {
-                updated.remove(packageName)
-            }
+            if (!updated.add(packageName)) updated.remove(packageName)
             current.copy(hiddenApps = updated)
         }
     }
@@ -138,6 +153,77 @@ class LauncherPreferences(private val context: Context) {
     suspend fun removeHomeApp(packageName: String) {
         updateSettings { current ->
             current.copy(homeApps = current.homeApps.filterNot { it == packageName })
+        }
+    }
+
+    suspend fun incrementLaunchCount(packageName: String) {
+        updateSettings { current ->
+            val next = current.launchCounts.toMutableMap()
+            next[packageName] = (next[packageName] ?: 0) + 1
+            current.copy(launchCounts = next)
+        }
+    }
+
+    suspend fun mergeIntoFolder(sourcePkg: String, targetPkg: String) {
+        if (sourcePkg == targetPkg) return
+        updateSettings { current ->
+            val existingFolder = current.folders.find { targetPkg in it.packageNames || sourcePkg in it.packageNames }
+            val updatedFolders = if (existingFolder != null) {
+                current.folders.map { f ->
+                    if (f.id == existingFolder.id) {
+                        f.copy(packageNames = (f.packageNames + sourcePkg + targetPkg).distinct())
+                    } else f
+                }
+            } else {
+                val id = "folder_${System.currentTimeMillis()}"
+                val newFolder = DesktopFolder(
+                    id = id,
+                    name = "Folder ${current.folders.size + 1}",
+                    packageNames = listOf(targetPkg, sourcePkg)
+                )
+                current.folders + newFolder
+            }
+            val cleanedHome = current.homeApps.filterNot { it == sourcePkg || it == targetPkg }
+            current.copy(folders = updatedFolders, homeApps = cleanedHome)
+        }
+    }
+
+    suspend fun renameFolder(folderId: String, newName: String) {
+        updateSettings { current ->
+            current.copy(
+                folders = current.folders.map { f ->
+                    if (f.id == folderId) f.copy(name = newName.trim().ifEmpty { f.name }) else f
+                }
+            )
+        }
+    }
+
+    suspend fun removeAppFromFolder(folderId: String, packageName: String) {
+        updateSettings { current ->
+            val updatedFolders = current.folders.mapNotNull { f ->
+                if (f.id != folderId) f
+                else {
+                    val left = f.packageNames.filterNot { it == packageName }
+                    if (left.size <= 1) null else f.copy(packageNames = left)
+                }
+            }
+            val remainingRestored = current.folders.find { it.id == folderId }
+                ?.packageNames
+                ?.filterNot { it == packageName }
+                ?.takeIf { it.size == 1 }
+                .orEmpty()
+            current.copy(
+                folders = updatedFolders,
+                homeApps = (current.homeApps + packageName + remainingRestored).distinct()
+            )
+        }
+    }
+
+    suspend fun toggleHudQuickApp(packageName: String) {
+        updateSettings { current ->
+            val next = current.hudQuickApps.toMutableList()
+            if (packageName in next) next.remove(packageName) else next.add(packageName)
+            current.copy(hudQuickApps = next.take(8))
         }
     }
 
@@ -160,4 +246,52 @@ class LauncherPreferences(private val context: Context) {
 
     private fun decodeList(raw: String?): List<String> =
         if (raw.isNullOrBlank()) emptyList() else raw.split(",").filter { it.isNotBlank() }
+
+    private fun encodeFolders(folders: List<DesktopFolder>): String {
+        val arr = JSONArray()
+        folders.forEach { f ->
+            val obj = JSONObject()
+            obj.put("id", f.id)
+            obj.put("name", f.name)
+            obj.put("apps", JSONArray(f.packageNames))
+            arr.put(obj)
+        }
+        return arr.toString()
+    }
+
+    private fun decodeFolders(raw: String?): List<DesktopFolder> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).mapNotNull { i ->
+                val obj = arr.optJSONObject(i) ?: return@mapNotNull null
+                val appsArr = obj.optJSONArray("apps") ?: JSONArray()
+                val pkgs = (0 until appsArr.length()).mapNotNull { j ->
+                    appsArr.optString(j).takeIf { it.isNotBlank() }
+                }
+                if (pkgs.isEmpty()) null
+                else DesktopFolder(
+                    id = obj.optString("id", "folder_$i"),
+                    name = obj.optString("name", "Folder ${i + 1}"),
+                    packageNames = pkgs
+                )
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun encodeCounts(counts: Map<String, Int>): String {
+        val obj = JSONObject()
+        counts.forEach { (k, v) -> obj.put(k, v) }
+        return obj.toString()
+    }
+
+    private fun decodeCounts(raw: String?): Map<String, Int> {
+        if (raw.isNullOrBlank()) return emptyMap()
+        return runCatching {
+            val obj = JSONObject(raw)
+            val map = mutableMapOf<String, Int>()
+            obj.keys().forEach { key -> map[key] = obj.optInt(key, 0) }
+            map
+        }.getOrDefault(emptyMap())
+    }
 }

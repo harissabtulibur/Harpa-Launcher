@@ -12,68 +12,140 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:orientation="vertical"
-        android:paddingTop="32dp"
-        android:paddingBottom="16dp">
+        android:paddingTop="8dp"
+        android:paddingBottom="14dp">
 
-        <!-- Nova Pill Search Bar -->
+        <!-- Custom Android Status Bar: Notification Icons | Internet Speed | Battery % -->
         <LinearLayout
-            android:id="@+id/homeSearchBar"
+            android:id="@+id/customStatusBar"
             android:layout_width="match_parent"
-            android:layout_height="48dp"
-            android:layout_marginHorizontal="16dp"
-            android:background="@drawable/bg_search_nova"
-            android:clickable="true"
-            android:elevation="4dp"
-            android:focusable="true"
+            android:layout_height="28dp"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingHorizontal="14dp">
-
-            <ImageView
-                android:layout_width="22dp"
-                android:layout_height="22dp"
-                android:contentDescription="Search"
-                android:src="@drawable/ic_search"
-                app:tint="@color/accent_blue" />
+            android:paddingHorizontal="16dp">
 
             <TextView
-                android:layout_width="0dp"
+                android:id="@+id/statusBarClock"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="12dp"
+                android:fontFamily="sans-serif-medium"
+                android:shadowColor="#99000000"
+                android:shadowDy="1"
+                android:shadowRadius="2"
+                android:text="09:41"
+                android:textColor="@android:color/white"
+                android:textSize="12sp" />
+
+            <LinearLayout
+                android:id="@+id/statusNotifIconsContainer"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginStart="8dp"
                 android:layout_weight="1"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:text="Cari aplikasi, file, aksi, setelan..."
-                android:textColor="@color/text_secondary"
-                android:textSize="14sp" />
+                android:gravity="center_vertical"
+                android:orientation="horizontal" />
+
+            <TextView
+                android:id="@+id/statusNetSpeed"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="10dp"
+                android:fontFamily="monospace"
+                android:shadowColor="#99000000"
+                android:shadowDy="1"
+                android:shadowRadius="2"
+                android:text="0 KB/s"
+                android:textColor="#E2E8F0"
+                android:textSize="11sp" />
 
             <ImageView
-                android:id="@+id/homeSearchMic"
-                android:layout_width="36dp"
-                android:layout_height="36dp"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="Voice"
-                android:padding="7dp"
-                android:src="@drawable/ic_mic"
-                app:tint="@color/text_secondary" />
+                android:layout_width="14dp"
+                android:layout_height="14dp"
+                android:contentDescription="Battery"
+                android:src="@drawable/ic_battery"
+                app:tint="@android:color/white" />
 
-            <ImageView
-                android:id="@+id/homeSettingsButton"
-                android:layout_width="36dp"
-                android:layout_height="36dp"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="Settings"
-                android:padding="7dp"
-                android:src="@drawable/ic_settings_gear"
-                app:tint="@color/text_secondary" />
+            <TextView
+                android:id="@+id/statusBatteryText"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="3dp"
+                android:fontFamily="sans-serif-medium"
+                android:shadowColor="#99000000"
+                android:shadowDy="1"
+                android:shadowRadius="2"
+                android:text="100%"
+                android:textColor="@android:color/white"
+                android:textSize="12sp" />
         </LinearLayout>
+
+        <!-- Search Bar Slot (Top) -->
+        <FrameLayout
+            android:id="@+id/searchBarSlotTop"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp">
+
+            <!-- Nova Pill Search Bar -->
+            <LinearLayout
+                android:id="@+id/homeSearchBar"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginHorizontal="16dp"
+                android:background="@drawable/bg_search_nova"
+                android:clickable="true"
+                android:elevation="4dp"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="14dp">
+
+                <ImageView
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
+                    android:contentDescription="Search"
+                    android:src="@drawable/ic_search"
+                    app:tint="@color/accent_blue" />
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="Cari app, activity, kontak, YouTube..."
+                    android:textColor="@color/text_secondary"
+                    android:textSize="13sp" />
+
+                <ImageView
+                    android:id="@+id/homeSearchMic"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="Voice"
+                    android:padding="7dp"
+                    android:src="@drawable/ic_mic"
+                    app:tint="@color/text_secondary" />
+
+                <ImageView
+                    android:id="@+id/homeSettingsButton"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="Settings"
+                    android:padding="7dp"
+                    android:src="@drawable/ic_settings_gear"
+                    app:tint="@color/text_secondary" />
+            </LinearLayout>
+        </FrameLayout>
 
         <!-- Minimal Clock Header -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginHorizontal="20dp"
-            android:layout_marginTop="20dp"
+            android:layout_marginTop="16dp"
             android:orientation="vertical">
 
             <TextView
@@ -87,7 +159,7 @@
                 android:shadowRadius="4"
                 android:text="09:41"
                 android:textColor="@android:color/white"
-                android:textSize="54sp" />
+                android:textSize="50sp" />
 
             <TextView
                 android:id="@+id/homeClockDate"
@@ -99,7 +171,7 @@
                 android:shadowRadius="3"
                 android:text="Minggu, 20 Desember"
                 android:textColor="#EEFFFFFF"
-                android:textSize="14sp" />
+                android:textSize="13sp" />
         </LinearLayout>
 
         <!-- Swipeable Desktop Pages -->
@@ -114,7 +186,7 @@
         <LinearLayout
             android:id="@+id/pageIndicatorContainer"
             android:layout_width="match_parent"
-            android:layout_height="20dp"
+            android:layout_height="18dp"
             android:gravity="center"
             android:orientation="horizontal" />
 
@@ -122,11 +194,19 @@
         <ImageView
             android:id="@+id/drawerDragIndicator"
             android:layout_width="40dp"
-            android:layout_height="20dp"
+            android:layout_height="18dp"
             android:layout_gravity="center_horizontal"
             android:contentDescription="Open App Drawer"
             android:src="@drawable/ic_chevron_up"
             app:tint="#CCFFFFFF" />
+
+        <!-- Search Bar Slot (Bottom, above Dock) -->
+        <FrameLayout
+            android:id="@+id/searchBarSlotBottom"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginVertical="4dp"
+            android:visibility="gone" />
 
         <!-- Transparent Scrollable Dock -->
         <FrameLayout
@@ -147,6 +227,13 @@
                 android:overScrollMode="never" />
         </FrameLayout>
     </LinearLayout>
+
+    <!-- GTA 5-Style Radial HUD Overlay (Long-press empty home) -->
+    <com.harissabtulibur.harislauncher.ui.hud.RadialHudView
+        android:id="@+id/radialHudView"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone" />
 
     <!-- App Drawer Overlay -->
     <include

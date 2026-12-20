@@ -3,6 +3,7 @@ package com.harissabtulibur.harislauncher.data.settings
 import android.content.Context
 import android.net.Uri
 import com.harissabtulibur.harislauncher.AppConstants
+import com.harissabtulibur.harislauncher.data.DesktopFolder
 import com.harissabtulibur.harislauncher.data.LauncherSettings
 import org.json.JSONArray
 import org.json.JSONObject
@@ -13,6 +14,15 @@ import java.io.OutputStreamWriter
 class SettingsExportImportManager(private val context: Context) {
 
     fun exportToJsonString(settings: LauncherSettings): String {
+        val foldersArr = JSONArray()
+        settings.folders.forEach { f ->
+            foldersArr.put(JSONObject().apply {
+                put("id", f.id)
+                put("name", f.name)
+                put("apps", JSONArray(f.packageNames))
+            })
+        }
+
         val json = JSONObject().apply {
             put("version", AppConstants.BACKUP_SCHEMA_VERSION)
             put("appName", AppConstants.APP_NAME)
@@ -22,6 +32,8 @@ class SettingsExportImportManager(private val context: Context) {
             put("showLabels", settings.showLabels)
             put("wallpaperScrolling", settings.wallpaperScrolling)
             put("addNewAppsToHome", settings.addNewAppsToHome)
+            put("searchBarPosition", settings.searchBarPosition)
+            put("showCustomStatusBar", settings.showCustomStatusBar)
             put("drawerStyle", settings.drawerStyle)
             put("drawerGrid", settings.drawerGrid)
             put("drawerSearchBar", settings.drawerSearchBar)
@@ -43,6 +55,8 @@ class SettingsExportImportManager(private val context: Context) {
             put("indexedFolders", JSONArray(settings.indexedFolders.toList()))
             put("homeApps", JSONArray(settings.homeApps))
             put("dockApps", JSONArray(settings.dockApps))
+            put("folders", foldersArr)
+            put("hudQuickApps", JSONArray(settings.hudQuickApps))
         }
         return json.toString(2)
     }
@@ -78,12 +92,26 @@ class SettingsExportImportManager(private val context: Context) {
         val validGrids = setOf("4x4", "5x5", "6x5", "6x6")
         val sanitizedGrid = if (desktopGrid in validGrids) desktopGrid else "5x5"
 
+        val foldersArr = json.optJSONArray("folders") ?: JSONArray()
+        val folders = (0 until foldersArr.length()).mapNotNull { i ->
+            val obj = foldersArr.optJSONObject(i) ?: return@mapNotNull null
+            val pkgs = obj.optStringArray("apps")
+            if (pkgs.isEmpty()) null
+            else DesktopFolder(
+                id = obj.optString("id", "folder_$i"),
+                name = obj.optString("name", "Folder ${i + 1}"),
+                packageNames = pkgs
+            )
+        }
+
         return LauncherSettings(
             desktopGrid = sanitizedGrid,
             iconSize = json.optInt("iconSize", 100).coerceIn(80, 140),
             showLabels = json.optBoolean("showLabels", true),
             wallpaperScrolling = json.optBoolean("wallpaperScrolling", true),
             addNewAppsToHome = json.optBoolean("addNewAppsToHome", true),
+            searchBarPosition = if (json.optString("searchBarPosition") == "bottom") "bottom" else "top",
+            showCustomStatusBar = json.optBoolean("showCustomStatusBar", true),
             drawerStyle = json.optString("drawerStyle", "vertical"),
             drawerGrid = json.optInt("drawerGrid", 5).coerceIn(4, 6),
             drawerSearchBar = json.optBoolean("drawerSearchBar", true),
@@ -104,7 +132,9 @@ class SettingsExportImportManager(private val context: Context) {
             fileSearchEnabled = json.optBoolean("fileSearchEnabled", true),
             indexedFolders = json.optStringArray("indexedFolders").toSet().ifEmpty { setOf("Semua") },
             homeApps = json.optStringArray("homeApps"),
-            dockApps = json.optStringArray("dockApps")
+            dockApps = json.optStringArray("dockApps"),
+            folders = folders,
+            hudQuickApps = json.optStringArray("hudQuickApps")
         )
     }
 

@@ -34,7 +34,7 @@
             android:layout_height="match_parent"
             android:layout_weight="1"
             android:background="@null"
-            android:hint="Cari apps, file, Nova Action, setelan..."
+            android:hint="Cari app, activity, kontak, youtube ..., file..."
             android:imeOptions="actionSearch"
             android:inputType="text"
             android:maxLines="1"

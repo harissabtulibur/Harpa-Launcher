@@ -136,6 +136,16 @@
                 <TextView android:id="@+id/valSearchStyle" style="@style/SettingsRowValue" android:text="Nova" />
             </LinearLayout>
 
+            <LinearLayout android:id="@+id/rowSearchBarPosition" style="@style/SettingsRow">
+                <TextView style="@style/SettingsRowTitle" android:text="Posisi Search Bar" />
+                <TextView android:id="@+id/valSearchBarPosition" style="@style/SettingsRowValue" android:text="Atas" />
+            </LinearLayout>
+
+            <LinearLayout style="@style/SettingsRow">
+                <TextView style="@style/SettingsRowTitle" android:text="Status Bar Kustom (Baterai, Speed, Notif)" />
+                <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/switchCustomStatusBar" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+            </LinearLayout>
+
             <!-- GESTURES -->
             <TextView style="@style/SettingsSectionHeader" android:text="Gestures &amp; Input" />
 

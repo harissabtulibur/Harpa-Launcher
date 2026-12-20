@@ -7,7 +7,9 @@ import android.widget.ImageView
 import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
 import com.harissabtulibur.harislauncher.R
+import com.harissabtulibur.harislauncher.data.ActivityEntryItem
 import com.harissabtulibur.harislauncher.data.AppInfo
+import com.harissabtulibur.harislauncher.data.ContactSearchItem
 import com.harissabtulibur.harislauncher.data.FileCategory
 import com.harissabtulibur.harislauncher.data.IndexedFileItem
 import com.harissabtulibur.harislauncher.data.NovaActionItem
@@ -17,9 +19,12 @@ import com.harissabtulibur.harislauncher.util.FileActionsHelper
 
 class SearchAdapter(
     private val onActionClick: (NovaActionItem) -> Unit,
+    private val onSmartIntentClick: (SearchResultItem.SmartIntent) -> Unit,
     private val onAppClick: (AppInfo) -> Unit,
     private val onAppArrowClick: (AppInfo) -> Unit,
     private val onAppLongClick: (AppInfo) -> Unit,
+    private val onActivityClick: (ActivityEntryItem) -> Unit,
+    private val onContactClick: (ContactSearchItem) -> Unit,
     private val onSettingClick: (SystemSettingItem) -> Unit,
     private val onFileClick: (IndexedFileItem) -> Unit,
     private val onFileLongClick: (IndexedFileItem) -> Unit,
@@ -85,6 +90,21 @@ class SearchAdapter(
                     arrow.setOnClickListener { onActionClick(item.action) }
                 }
 
+                is SearchResultItem.SmartIntent -> {
+                    icon.setImageResource(
+                        when (item.targetType) {
+                            "youtube" -> R.drawable.ic_youtube
+                            "whatsapp" -> R.drawable.ic_whatsapp
+                            "gmail" -> R.drawable.ic_mail
+                            else -> R.drawable.ic_search
+                        }
+                    )
+                    title.text = item.title
+                    subtitle.text = item.subtitle
+                    itemView.setOnClickListener { onSmartIntentClick(item) }
+                    arrow.setOnClickListener { onSmartIntentClick(item) }
+                }
+
                 is SearchResultItem.App -> {
                     icon.setImageDrawable(item.app.icon)
                     title.text = item.app.label
@@ -95,6 +115,33 @@ class SearchAdapter(
                         onAppLongClick(item.app)
                         true
                     }
+                }
+
+                is SearchResultItem.ActivityEntry -> {
+                    val entry = item.entry
+                    if (entry.icon != null) {
+                        icon.setImageDrawable(entry.icon)
+                    } else {
+                        icon.setImageResource(R.drawable.ic_layers)
+                    }
+                    title.text = "${entry.appLabel} • ${entry.activityName.substringAfterLast(".")}"
+                    subtitle.text = "${entry.packageName} (${entry.totalActivitiesInPackage} activities)"
+                    itemView.setOnClickListener { onActivityClick(entry) }
+                    arrow.setOnClickListener { onActivityClick(entry) }
+                }
+
+                is SearchResultItem.Contact -> {
+                    val c = item.contact
+                    icon.setImageResource(if (c.isWhatsApp) R.drawable.ic_whatsapp else R.drawable.ic_person)
+                    title.text = c.displayName
+                    val parts = buildList {
+                        if (c.phoneNumber.isNotBlank()) add(c.phoneNumber)
+                        if (c.isWhatsApp) add("WhatsApp")
+                        if (c.email.isNotBlank()) add(c.email)
+                    }
+                    subtitle.text = parts.joinToString(" · ")
+                    itemView.setOnClickListener { onContactClick(c) }
+                    arrow.setOnClickListener { onContactClick(c) }
                 }
 
                 is SearchResultItem.Setting -> {

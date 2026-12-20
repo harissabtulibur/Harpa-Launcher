@@ -118,6 +118,8 @@ class LauncherSettingsActivity : AppCompatActivity() {
         binding.valDarkMode.text = settings.darkMode.replace("_", " ").replaceFirstChar { it.uppercase() }
         binding.valDrawerBg.text = settings.drawerBackground.replaceFirstChar { it.uppercase() }
         binding.valSearchStyle.text = settings.searchBarStyle.replaceFirstChar { it.uppercase() }
+        binding.valSearchBarPosition.text = if (settings.searchBarPosition == "bottom") "Bawah" else "Atas"
+        binding.switchCustomStatusBar.isChecked = settings.showCustomStatusBar
 
         binding.valSwipeUp.text = settings.gestureSwipeUp.replace("_", " ")
         binding.valSwipeDown.text = settings.gestureSwipeDown.replace("_", " ")
@@ -205,6 +207,14 @@ class LauncherSettingsActivity : AppCompatActivity() {
             showChoiceDialog("Search Bar Style", arrayOf("nova", "pixel")) { chosen ->
                 save { it.copy(searchBarStyle = chosen) }
             }
+        }
+        binding.rowSearchBarPosition.setOnClickListener {
+            showChoiceDialog("Posisi Search Bar", arrayOf("top", "bottom")) { chosen ->
+                save { it.copy(searchBarPosition = chosen) }
+            }
+        }
+        binding.switchCustomStatusBar.setOnCheckedChangeListener { _, checked ->
+            save { it.copy(showCustomStatusBar = checked) }
         }
 
         // Gestures

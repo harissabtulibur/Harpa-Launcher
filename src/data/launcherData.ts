@@ -1,6 +1,8 @@
 export type SearchFilter =
   | 'Semua'
   | 'Apps'
+  | 'Activities'
+  | 'Kontak'
   | 'Files'
   | 'Images'
   | 'Video'
@@ -11,6 +13,8 @@ export type SearchFilter =
 export const SEARCH_FILTERS: SearchFilter[] = [
   'Semua',
   'Apps',
+  'Activities',
+  'Kontak',
   'Files',
   'Images',
   'Video',
@@ -183,6 +187,8 @@ export interface LauncherConfig {
   showLabels: boolean;
   wallpaperScrolling: boolean;
   addNewAppsToHome: boolean;
+  searchBarPosition: 'top' | 'bottom';
+  showCustomStatusBar: boolean;
   drawerStyle: 'vertical' | 'horizontal' | 'list';
   drawerGrid: 4 | 5 | 6;
   drawerSearchBar: boolean;
@@ -212,6 +218,8 @@ export const DEFAULT_LAUNCHER_CONFIG: LauncherConfig = {
   showLabels: true,
   wallpaperScrolling: true,
   addNewAppsToHome: true,
+  searchBarPosition: 'top',
+  showCustomStatusBar: true,
   drawerStyle: 'vertical',
   drawerGrid: 5,
   drawerSearchBar: true,
@@ -233,6 +241,83 @@ export const DEFAULT_LAUNCHER_CONFIG: LauncherConfig = {
   indexedFolders: ['Semua'],
   wallpaperId: 'alpine',
 };
+
+export interface MockContact {
+  id: string;
+  displayName: string;
+  phoneNumber: string;
+  isWhatsApp: boolean;
+  email?: string;
+  lastSnippet?: string;
+}
+
+export const INITIAL_CONTACTS: MockContact[] = [
+  { id: 'c1', displayName: 'Budi Santoso', phoneNumber: '+62 812-3456-7890', isWhatsApp: true, email: 'budi.santoso@gmail.com', lastSnippet: 'WA: Bro, APK barunya sudah build?' },
+  { id: 'c2', displayName: 'Siti Rahma', phoneNumber: '+62 813-9876-5432', isWhatsApp: true, email: 'siti.rahma@gmail.com', lastSnippet: 'WA: Kirim file PDF panduan ya' },
+  { id: 'c3', displayName: 'Andi Wijaya', phoneNumber: '+62 856-1122-3344', isWhatsApp: true, email: 'andi.wijaya@gmail.com', lastSnippet: 'Gmail: Undangan Review Launcher' },
+  { id: 'c4', displayName: 'Rizky Pratama', phoneNumber: '+62 821-5566-7788', isWhatsApp: false, email: 'rizky.dev@gmail.com' },
+  { id: 'c5', displayName: 'Dina Kusuma', phoneNumber: '+62 877-2233-4455', isWhatsApp: true, lastSnippet: 'WA: OTW meeting jam 10' },
+];
+
+export interface MockActivityEntry {
+  appLabel: string;
+  packageName: string;
+  activityName: string;
+  totalActivities: number;
+  exported: boolean;
+}
+
+export const INITIAL_ACTIVITIES: MockActivityEntry[] = [
+  {
+    appLabel: 'Android System WebView',
+    packageName: 'com.google.android.webview',
+    activityName: 'org.chromium.android_webview.devui.MainActivity',
+    totalActivities: 12,
+    exported: true,
+  },
+  {
+    appLabel: 'Android System WebView',
+    packageName: 'com.google.android.webview',
+    activityName: 'org.chromium.android_webview.devui.FlagsActivity',
+    totalActivities: 12,
+    exported: true,
+  },
+  {
+    appLabel: 'Chrome',
+    packageName: 'com.android.chrome',
+    activityName: 'org.chromium.chrome.browser.ChromeTabbedActivity',
+    totalActivities: 34,
+    exported: true,
+  },
+  {
+    appLabel: 'Setelan',
+    packageName: 'com.android.settings',
+    activityName: 'com.android.settings.Settings$DevelopmentSettingsDashboardActivity',
+    totalActivities: 96,
+    exported: true,
+  },
+  {
+    appLabel: 'WhatsApp',
+    packageName: 'com.whatsapp',
+    activityName: 'com.whatsapp.HomeActivity',
+    totalActivities: 48,
+    exported: true,
+  },
+  {
+    appLabel: 'YouTube',
+    packageName: 'com.google.android.youtube',
+    activityName: 'com.google.android.apps.youtube.app.watchwhile.WatchWhileActivity',
+    totalActivities: 29,
+    exported: true,
+  },
+  {
+    appLabel: 'Gmail',
+    packageName: 'com.google.android.gm',
+    activityName: 'com.google.android.gm.ConversationListActivityGmail',
+    totalActivities: 22,
+    exported: true,
+  },
+];
 
 export interface MockWidget {
   title: string;

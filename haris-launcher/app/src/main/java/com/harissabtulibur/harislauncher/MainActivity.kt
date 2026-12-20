@@ -713,10 +713,10 @@ class MainActivity : AppCompatActivity() {
     private fun openAndroidClockApp() {
         val candidates = listOf(
             Intent(AlarmClock.ACTION_SHOW_ALARMS),
-            runCatching { Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_CLOCK) }.getOrNull(),
             Intent(AlarmClock.ACTION_SHOW_TIMERS),
             packageManager.getLaunchIntentForPackage("com.google.android.deskclock"),
             packageManager.getLaunchIntentForPackage("com.android.deskclock"),
+            packageManager.getLaunchIntentForPackage("com.android.alarmclock"),
             packageManager.getLaunchIntentForPackage("com.sec.android.app.clockpackage"),
             packageManager.getLaunchIntentForPackage("com.miui.clock"),
             packageManager.getLaunchIntentForPackage("com.coloros.alarmclock"),

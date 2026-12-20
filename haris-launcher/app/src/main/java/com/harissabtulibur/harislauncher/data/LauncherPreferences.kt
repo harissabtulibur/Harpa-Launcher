@@ -174,6 +174,31 @@ class LauncherPreferences(private val context: Context) {
         }
     }
 
+    suspend fun toggleDockApp(packageName: String, maxSlots: Int = 10) {
+        updateSettings { current ->
+            val next = current.dockApps.toMutableList()
+            if (packageName in next) {
+                next.remove(packageName)
+            } else if (next.size < maxSlots) {
+                next.add(packageName)
+            }
+            current.copy(dockApps = next)
+        }
+    }
+
+    suspend fun pinDockApp(packageName: String, maxSlots: Int = 10) {
+        updateSettings { current ->
+            if (packageName in current.dockApps) current
+            else current.copy(dockApps = (current.dockApps + packageName).take(maxSlots))
+        }
+    }
+
+    suspend fun unpinDockApp(packageName: String) {
+        updateSettings { current ->
+            current.copy(dockApps = current.dockApps.filterNot { it == packageName })
+        }
+    }
+
     suspend fun moveItemToSlot(itemKey: String, targetSlot: Int) {
         if (itemKey.isBlank() || targetSlot < 0) return
         updateSettings { current ->
@@ -240,23 +265,70 @@ class LauncherPreferences(private val context: Context) {
         }
     }
 
+    suspend fun addAppToFolder(folderId: String, packageName: String) {
+        updateSettings { current ->
+            current.copy(
+                folders = current.folders.map { f ->
+                    if (f.id == folderId) f.copy(packageNames = (f.packageNames + packageName).distinct()) else f
+                },
+                homeApps = current.homeApps.filterNot { it == packageName }
+            )
+        }
+    }
+
     suspend fun removeAppFromFolder(folderId: String, packageName: String) {
         updateSettings { current ->
-            val updatedFolders = current.folders.mapNotNull { f ->
-                if (f.id != folderId) f
-                else {
-                    val left = f.packageNames.filterNot { it == packageName }
-                    if (left.size <= 1) null else f.copy(packageNames = left)
+            val targetFolder = current.folders.find { it.id == folderId } ?: return@updateSettings current
+            val left = targetFolder.packageNames.filterNot { it == packageName }
+            val updatedFolders = if (left.size <= 1) {
+                current.folders.filterNot { it.id == folderId }
+            } else {
+                current.folders.map { f -> if (f.id == folderId) f.copy(packageNames = left) else f }
+            }
+            val restored = if (left.size == 1) left + packageName else listOf(packageName)
+            val nextPlacements = current.homePlacements.toMutableMap()
+            if (left.size <= 1) {
+                val fSlot = nextPlacements.remove(folderId) ?: 0
+                restored.forEachIndexed { idx, pkg ->
+                    var slot = fSlot + idx
+                    while (nextPlacements.values.contains(slot)) slot++
+                    nextPlacements[pkg] = slot
                 }
             }
-            val remainingRestored = current.folders.find { it.id == folderId }
-                ?.packageNames
-                ?.filterNot { it == packageName }
-                ?.takeIf { it.size == 1 }
-                .orEmpty()
             current.copy(
                 folders = updatedFolders,
-                homeApps = (current.homeApps + packageName + remainingRestored).distinct()
+                homeApps = (current.homeApps + restored).distinct(),
+                homePlacements = nextPlacements
+            )
+        }
+    }
+
+    suspend fun dissolveFolder(folderId: String) {
+        updateSettings { current ->
+            val folder = current.folders.find { it.id == folderId } ?: return@updateSettings current
+            val nextPlacements = current.homePlacements.toMutableMap()
+            val startSlot = nextPlacements.remove(folderId) ?: 0
+            folder.packageNames.forEachIndexed { idx, pkg ->
+                if (!nextPlacements.containsKey(pkg)) {
+                    var slot = startSlot + idx
+                    while (nextPlacements.values.contains(slot)) slot++
+                    nextPlacements[pkg] = slot
+                }
+            }
+            current.copy(
+                folders = current.folders.filterNot { it.id == folderId },
+                homeApps = (current.homeApps + folder.packageNames).distinct(),
+                homePlacements = nextPlacements
+            )
+        }
+    }
+
+    suspend fun deleteFolder(folderId: String) {
+        updateSettings { current ->
+            val nextPlacements = current.homePlacements.toMutableMap().apply { remove(folderId) }
+            current.copy(
+                folders = current.folders.filterNot { it.id == folderId },
+                homePlacements = nextPlacements
             )
         }
     }
@@ -265,7 +337,7 @@ class LauncherPreferences(private val context: Context) {
         updateSettings { current ->
             val next = current.hudQuickApps.toMutableList()
             if (packageName in next) next.remove(packageName) else next.add(packageName)
-            current.copy(hudQuickApps = next.take(8))
+            current.copy(hudQuickApps = next.take(16))
         }
     }
 

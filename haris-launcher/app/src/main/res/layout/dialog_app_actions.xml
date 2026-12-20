@@ -43,11 +43,25 @@
         </LinearLayout>
     </LinearLayout>
 
-    <TextView android:id="@+id/btnActionOpen" style="@style/SheetListItem" android:text="Buka" />
+    <TextView android:id="@+id/btnActionOpen" style="@style/SheetListItem" android:text="Buka Normal" />
+    <TextView android:id="@+id/btnActionSplitScreen" style="@style/SheetListItem" android:text="Buka Split Screen" />
+    <TextView android:id="@+id/btnActionFloating" style="@style/SheetListItem" android:text="Buka Floating Window" />
+    <TextView android:id="@+id/btnActionToggleDock" style="@style/SheetListItem" android:text="Pin ke Dock" />
+    <TextView android:id="@+id/btnActionAddToHome" style="@style/SheetListItem" android:text="Tambah ke Home" />
     <TextView android:id="@+id/btnActionInfo" style="@style/SheetListItem" android:text="Info Aplikasi" />
     <TextView android:id="@+id/btnActionUninstall" style="@style/SheetListItem" android:text="Uninstall" />
-    <TextView android:id="@+id/btnActionAddToHome" style="@style/SheetListItem" android:text="Tambah ke Home" />
-    <LinearLayout android:id="@+id/btnActionHide" android:layout_width="match_parent" android:layout_height="48dp" android:background="?attr/selectableItemBackground" android:gravity="center_vertical">
-        <TextView android:id="@+id/labelActionHide" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Sembunyikan" android:textColor="@color/text_primary" android:textSize="15sp" />
+    <LinearLayout
+        android:id="@+id/btnActionHide"
+        android:layout_width="match_parent"
+        android:layout_height="48dp"
+        android:background="?attr/selectableItemBackground"
+        android:gravity="center_vertical">
+        <TextView
+            android:id="@+id/labelActionHide"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Sembunyikan"
+            android:textColor="@color/text_primary"
+            android:textSize="15sp" />
     </LinearLayout>
 </LinearLayout>

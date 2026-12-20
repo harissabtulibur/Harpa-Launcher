@@ -83,10 +83,54 @@ const HUD_WEDGES = [
   { id: 'settings', label: 'Pengaturan', subtitle: 'Setelan Launcher', color: '#38BDF8' },
   { id: 'widgets', label: 'Widget', subtitle: 'Daftar Widget', color: '#A78BFA' },
   { id: 'most_used', label: 'Most Used', subtitle: 'Sering Dipakai', color: '#34D399' },
-  { id: 'add_apps', label: 'Tambah App', subtitle: 'Pilih Aplikasi', color: '#FBBF24' },
+  { id: 'important_apps', label: 'Important', subtitle: 'App Penting', color: '#FBBF24' },
   { id: 'wallpaper', label: 'Wallpaper', subtitle: 'Ganti Latar', color: '#F472B6' },
   { id: 'nova_actions', label: 'Actions', subtitle: 'Aksi Cepat', color: '#FB923C' },
 ] as const;
+
+type CommandPrefix = 'youtube' | 'whatsapp' | 'gmail' | 'maps' | 'spotify' | 'playstore' | 'google';
+
+function parseCommandPrefix(raw: string): { cmd: CommandPrefix; rest: string } | null {
+  const lower = raw.toLowerCase();
+  const list: [string, CommandPrefix][] = [
+    ['youtube ', 'youtube'],
+    ['yt ', 'youtube'],
+    ['whatsapp ', 'whatsapp'],
+    ['wa ', 'whatsapp'],
+    ['gmail ', 'gmail'],
+    ['email ', 'gmail'],
+    ['mail ', 'gmail'],
+    ['maps ', 'maps'],
+    ['spotify ', 'spotify'],
+    ['playstore ', 'playstore'],
+    ['google ', 'google'],
+  ];
+  for (const [prefix, cmd] of list) {
+    if (lower.startsWith(prefix)) {
+      return { cmd, rest: raw.slice(prefix.length) };
+    }
+  }
+  return null;
+}
+
+function renderCommandBadge(cmd: CommandPrefix) {
+  switch (cmd) {
+    case 'youtube':
+      return <span className="w-6 h-6 rounded-md bg-red-600 text-white flex items-center justify-center shrink-0"><Play className="w-3.5 h-3.5 fill-current" /></span>;
+    case 'whatsapp':
+      return <span className="w-6 h-6 rounded-md bg-green-600 text-white flex items-center justify-center shrink-0"><MessageCircle className="w-3.5 h-3.5" /></span>;
+    case 'gmail':
+      return <span className="w-6 h-6 rounded-md bg-amber-500 text-white flex items-center justify-center shrink-0"><Mail className="w-3.5 h-3.5" /></span>;
+    case 'maps':
+      return <span className="w-6 h-6 rounded-md bg-sky-600 text-white flex items-center justify-center shrink-0"><MapPin className="w-3.5 h-3.5" /></span>;
+    case 'spotify':
+      return <span className="w-6 h-6 rounded-md bg-emerald-600 text-white flex items-center justify-center shrink-0"><Music className="w-3.5 h-3.5" /></span>;
+    case 'playstore':
+      return <span className="w-6 h-6 rounded-md bg-indigo-600 text-white flex items-center justify-center shrink-0"><ShoppingBag className="w-3.5 h-3.5" /></span>;
+    default:
+      return <span className="w-6 h-6 rounded-md bg-[#2563EB] text-white flex items-center justify-center shrink-0"><Search className="w-3.5 h-3.5" /></span>;
+  }
+}
 
 function renderAppIcon(iconKey: string, sizeCls = 'w-5 h-5') {
   const cls = `${sizeCls} text-white`;
@@ -247,18 +291,45 @@ export function NovaPhonePreview({
   const [lockedOverlay, setLockedOverlay] = useState(false);
   const [screenshotFlash, setScreenshotFlash] = useState(false);
   const [showRadialHud, setShowRadialHud] = useState(false);
+  const [hudAnchor, setHudAnchor] = useState<{ x: number; y: number } | null>(null);
   const [activeHudWedge, setActiveHudWedge] = useState<string | null>(null);
+  const phoneScreenRef = useRef<HTMLDivElement>(null);
+
+  // Command prefix chip & loading progress bar in Search
+  const [activeCommand, setActiveCommand] = useState<CommandPrefix | null>(null);
+  const [isSearching, setIsSearching] = useState(false);
+
+  // Dock pin/unpin & Important Apps (Recent-style popup)
+  const [dockPkgs, setDockPkgs] = useState<string[]>(() =>
+    INITIAL_APPS.slice(0, 4).map((a) => a.packageName)
+  );
+  const [importantPkgs, setImportantPkgs] = useState<string[]>([
+    'com.whatsapp',
+    'com.android.chrome',
+    'com.google.android.gm',
+  ]);
+  const [showImportantModal, setShowImportantModal] = useState(false);
+  const [showAddImportantPicker, setShowAddImportantPicker] = useState(false);
+  const [showPinDockPicker, setShowPinDockPicker] = useState(false);
+  const [launchModeApp, setLaunchModeApp] = useState<MockApp | null>(null);
 
   // Dialogs & sheets
   const [openFolderId, setOpenFolderId] = useState<string | null>(null);
+  const [folderMenuId, setFolderMenuId] = useState<string | null>(null);
   const [folderNameDraft, setFolderNameDraft] = useState('');
   const [showMostUsedModal, setShowMostUsedModal] = useState(false);
-  const [showAddAppsModal, setShowAddAppsModal] = useState(false);
   const [selectedAppMenu, setSelectedAppMenu] = useState<MockApp | null>(null);
   const [appInfoModal, setAppInfoModal] = useState<MockApp | null>(null);
   const [fileMenu, setFileMenu] = useState<MockIndexedFile | null>(null);
   const [permDialog, setPermDialog] = useState<{ title: string; desc: string } | null>(null);
   const [showWallpaperPicker, setShowWallpaperPicker] = useState(false);
+
+  useEffect(() => {
+    if (screen !== 'search') return;
+    setIsSearching(true);
+    const t = setTimeout(() => setIsSearching(false), 180);
+    return () => clearTimeout(t);
+  }, [searchQuery, activeFilter, activeCommand, screen]);
 
   const [permissions, setPermissions] = useState<Record<string, boolean>>({
     default_home: true,
@@ -278,12 +349,42 @@ export function NovaPhonePreview({
     setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 2400);
   };
 
-  const trackAndOpenApp = (app: MockApp) => {
+  const trackAndOpenApp = (app: MockApp, mode: 'Normal' | 'Split Screen' | 'Floating' = 'Normal') => {
     setLaunchCounts((prev) => ({
       ...prev,
       [app.packageName]: (prev[app.packageName] || 0) + 1,
     }));
-    notify(`Membuka ${app.label}...`);
+    notify(mode === 'Normal' ? `Membuka ${app.label}...` : `Membuka ${app.label} (${mode})`);
+  };
+
+  const openHudAtClient = (clientX?: number, clientY?: number) => {
+    if (clientX !== undefined && clientY !== undefined && phoneScreenRef.current) {
+      const rect = phoneScreenRef.current.getBoundingClientRect();
+      setHudAnchor({ x: clientX - rect.left, y: clientY - rect.top });
+    } else {
+      setHudAnchor(null);
+    }
+    setShowRadialHud(true);
+  };
+
+  const dissolveFolder = (folderId: string) => {
+    const target = folders.find((f) => f.id === folderId);
+    if (!target) return;
+    setFolders((prev) => prev.filter((f) => f.id !== folderId));
+    setHomePlacements((prev) => {
+      const next = { ...prev };
+      const start = next[folderId] ?? 0;
+      delete next[folderId];
+      const used = new Set(Object.values(next));
+      target.packageNames.forEach((pkg, idx) => {
+        let s = start + idx;
+        while (used.has(s)) s++;
+        next[pkg] = s;
+        used.add(s);
+      });
+      return next;
+    });
+    notify(`Folder "${target.name}" dibubarkan`);
   };
 
   const addAppToFirstFreeSlot = (pkg: string) => {
@@ -442,7 +543,10 @@ export function NovaPhonePreview({
     });
   }, [safePage, pageSize, slottedGrid]);
 
-  const dockApps = visibleApps.slice(0, config.dockIcons);
+  const dockApps = dockPkgs
+    .map((pkg) => visibleApps.find((a) => a.packageName === pkg))
+    .filter((a): a is MockApp => Boolean(a))
+    .slice(0, config.dockIcons);
 
   const iconRadiusClass =
     config.iconTheme === 'squircle'
@@ -486,10 +590,11 @@ export function NovaPhonePreview({
       case 'settings': setScreen('settings'); break;
       case 'widgets': setDrawerTab('WIDGETS'); setScreen('drawer'); break;
       case 'most_used': setShowMostUsedModal(true); break;
-      case 'add_apps': setShowAddAppsModal(true); break;
+      case 'important_apps': setShowImportantModal(true); break;
       case 'wallpaper': setShowWallpaperPicker(true); break;
       case 'nova_actions':
         setSearchQuery('toggle');
+        setActiveCommand(null);
         setActiveFilter('Semua');
         setScreen('search');
         break;
@@ -498,6 +603,19 @@ export function NovaPhonePreview({
 
   const handleSearchSubmit = (raw: string) => {
     const q = raw.trim();
+    if (activeCommand && q) {
+      if (activeCommand === 'youtube') {
+        notify(`YouTube Search: "${q}"`);
+        window.open(`https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`, '_blank', 'noopener,noreferrer');
+      } else if (activeCommand === 'whatsapp') {
+        notify(`WhatsApp Chat: "${q}"`);
+      } else if (activeCommand === 'gmail') {
+        notify(`Gmail Search: "${q}"`);
+      } else {
+        notify(`${activeCommand.toUpperCase()} Search: "${q}"`);
+      }
+      return;
+    }
     if (!q) return;
     const yt = parseYouTubeQuery(q);
     if (yt) {
@@ -531,7 +649,15 @@ export function NovaPhonePreview({
       (all || ['Files', 'Images', 'Video', 'Docs', 'Audio'].includes(activeFilter));
 
     const smartIntents: { id: string; title: string; subtitle: string; type: 'youtube' | 'whatsapp' | 'gmail'; query: string }[] = [];
-    if (q) {
+    if (activeCommand && q) {
+      if (activeCommand === 'youtube') {
+        smartIntents.push({ id: 'cmd_yt', title: `Cari di YouTube: ${searchQuery.trim()}`, subtitle: 'Tekan Enter untuk langsung buka YouTube & search', type: 'youtube', query: searchQuery.trim() });
+      } else if (activeCommand === 'whatsapp') {
+        smartIntents.push({ id: 'cmd_wa', title: `Chat / Cari WhatsApp: ${searchQuery.trim()}`, subtitle: 'Buka percakapan langsung di WhatsApp', type: 'whatsapp', query: searchQuery.trim() });
+      } else {
+        smartIntents.push({ id: 'cmd_gm', title: `Cari di ${activeCommand.toUpperCase()}: ${searchQuery.trim()}`, subtitle: 'Tekan Enter untuk langsung membuka', type: 'gmail', query: searchQuery.trim() });
+      }
+    } else if (q) {
       const yt = parseYouTubeQuery(searchQuery);
       if (yt) smartIntents.push({ id: 'yt', title: `Cari di YouTube: ${yt}`, subtitle: 'Tekan Enter untuk langsung buka YouTube & search', type: 'youtube', query: yt });
       const wa = parseWhatsAppQuery(searchQuery);
@@ -616,7 +742,7 @@ export function NovaPhonePreview({
       matchedFiles.length > 0;
 
     return { smartIntents, actions, apps, activities, contacts, settings, files: matchedFiles, hasAny };
-  }, [searchQuery, activeFilter, config.fileSearchEnabled, files]);
+  }, [searchQuery, activeFilter, activeCommand, config.fileSearchEnabled, files]);
 
   const drawerAppsFiltered = useMemo(() => {
     const q = drawerQuery.trim().toLowerCase();
@@ -663,11 +789,13 @@ export function NovaPhonePreview({
 
   const handleHomePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if ((e.target as HTMLElement).closest('button')) return;
-    gestureStartY.current = e.clientY;
-    gestureStartX.current = e.clientX;
+    const px = e.clientX;
+    const py = e.clientY;
+    gestureStartY.current = py;
+    gestureStartX.current = px;
     if (longPressTimer.current) clearTimeout(longPressTimer.current);
     longPressTimer.current = setTimeout(() => {
-      setShowRadialHud(true);
+      openHudAtClient(px, py);
     }, 520);
   };
 
@@ -789,7 +917,7 @@ export function NovaPhonePreview({
 
       {/* Smartphone Frame */}
       <div className="relative w-[348px] h-[696px] rounded-[42px] bg-[#0F172A] p-[11px] shadow-2xl shadow-slate-900/25 border border-slate-700/60 select-none">
-        <div className="relative w-full h-full rounded-[32px] overflow-hidden bg-slate-900">
+        <div ref={phoneScreenRef} className="relative w-full h-full rounded-[32px] overflow-hidden bg-slate-900">
           {/* Wallpaper Background */}
           <img
             src={currentWallpaper.url}
@@ -839,7 +967,7 @@ export function NovaPhonePreview({
               className="relative z-10 h-[calc(100%-30px)] flex flex-col justify-between pt-1.5 pb-3"
               onContextMenu={(e) => {
                 e.preventDefault();
-                setShowRadialHud(true);
+                openHudAtClient(e.clientX, e.clientY);
               }}
               onPointerDown={handleHomePointerDown}
               onPointerMove={handleHomePointerMove}
@@ -853,15 +981,15 @@ export function NovaPhonePreview({
               {/* Top Search Bar slot */}
               {config.searchBarPosition === 'top' && renderSearchBarPill()}
 
-              {/* Minimal Clock */}
-              <div className="px-5 pt-2 pb-1">
-                <div className="text-[42px] leading-none font-light text-white tracking-tight tabular-nums icon-label-shadow">
+              {/* Compact Clock Strip (Desktop Grid rises right up near Search Bar!) */}
+              <div className="px-4 pt-1 pb-0.5 flex items-baseline gap-2">
+                <div className="text-[22px] leading-none font-light text-white tracking-tight tabular-nums icon-label-shadow">
                   {timeString}
                 </div>
-                <div className="text-[11px] text-white/90 mt-1 icon-label-shadow">
+                <div className="text-[10.5px] text-white/90 truncate icon-label-shadow">
                   {Object.keys(homePlacements).length === 0 && folders.length === 0
                     ? 'Home kosong · Tahan layar untuk GTA HUD'
-                    : `Sabtu, 19 Desember · ${config.desktopGrid}${config.snapToGrid ? ' · Snap' : ''}`}
+                    : `Sabtu, 19 Des · ${config.desktopGrid}${config.snapToGrid ? ' · Snap' : ''}`}
                 </div>
               </div>
 
@@ -915,6 +1043,12 @@ export function NovaPhonePreview({
                           setDragOverTarget(null);
                         }}
                         onClick={() => openFolderDialog(item.folder)}
+                        onContextMenu={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setFolderNameDraft(item.folder.name);
+                          setFolderMenuId(item.folder.id);
+                        }}
                         onDragOver={(e) => {
                           e.preventDefault();
                           setDragOverTarget(item.folder.id);
@@ -927,8 +1061,8 @@ export function NovaPhonePreview({
                           setDraggedPkg(null);
                           setDragOverTarget(null);
                         }}
-                        className="group h-[64px] flex flex-col items-center justify-center gap-1 focus:outline-none"
-                        title="Ketuk untuk buka folder, drag ke kotak lain untuk snap"
+                        className="group h-[68px] flex flex-col items-center justify-center gap-1 focus:outline-none"
+                        title="Ketuk untuk buka, klik kanan untuk edit/ubah nama folder"
                       >
                         <div
                           className={`grid grid-cols-2 gap-1 p-1.5 rounded-2xl bg-slate-900/55 border border-white/35 backdrop-blur-md transition-transform ${
@@ -1088,83 +1222,100 @@ export function NovaPhonePreview({
                         </div>
                       </button>
                     ))}
+                    {dockApps.length < config.dockIcons && (
+                      <button
+                        onClick={() => setShowPinDockPicker(true)}
+                        className="shrink-0 w-9 h-9 rounded-xl bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition-colors"
+                        title="Pin aplikasi ke Dock"
+                      >
+                        <Plus className="w-4 h-4" />
+                      </button>
+                    )}
                   </div>
                 </div>
               )}
             </div>
           )}
 
-          {/* GTA 5-STYLE RADIAL HUD */}
-          {showRadialHud && (
-            <div
-              className="absolute inset-0 z-40 bg-[#070B14]/82 backdrop-blur-sm flex flex-col items-center justify-center"
-              onClick={() => {
-                setShowRadialHud(false);
-                setActiveHudWedge(null);
-              }}
-            >
-              <svg
-                viewBox="0 0 300 300"
-                className="w-[292px] h-[292px] drop-shadow-2xl"
-                onClick={(e) => e.stopPropagation()}
+          {/* GTA 5-STYLE RADIAL HUD (anchored at exact long-press point) */}
+          {showRadialHud && (() => {
+            const wheelSize = 236;
+            const half = wheelSize / 2;
+            const clampedX = hudAnchor ? Math.min(Math.max(hudAnchor.x, half + 10), 326 - half - 10) : 163;
+            const clampedY = hudAnchor ? Math.min(Math.max(hudAnchor.y, half + 32), 674 - half - 32) : 337;
+            return (
+              <div
+                className="absolute inset-0 z-40 bg-[#070B14]/78 backdrop-blur-sm"
+                onClick={() => {
+                  setShowRadialHud(false);
+                  setActiveHudWedge(null);
+                }}
               >
-                {HUD_WEDGES.map((wedge, idx) => {
-                  const sweep = 360 / HUD_WEDGES.length;
-                  const start = idx * sweep - sweep / 2;
-                  const end = start + sweep - 2;
-                  const mid = (start + end) / 2;
-                  const labelPos = polarToCartesian(150, 150, 96, mid);
-                  const isActive = activeHudWedge === wedge.id;
-                  return (
-                    <g
-                      key={wedge.id}
-                      className="cursor-pointer transition-opacity"
-                      onMouseEnter={() => setActiveHudWedge(wedge.id)}
-                      onPointerEnter={() => setActiveHudWedge(wedge.id)}
-                      onClick={() => executeHudWedge(wedge.id)}
-                    >
-                      <path
-                        d={describeArcSlice(150, 150, 56, 134, start, end)}
-                        fill={isActive ? wedge.color : 'rgba(30, 41, 59, 0.88)'}
-                        stroke="rgba(255,255,255,0.22)"
-                        strokeWidth={1.5}
-                      />
-                      <text
-                        x={labelPos.x}
-                        y={labelPos.y}
-                        textAnchor="middle"
-                        dominantBaseline="middle"
-                        fill={isActive ? '#0B0F17' : '#FFFFFF'}
-                        fontSize={10.5}
-                        fontWeight={700}
-                      >
-                        {wedge.label}
-                      </text>
-                    </g>
-                  );
-                })}
-                <circle
-                  cx={150}
-                  cy={150}
-                  r={52}
-                  fill="rgba(15, 23, 42, 0.96)"
-                  stroke="rgba(255,255,255,0.25)"
-                  strokeWidth={1.5}
-                  className="cursor-pointer"
-                  onClick={() => setShowRadialHud(false)}
-                />
-                <text x={150} y={144} textAnchor="middle" fill="#FFFFFF" fontSize={12} fontWeight={800}>
-                  {HUD_WEDGES.find((w) => w.id === activeHudWedge)?.label || 'HUD MENU'}
-                </text>
-                <text x={150} y={162} textAnchor="middle" fill="#94A3B8" fontSize={9.5}>
-                  {HUD_WEDGES.find((w) => w.id === activeHudWedge)?.subtitle || 'Geser / Pilih'}
-                </text>
-              </svg>
-              <div className="text-[11px] text-slate-300 mt-3">
-                Ketuk opsi HUD · Ketuk luar untuk tutup
+                <div
+                  style={{ left: clampedX - half, top: clampedY - half, width: wheelSize, height: wheelSize }}
+                  className="absolute"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <svg viewBox="0 0 300 300" className="w-full h-full drop-shadow-2xl">
+                    {HUD_WEDGES.map((wedge, idx) => {
+                      const sweep = 360 / HUD_WEDGES.length;
+                      const start = idx * sweep - sweep / 2;
+                      const end = start + sweep - 2;
+                      const mid = (start + end) / 2;
+                      const labelPos = polarToCartesian(150, 150, 96, mid);
+                      const isActive = activeHudWedge === wedge.id;
+                      return (
+                        <g
+                          key={wedge.id}
+                          className="cursor-pointer transition-opacity"
+                          onMouseEnter={() => setActiveHudWedge(wedge.id)}
+                          onPointerEnter={() => setActiveHudWedge(wedge.id)}
+                          onClick={() => executeHudWedge(wedge.id)}
+                        >
+                          <path
+                            d={describeArcSlice(150, 150, 56, 134, start, end)}
+                            fill={isActive ? wedge.color : 'rgba(30, 41, 59, 0.9)'}
+                            stroke="rgba(255,255,255,0.24)"
+                            strokeWidth={1.5}
+                          />
+                          <text
+                            x={labelPos.x}
+                            y={labelPos.y}
+                            textAnchor="middle"
+                            dominantBaseline="middle"
+                            fill={isActive ? '#0B0F17' : '#FFFFFF'}
+                            fontSize={11}
+                            fontWeight={700}
+                          >
+                            {wedge.label}
+                          </text>
+                        </g>
+                      );
+                    })}
+                    <circle
+                      cx={150}
+                      cy={150}
+                      r={52}
+                      fill="rgba(15, 23, 42, 0.96)"
+                      stroke="rgba(255,255,255,0.26)"
+                      strokeWidth={1.5}
+                      className="cursor-pointer"
+                      onClick={() => setShowRadialHud(false)}
+                    />
+                    <text x={150} y={144} textAnchor="middle" fill="#FFFFFF" fontSize={12} fontWeight={800}>
+                      {HUD_WEDGES.find((w) => w.id === activeHudWedge)?.label || 'HUD MENU'}
+                    </text>
+                    <text x={150} y={162} textAnchor="middle" fill="#94A3B8" fontSize={9.5}>
+                      {HUD_WEDGES.find((w) => w.id === activeHudWedge)?.subtitle || 'Pilih Opsi'}
+                    </text>
+                  </svg>
+                </div>
+                <div className="absolute bottom-5 inset-x-0 text-center text-[11px] text-slate-300 pointer-events-none">
+                  HUD muncul di titik tekan lama · Ketuk luar untuk tutup
+                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {/* APP DRAWER (hides Home icons while open, swipe down returns to Home) */}
           {screen === 'drawer' && (
@@ -1325,29 +1476,67 @@ export function NovaPhonePreview({
               <div className="px-3">
                 <div className="flex items-center gap-1.5 h-11 px-2 bg-white dark:bg-[#111827] rounded-full shadow-sm border border-[#E5E7EB] dark:border-[#1E293B]">
                   <button
-                    onClick={() => setScreen('home')}
+                    onClick={() => {
+                      setActiveCommand(null);
+                      setScreen('home');
+                    }}
                     className="p-1.5 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800"
                   >
                     <ArrowLeft className="w-4 h-4" />
                   </button>
+                  {activeCommand && (
+                    <button
+                      onClick={() => setActiveCommand(null)}
+                      title="Hapus ikon perintah"
+                      className="shrink-0"
+                    >
+                      {renderCommandBadge(activeCommand)}
+                    </button>
+                  )}
                   <input
                     autoFocus
                     type="text"
                     value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (!activeCommand) {
+                        const parsed = parseCommandPrefix(val);
+                        if (parsed) {
+                          setActiveCommand(parsed.cmd);
+                          setSearchQuery(parsed.rest);
+                          return;
+                        }
+                      }
+                      setSearchQuery(val);
+                    }}
                     onKeyDown={(e) => {
+                      if (e.key === 'Backspace' && !searchQuery && activeCommand) {
+                        setActiveCommand(null);
+                        return;
+                      }
                       if (e.key === 'Enter') handleSearchSubmit(searchQuery);
                     }}
-                    placeholder="Coba: youtube deddy corbuzier, webview, wa..."
-                    className="flex-1 text-xs bg-transparent focus:outline-none"
+                    placeholder={activeCommand ? `Cari di ${activeCommand}...` : 'Coba: youtube deddy corbuzier, wa, webview...'}
+                    className="flex-1 text-xs bg-transparent focus:outline-none min-w-0"
                   />
-                  {searchQuery && (
+                  {(searchQuery || activeCommand) && (
                     <button
-                      onClick={() => setSearchQuery('')}
+                      onClick={() => {
+                        setActiveCommand(null);
+                        setSearchQuery('');
+                      }}
                       className="p-1 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
+                  )}
+                </div>
+                {/* Loading Progress Bar under Search Bar */}
+                <div className="h-[3px] mx-3 mt-1 rounded-full overflow-hidden bg-transparent">
+                  {isSearching && (
+                    <div className="h-full w-full bg-[#2563EB]/25 relative overflow-hidden">
+                      <div className="absolute inset-y-0 left-0 w-1/2 bg-[#2563EB] rounded-full animate-pulse" />
+                    </div>
                   )}
                 </div>
               </div>
@@ -1431,10 +1620,7 @@ export function NovaPhonePreview({
                       {searchResults.apps.map((app) => (
                         <div key={app.packageName} className="px-3 py-2 flex items-center gap-2.5">
                           <button
-                            onClick={() => {
-                              trackAndOpenApp(app);
-                              setScreen('home');
-                            }}
+                            onClick={() => setLaunchModeApp(app)}
                             className="flex items-center gap-2.5 flex-1 min-w-0 text-left"
                           >
                             <div className={`w-8 h-8 ${iconRadiusClass} flex items-center justify-center shrink-0`} style={{ backgroundColor: app.color }}>
@@ -1442,7 +1628,7 @@ export function NovaPhonePreview({
                             </div>
                             <div className="min-w-0">
                               <div className="text-xs font-semibold truncate">{app.label}</div>
-                              <div className="text-[10px] text-[#64748B] truncate">{app.packageName}</div>
+                              <div className="text-[10px] text-[#64748B] truncate">Normal · Split Screen · Floating</div>
                             </div>
                           </button>
                           <button onClick={() => setAppInfoModal(app)} className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800">
@@ -1945,41 +2131,84 @@ export function NovaPhonePreview({
             </div>
           )}
 
-          {/* ADD APPS PICKER MODAL (from Radial HUD) */}
-          {showAddAppsModal && (
-            <div className="absolute inset-0 z-30 bg-black/55 flex items-center justify-center p-4" onClick={() => setShowAddAppsModal(false)}>
+          {/* IMPORTANT APPS POPUP (Recent-Apps-style horizontal cards from Radial HUD) */}
+          {showImportantModal && (
+            <div className="absolute inset-0 z-30 bg-black/60 backdrop-blur-sm flex items-center justify-center p-3" onClick={() => setShowImportantModal(false)}>
+              <div className="w-full bg-white dark:bg-[#111827] text-[#111827] dark:text-[#F1F5F9] rounded-2xl p-4 space-y-3" onClick={(e) => e.stopPropagation()}>
+                <div className="flex items-center justify-between">
+                  <div>
+                    <div className="text-sm font-bold">Important Apps</div>
+                    <div className="text-[10px] text-[#64748B]">Gaya Recent Apps · Bisa ditambah</div>
+                  </div>
+                  <button
+                    onClick={() => { setShowImportantModal(false); setShowAddImportantPicker(true); }}
+                    className="px-2.5 py-1 rounded-lg bg-[#2563EB] text-white text-[10.5px] font-semibold"
+                  >
+                    + Tambah
+                  </button>
+                </div>
+                <div className="flex gap-2.5 overflow-x-auto no-scrollbar pb-1">
+                  {importantPkgs.length === 0 ? (
+                    <div className="text-[11px] text-[#64748B] py-6">Belum ada aplikasi penting.</div>
+                  ) : (
+                    importantPkgs.map((pkg) => {
+                      const app = INITIAL_APPS.find((a) => a.packageName === pkg);
+                      if (!app) return null;
+                      return (
+                        <div key={pkg} className="shrink-0 w-[96px] h-[126px] rounded-xl bg-[#F6F7F9] dark:bg-[#1E293B] p-2.5 flex flex-col items-center justify-center gap-2 relative border border-[#E5E7EB] dark:border-[#334155]">
+                          <button
+                            onClick={() => setImportantPkgs((prev) => prev.filter((p) => p !== pkg))}
+                            className="absolute top-1.5 right-1.5 w-4 h-4 rounded-full bg-black/40 text-white flex items-center justify-center"
+                            title="Hapus dari Important Apps"
+                          >
+                            <X className="w-2.5 h-2.5" />
+                          </button>
+                          <button
+                            onClick={() => { trackAndOpenApp(app); setShowImportantModal(false); }}
+                            className="flex flex-col items-center gap-2"
+                          >
+                            <div className={`w-11 h-11 ${iconRadiusClass} flex items-center justify-center shadow`} style={{ backgroundColor: app.color }}>
+                              {renderAppIcon(app.iconKey)}
+                            </div>
+                            <span className="text-[10.5px] font-semibold truncate max-w-[78px]">{app.label}</span>
+                          </button>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ADD IMPORTANT APP PICKER */}
+          {showAddImportantPicker && (
+            <div className="absolute inset-0 z-30 bg-black/55 flex items-center justify-center p-4" onClick={() => setShowAddImportantPicker(false)}>
               <div className="w-full max-h-[420px] flex flex-col bg-white dark:bg-[#111827] text-[#111827] dark:text-[#F1F5F9] rounded-2xl p-4 space-y-3" onClick={(e) => e.stopPropagation()}>
                 <div className="flex items-center justify-between">
                   <div>
-                    <div className="text-sm font-bold">Tambah Aplikasi ke Home</div>
-                    <div className="text-[10.5px] text-[#64748B]">Ketuk ikon untuk menambah ke layar utama</div>
+                    <div className="text-sm font-bold">Pilih Important App</div>
+                    <div className="text-[10.5px] text-[#64748B]">Ketuk untuk tambah / lepas</div>
                   </div>
-                  <button onClick={() => setShowAddAppsModal(false)}><X className="w-4 h-4" /></button>
+                  <button onClick={() => setShowAddImportantPicker(false)}><X className="w-4 h-4" /></button>
                 </div>
                 <div className="flex-1 overflow-y-auto grid grid-cols-4 gap-3 pr-1">
                   {visibleApps.map((app) => {
-                    const already = app.packageName in homePlacements || folderedSet.has(app.packageName);
+                    const saved = importantPkgs.includes(app.packageName);
                     return (
                       <button
                         key={app.packageName}
                         onClick={() => {
-                          if (!already) {
-                            addAppToFirstFreeSlot(app.packageName);
-                            notify(`${app.label} ditambahkan ke Home`);
-                          } else {
-                            notify(`${app.label} sudah ada di Home`);
-                          }
+                          setImportantPkgs((prev) =>
+                            saved ? prev.filter((p) => p !== app.packageName) : [...prev, app.packageName]
+                          );
+                          notify(saved ? `${app.label} dilepas` : `${app.label} masuk Important Apps`);
                         }}
                         className="flex flex-col items-center gap-1 relative"
                       >
-                        <div className={`w-10 h-10 ${iconRadiusClass} flex items-center justify-center shadow ${already ? 'opacity-50' : ''}`} style={{ backgroundColor: app.color }}>
+                        <div className={`w-10 h-10 ${iconRadiusClass} flex items-center justify-center shadow ${saved ? 'ring-2 ring-[#FBBF24]' : ''}`} style={{ backgroundColor: app.color }}>
                           {renderAppIcon(app.iconKey)}
                         </div>
-                        {!already && (
-                          <span className="absolute -top-1 -right-0.5 w-4 h-4 rounded-full bg-[#2563EB] text-white flex items-center justify-center">
-                            <Plus className="w-2.5 h-2.5" />
-                          </span>
-                        )}
                         <span className="text-[10px] truncate max-w-full">{app.label}</span>
                       </button>
                     );
@@ -1988,6 +2217,89 @@ export function NovaPhonePreview({
               </div>
             </div>
           )}
+
+          {/* PIN TO DOCK PICKER */}
+          {showPinDockPicker && (
+            <div className="absolute inset-0 z-30 bg-black/55 flex items-center justify-center p-4" onClick={() => setShowPinDockPicker(false)}>
+              <div className="w-full max-h-[380px] flex flex-col bg-white dark:bg-[#111827] text-[#111827] dark:text-[#F1F5F9] rounded-2xl p-4 space-y-3" onClick={(e) => e.stopPropagation()}>
+                <div className="flex items-center justify-between">
+                  <div className="text-sm font-bold">Pin Aplikasi ke Dock</div>
+                  <button onClick={() => setShowPinDockPicker(false)}><X className="w-4 h-4" /></button>
+                </div>
+                <div className="flex-1 overflow-y-auto grid grid-cols-4 gap-3">
+                  {visibleApps.filter((a) => !dockPkgs.includes(a.packageName)).map((app) => (
+                    <button
+                      key={app.packageName}
+                      onClick={() => {
+                        setDockPkgs((prev) => [...prev, app.packageName].slice(0, config.dockIcons));
+                        notify(`${app.label} di-pin ke Dock`);
+                        setShowPinDockPicker(false);
+                      }}
+                      className="flex flex-col items-center gap-1"
+                    >
+                      <div className={`w-10 h-10 ${iconRadiusClass} flex items-center justify-center shadow`} style={{ backgroundColor: app.color }}>
+                        {renderAppIcon(app.iconKey)}
+                      </div>
+                      <span className="text-[10px] truncate max-w-full">{app.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* LAUNCH MODE CHOOSER (Normal / Split Screen / Floating Window) */}
+          {launchModeApp && (
+            <div className="absolute inset-0 z-30 bg-black/55 flex items-center justify-center p-4" onClick={() => setLaunchModeApp(null)}>
+              <div className="w-full bg-white dark:bg-[#111827] text-[#111827] dark:text-[#F1F5F9] rounded-2xl p-4 text-xs space-y-2.5" onClick={(e) => e.stopPropagation()}>
+                <div className="font-bold text-sm">Buka {launchModeApp.label}</div>
+                <button onClick={() => { trackAndOpenApp(launchModeApp, 'Normal'); setLaunchModeApp(null); setScreen('home'); }} className="w-full py-2.5 rounded-lg bg-[#2563EB] text-white font-semibold">Normal</button>
+                <button onClick={() => { trackAndOpenApp(launchModeApp, 'Split Screen'); setLaunchModeApp(null); setScreen('home'); }} className="w-full py-2.5 rounded-lg bg-[#F6F7F9] dark:bg-[#1E293B] font-semibold">Split Screen</button>
+                <button onClick={() => { trackAndOpenApp(launchModeApp, 'Floating'); setLaunchModeApp(null); setScreen('home'); }} className="w-full py-2.5 rounded-lg bg-[#F6F7F9] dark:bg-[#1E293B] font-semibold">Floating Window</button>
+              </div>
+            </div>
+          )}
+
+          {/* FOLDER CONTEXT EDIT MENU */}
+          {folderMenuId && (() => {
+            const fm = folders.find((f) => f.id === folderMenuId);
+            if (!fm) return null;
+            return (
+              <div className="absolute inset-0 z-30 bg-black/55 flex items-end" onClick={() => setFolderMenuId(null)}>
+                <div className="w-full bg-white dark:bg-[#111827] text-[#111827] dark:text-[#F1F5F9] rounded-t-3xl p-4 text-xs space-y-2" onClick={(e) => e.stopPropagation()}>
+                  <div className="font-bold text-sm">{fm.name}</div>
+                  <div className="flex gap-2">
+                    <input
+                      value={folderNameDraft}
+                      onChange={(e) => setFolderNameDraft(e.target.value)}
+                      className="flex-1 px-2.5 py-1.5 rounded-lg border border-[#E5E7EB] dark:border-[#334155] bg-transparent"
+                      placeholder="Ubah nama folder..."
+                    />
+                    <button
+                      onClick={() => {
+                        setFolders((prev) => prev.map((f) => (f.id === fm.id ? { ...f, name: folderNameDraft.trim() || f.name } : f)));
+                        notify('Nama folder diperbarui');
+                        setFolderMenuId(null);
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-[#2563EB] text-white font-semibold"
+                    >
+                      Simpan
+                    </button>
+                  </div>
+                  <div className="divide-y divide-[#E5E7EB] dark:divide-[#1E293B]">
+                    <button onClick={() => { openFolderDialog(fm); setFolderMenuId(null); }} className="w-full py-2.5 text-left">Buka Folder</button>
+                    <button onClick={() => { dissolveFolder(fm.id); setFolderMenuId(null); }} className="w-full py-2.5 text-left">Bubarkan Folder</button>
+                    <button onClick={() => {
+                      setFolders((prev) => prev.filter((f) => f.id !== fm.id));
+                      setHomePlacements((prev) => { const n = { ...prev }; delete n[fm.id]; return n; });
+                      notify('Folder dihapus dari Home');
+                      setFolderMenuId(null);
+                    }} className="w-full py-2.5 text-left text-[#DC2626]">Hapus Folder</button>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
 
           {/* WALLPAPER PICKER */}
           {showWallpaperPicker && (
@@ -2028,7 +2340,24 @@ export function NovaPhonePreview({
                   </div>
                 </div>
                 <div className="divide-y divide-[#E5E7EB] dark:divide-[#1E293B]">
-                  <button onClick={() => { trackAndOpenApp(selectedAppMenu); setSelectedAppMenu(null); }} className="w-full py-2.5 text-left">Buka</button>
+                  <button onClick={() => { trackAndOpenApp(selectedAppMenu, 'Normal'); setSelectedAppMenu(null); }} className="w-full py-2.5 text-left">Buka Normal</button>
+                  <button onClick={() => { trackAndOpenApp(selectedAppMenu, 'Split Screen'); setSelectedAppMenu(null); }} className="w-full py-2.5 text-left">Buka Split Screen</button>
+                  <button onClick={() => { trackAndOpenApp(selectedAppMenu, 'Floating'); setSelectedAppMenu(null); }} className="w-full py-2.5 text-left">Buka Floating Window</button>
+                  <button
+                    onClick={() => {
+                      const pinned = dockPkgs.includes(selectedAppMenu.packageName);
+                      setDockPkgs((prev) =>
+                        pinned
+                          ? prev.filter((p) => p !== selectedAppMenu.packageName)
+                          : [...prev, selectedAppMenu.packageName].slice(0, config.dockIcons)
+                      );
+                      notify(pinned ? `${selectedAppMenu.label} di-unpin dari Dock` : `${selectedAppMenu.label} di-pin ke Dock`);
+                      setSelectedAppMenu(null);
+                    }}
+                    className="w-full py-2.5 text-left"
+                  >
+                    {dockPkgs.includes(selectedAppMenu.packageName) ? 'Unpin dari Dock' : 'Pin ke Dock'}
+                  </button>
                   <button onClick={() => { setAppInfoModal(selectedAppMenu); setSelectedAppMenu(null); }} className="w-full py-2.5 text-left">Info Aplikasi</button>
                   <button onClick={() => { notify(`Permintaan uninstall ${selectedAppMenu.label}`); setSelectedAppMenu(null); }} className="w-full py-2.5 text-left text-[#DC2626]">Uninstall</button>
                   <button

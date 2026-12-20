@@ -7,7 +7,7 @@
     android:orientation="vertical"
     android:paddingTop="8dp">
 
-    <!-- Unified Search Input Bar -->
+    <!-- Unified Search Input Bar with Inline App Command Icon Chip -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="52dp"
@@ -27,6 +27,16 @@
             android:padding="9dp"
             android:src="@drawable/ic_arrow_back"
             app:tint="@color/text_primary" />
+
+        <ImageView
+            android:id="@+id/searchPrefixIconChip"
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:layout_marginEnd="6dp"
+            android:background="@drawable/bg_dock_rounded"
+            android:contentDescription="App Command"
+            android:padding="4dp"
+            android:visibility="gone" />
 
         <EditText
             android:id="@+id/searchInput"
@@ -54,11 +64,23 @@
             app:tint="@color/text_secondary" />
     </LinearLayout>
 
+    <!-- Loading Progress Bar under Search Bar -->
+    <ProgressBar
+        android:id="@+id/searchProgressBar"
+        style="?android:attr/progressBarStyleHorizontal"
+        android:layout_width="match_parent"
+        android:layout_height="3dp"
+        android:layout_marginHorizontal="16dp"
+        android:layout_marginTop="4dp"
+        android:indeterminate="true"
+        android:indeterminateTint="@color/accent_blue"
+        android:visibility="invisible" />
+
     <!-- Horizontal Filter Chips -->
     <HorizontalScrollView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
+        android:layout_marginTop="4dp"
         android:scrollbars="none">
 
         <com.google.android.material.chip.ChipGroup

@@ -7,6 +7,7 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.util.AttributeSet
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import kotlin.math.PI
@@ -33,17 +34,19 @@ class RadialHudView @JvmOverloads constructor(
         HudWedge("settings", "Pengaturan", "Setelan Launcher", Color.parseColor("#38BDF8")),
         HudWedge("widgets", "Widget", "Daftar Widget", Color.parseColor("#A78BFA")),
         HudWedge("most_used", "Most Used", "Sering Dipakai", Color.parseColor("#34D399")),
-        HudWedge("add_apps", "Tambah App", "Pilih Aplikasi", Color.parseColor("#FBBF24")),
+        HudWedge("important_apps", "Important", "App Penting", Color.parseColor("#FBBF24")),
         HudWedge("wallpaper", "Wallpaper", "Ganti Latar", Color.parseColor("#F472B6")),
         HudWedge("nova_actions", "Actions", "Aksi Cepat", Color.parseColor("#FB923C"))
     )
 
     private var selectedIndex: Int = -1
+    private var anchorX: Float = -1f
+    private var anchorY: Float = -1f
     var onWedgeSelected: ((HudWedge) -> Unit)? = null
     var onDismissRequested: (() -> Unit)? = null
 
     private val bgDimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#CC070B14")
+        color = Color.parseColor("#BB070B14")
         style = Paint.Style.FILL
     }
     private val wedgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -52,29 +55,29 @@ class RadialHudView @JvmOverloads constructor(
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 3f
-        color = Color.parseColor("#40FFFFFF")
+        color = Color.parseColor("#44FFFFFF")
     }
     private val activeRingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 8f
+        strokeWidth = 7f
     }
     private val centerFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#EE111827")
+        color = Color.parseColor("#F0111827")
         style = Paint.Style.FILL
     }
     private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
-        textSize = sp(13f)
+        textSize = sp(11.5f)
         textAlign = Paint.Align.CENTER
         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
     }
     private val subLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.parseColor("#CBD5E1")
-        textSize = sp(11f)
+        textSize = sp(10f)
         textAlign = Paint.Align.CENTER
     }
     private val hintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#94A3B8")
+        color = Color.parseColor("#CBD5E1")
         textSize = sp(11f)
         textAlign = Paint.Align.CENTER
     }
@@ -85,14 +88,29 @@ class RadialHudView @JvmOverloads constructor(
     private var outerRadius = 0f
     private var innerRadius = 0f
 
+    fun setAnchorPoint(x: Float, y: Float) {
+        anchorX = x
+        anchorY = y
+        selectedIndex = -1
+        invalidate()
+    }
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bgDimPaint)
 
-        cx = width / 2f
-        cy = height / 2f
-        outerRadius = min(width, height) * 0.39f
+        outerRadius = min(width, height) * 0.34f
         innerRadius = outerRadius * 0.42f
+
+        val pad = dp(18f)
+        val minCx = (paddingLeft + outerRadius + pad).coerceAtMost(width / 2f)
+        val maxCx = (width - paddingRight - outerRadius - pad).coerceAtLeast(width / 2f)
+        val minCy = (paddingTop + outerRadius + pad).coerceAtMost(height / 2f)
+        val maxCy = (height - paddingBottom - outerRadius - dp(38f)).coerceAtLeast(height / 2f)
+
+        cx = if (anchorX >= 0f) anchorX.coerceIn(minCx, maxCx) else width / 2f
+        cy = if (anchorY >= 0f) anchorY.coerceIn(minCy, maxCy) else height / 2f
+
         outerRect.set(cx - outerRadius, cy - outerRadius, cx + outerRadius, cy + outerRadius)
 
         val sweep = 360f / wedges.size
@@ -103,13 +121,13 @@ class RadialHudView @JvmOverloads constructor(
             val isSelected = index == selectedIndex
             wedgePaint.color = if (isSelected) {
                 Color.argb(
-                    235,
+                    238,
                     Color.red(wedge.accentColor),
                     Color.green(wedge.accentColor),
                     Color.blue(wedge.accentColor)
                 )
             } else {
-                Color.parseColor("#C81E293B")
+                Color.parseColor("#CC1E293B")
             }
 
             canvas.drawArc(outerRect, startAngle, sweep - 2f, true, wedgePaint)
@@ -135,17 +153,18 @@ class RadialHudView @JvmOverloads constructor(
         val current = wedges.getOrNull(selectedIndex)
         labelPaint.color = Color.WHITE
         if (current != null) {
-            canvas.drawText(current.label, cx, cy - dp(4f), labelPaint)
-            canvas.drawText(current.subtitle, cx, cy + dp(14f), subLabelPaint)
+            canvas.drawText(current.label, cx, cy - dp(3f), labelPaint)
+            canvas.drawText(current.subtitle, cx, cy + dp(13f), subLabelPaint)
         } else {
-            canvas.drawText("HUD MENU", cx, cy - dp(4f), labelPaint)
-            canvas.drawText("Geser / Pilih", cx, cy + dp(14f), subLabelPaint)
+            canvas.drawText("HUD MENU", cx, cy - dp(3f), labelPaint)
+            canvas.drawText("Pilih Opsi", cx, cy + dp(13f), subLabelPaint)
         }
 
+        val hintY = (cy + outerRadius + dp(26f)).coerceAtMost(height - paddingBottom - dp(12f))
         canvas.drawText(
             "Lepas atau ketuk opsi • Ketuk luar untuk tutup",
-            cx,
-            cy + outerRadius + dp(34f),
+            width / 2f,
+            hintY,
             hintPaint
         )
     }
@@ -157,7 +176,7 @@ class RadialHudView @JvmOverloads constructor(
                 if (nextIndex != selectedIndex) {
                     selectedIndex = nextIndex
                     if (nextIndex >= 0) {
-                        performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                        performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                     }
                     invalidate()
                 }
@@ -187,7 +206,7 @@ class RadialHudView @JvmOverloads constructor(
 
     private fun hitTestWedge(x: Float, y: Float): Int {
         val dist = hypot(x - cx, y - cy)
-        if (dist < innerRadius * 0.9f || dist > outerRadius * 1.18f) return -1
+        if (dist < innerRadius * 0.9f || dist > outerRadius * 1.22f) return -1
         var deg = (atan2((y - cy).toDouble(), (x - cx).toDouble()) * 180.0 / PI).toFloat()
         val sweep = 360f / wedges.size
         val startOffset = -90f - sweep / 2f

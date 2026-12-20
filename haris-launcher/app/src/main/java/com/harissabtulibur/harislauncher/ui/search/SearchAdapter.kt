@@ -108,7 +108,7 @@ class SearchAdapter(
                 is SearchResultItem.App -> {
                     icon.setImageDrawable(item.app.icon)
                     title.text = item.app.label
-                    subtitle.text = item.app.packageName
+                    subtitle.text = "${item.app.packageName} · Ketuk: Normal / Split / Floating"
                     itemView.setOnClickListener { onAppClick(item.app) }
                     arrow.setOnClickListener { onAppArrowClick(item.app) }
                     itemView.setOnLongClickListener {
@@ -125,7 +125,8 @@ class SearchAdapter(
                         icon.setImageResource(R.drawable.ic_layers)
                     }
                     title.text = "${entry.appLabel} • ${entry.activityName.substringAfterLast(".")}"
-                    subtitle.text = "${entry.packageName} (${entry.totalActivitiesInPackage} activities)"
+                    val statusTag = if (entry.exported) "Exported" else "System"
+                    subtitle.text = "${entry.packageName} (${entry.totalActivitiesInPackage} activities · $statusTag)"
                     itemView.setOnClickListener { onActivityClick(entry) }
                     arrow.setOnClickListener { onActivityClick(entry) }
                 }

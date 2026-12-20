@@ -42,6 +42,7 @@ import androidx.viewpager2.widget.ViewPager2
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.chip.Chip
 import com.harissabtulibur.harislauncher.data.AppInfo
+import com.harissabtulibur.harislauncher.data.AppLaunchMode
 import com.harissabtulibur.harislauncher.data.AppRepository
 import com.harissabtulibur.harislauncher.data.ContactSearchItem
 import com.harissabtulibur.harislauncher.data.DesktopFolder
@@ -105,6 +106,8 @@ class MainActivity : AppCompatActivity() {
     private var isSearchOpen = false
     private var isRadialHudOpen = false
     private var searchJob: Job? = null
+    private var activeSearchCommand: String? = null
+    private var isUpdatingSearchInput = false
 
     private lateinit var gestureDetector: GestureDetector
     private lateinit var scaleGestureDetector: ScaleGestureDetector
@@ -134,8 +137,8 @@ class MainActivity : AppCompatActivity() {
         preferences = app.preferences
         fileIndexer = app.fileIndexer
         appRepository = AppRepository(this)
-        contactRepository = ContactSearchRepository(this)
-        activityRepository = ActivityLauncherRepository(this)
+        contactRepository = ContactSearchRepository(this, app.fileDatabase.whatsAppChatDao())
+        activityRepository = ActivityLauncherRepository(this, app.fileDatabase.activityDao())
         telemetryMonitor = SystemTelemetryMonitor(this)
         novaActionManager = NovaActionManager(
             context = this,
@@ -155,6 +158,7 @@ class MainActivity : AppCompatActivity() {
         updateHomeClock()
 
         requestInitialPermissionsIfNeeded()
+        lifecycleScope.launch { activityRepository.ensureIndexedInBackground() }
     }
 
     override fun onResume() {
@@ -259,8 +263,9 @@ class MainActivity : AppCompatActivity() {
     private fun setupAdapters() {
         desktopAdapter = DesktopPagerAdapter(
             onAppClick = { launchApp(it) },
-            onAppLongClick = { showAppContextMenu(it) },
+            onAppLongClick = { showAppContextMenu(it, fromDock = false) },
             onFolderClick = { folder, apps -> showFolderDialog(folder, apps) },
+            onFolderLongClick = { folder, apps -> showFolderContextMenu(folder, apps) },
             onMergeIntoFolder = { sourcePkg, targetPkg ->
                 lifecycleScope.launch {
                     preferences.mergeIntoFolder(sourcePkg, targetPkg)
@@ -272,8 +277,9 @@ class MainActivity : AppCompatActivity() {
                     preferences.moveItemToSlot(itemKey, targetSlot)
                 }
             },
-            onEmptyLongClick = { openRadialHud() }
+            onEmptyLongClick = { rawX, rawY -> openRadialHud(rawX, rawY) }
         )
+        binding.desktopViewPager.offscreenPageLimit = 1
         binding.desktopViewPager.adapter = desktopAdapter
         binding.desktopViewPager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
             override fun onPageSelected(position: Int) {
@@ -291,19 +297,24 @@ class MainActivity : AppCompatActivity() {
 
         dockAdapter = DockAdapter(
             onAppClick = { launchApp(it) },
-            onAppLongClick = { showAppContextMenu(it) }
+            onAppLongClick = { showAppContextMenu(it, fromDock = true) },
+            onAddSlotClick = { showPinDockAppPicker() }
         )
         binding.dockRecyclerView.apply {
+            setHasFixedSize(true)
             layoutManager = LinearLayoutManager(this@MainActivity, LinearLayoutManager.HORIZONTAL, false)
             adapter = dockAdapter
         }
 
         drawerAdapter = AppDrawerAdapter(
             onAppClick = { launchApp(it) },
-            onAppLongClick = { showAppContextMenu(it) },
+            onAppLongClick = { showAppContextMenu(it, fromDock = false) },
             onArrowClick = { showAppInfoShortcutDialog(it) }
         )
-        binding.drawerLayout.drawerAppsRecyclerView.adapter = drawerAdapter
+        binding.drawerLayout.drawerAppsRecyclerView.apply {
+            setHasFixedSize(true)
+            adapter = drawerAdapter
+        }
 
         widgetsAdapter = WidgetsAdapter(
             onWidgetClick = { widget ->
@@ -330,14 +341,18 @@ class MainActivity : AppCompatActivity() {
                     "youtube" -> ContactSearchRepository.openYouTubeSearch(this, smart.query)
                     "whatsapp" -> ContactSearchRepository.openWhatsAppChat(this, smart.query)
                     "gmail" -> ContactSearchRepository.openGmailAction(this, smart.query)
+                    "maps" -> ContactSearchRepository.openMapsSearch(this, smart.query)
+                    "spotify" -> ContactSearchRepository.openSpotifySearch(this, smart.query)
+                    "playstore" -> ContactSearchRepository.openPlayStoreSearch(this, smart.query)
+                    else -> {
+                        val url = "https://www.google.com/search?q=" + Uri.encode(smart.query)
+                        runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                    }
                 }
             },
-            onAppClick = { app ->
-                closeUnifiedSearch()
-                launchApp(app)
-            },
+            onAppClick = { app -> showLaunchModeDialog(app) },
             onAppArrowClick = { app -> showAppInfoShortcutDialog(app) },
-            onAppLongClick = { app -> showAppContextMenu(app) },
+            onAppLongClick = { app -> showAppContextMenu(app, fromDock = false) },
             onActivityClick = { entry ->
                 closeUnifiedSearch()
                 activityRepository.launchActivity(entry)
@@ -364,6 +379,7 @@ class MainActivity : AppCompatActivity() {
             }
         )
         binding.searchOverlay.searchResultsRecyclerView.apply {
+            setHasFixedSize(true)
             layoutManager = LinearLayoutManager(this@MainActivity)
             adapter = searchAdapter
         }
@@ -381,7 +397,11 @@ class MainActivity : AppCompatActivity() {
 
         binding.searchOverlay.searchBackButton.setOnClickListener { closeUnifiedSearch() }
         binding.searchOverlay.searchClearButton.setOnClickListener {
+            setSearchPrefixCommand(null)
             binding.searchOverlay.searchInput.setText("")
+        }
+        binding.searchOverlay.searchPrefixIconChip.setOnClickListener {
+            setSearchPrefixCommand(null)
         }
 
         val chipGroup = binding.searchOverlay.searchFilterChips
@@ -403,13 +423,45 @@ class MainActivity : AppCompatActivity() {
         binding.searchOverlay.searchInput.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                val query = s?.toString().orEmpty()
+                if (isUpdatingSearchInput) return
+                val raw = s?.toString().orEmpty()
+
+                // Auto-convert app keywords ("youtube ", "wa ", "gmail ", etc.) into inline icon chips!
+                if (activeSearchCommand == null) {
+                    val parsed = ContactSearchRepository.parseCommandPrefix(raw)
+                    if (parsed != null) {
+                        val (cmd, rest) = parsed
+                        isUpdatingSearchInput = true
+                        setSearchPrefixCommand(cmd)
+                        binding.searchOverlay.searchInput.setText(rest)
+                        binding.searchOverlay.searchInput.setSelection(rest.length)
+                        isUpdatingSearchInput = false
+                        binding.searchOverlay.searchClearButton.visibility = View.VISIBLE
+                        performUnifiedSearch(rest)
+                        return
+                    }
+                }
+
                 binding.searchOverlay.searchClearButton.visibility =
-                    if (query.isNotEmpty()) View.VISIBLE else View.GONE
-                performUnifiedSearch(query)
+                    if (raw.isNotEmpty() || activeSearchCommand != null) View.VISIBLE else View.GONE
+                performUnifiedSearch(raw)
             }
             override fun afterTextChanged(s: Editable?) = Unit
         })
+
+        binding.searchOverlay.searchInput.setOnKeyListener { _, keyCode, event ->
+            if (keyCode == KeyEvent.KEYCODE_DEL &&
+                event.action == KeyEvent.ACTION_DOWN &&
+                binding.searchOverlay.searchInput.text.isNullOrEmpty() &&
+                activeSearchCommand != null
+            ) {
+                setSearchPrefixCommand(null)
+                performUnifiedSearch("")
+                true
+            } else {
+                false
+            }
+        }
 
         binding.searchOverlay.searchInput.setOnEditorActionListener { _, actionId, event ->
             val isEnter = actionId == EditorInfo.IME_ACTION_SEARCH ||
@@ -423,8 +475,57 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun setSearchPrefixCommand(cmd: String?) {
+        activeSearchCommand = cmd
+        val chip = binding.searchOverlay.searchPrefixIconChip
+        val input = binding.searchOverlay.searchInput
+        if (cmd == null) {
+            chip.visibility = View.GONE
+            input.hint = "Cari app, activity, kontak, youtube ..., file..."
+            return
+        }
+        val iconRes = when (cmd) {
+            "youtube" -> R.drawable.ic_youtube
+            "whatsapp" -> R.drawable.ic_whatsapp
+            "gmail" -> R.drawable.ic_mail
+            "maps" -> R.drawable.ic_layers
+            "spotify" -> R.drawable.ic_file_audio
+            "playstore" -> R.drawable.ic_apps
+            else -> R.drawable.ic_search
+        }
+        val hintText = when (cmd) {
+            "youtube" -> "Cari di YouTube..."
+            "whatsapp" -> "Cari kontak / chat WhatsApp..."
+            "gmail" -> "Cari email di Gmail..."
+            "maps" -> "Cari lokasi di Maps..."
+            "spotify" -> "Cari lagu di Spotify..."
+            "playstore" -> "Cari aplikasi di Play Store..."
+            else -> "Cari di Google..."
+        }
+        chip.setImageResource(iconRes)
+        chip.visibility = View.VISIBLE
+        input.hint = hintText
+    }
+
     private fun handleSearchSubmit(rawQuery: String) {
         val query = rawQuery.trim()
+        val cmd = activeSearchCommand
+        if (cmd != null && query.isNotEmpty()) {
+            closeUnifiedSearch()
+            when (cmd) {
+                "youtube" -> ContactSearchRepository.openYouTubeSearch(this, query)
+                "whatsapp" -> ContactSearchRepository.openWhatsAppChat(this, query)
+                "gmail" -> ContactSearchRepository.openGmailAction(this, query)
+                "maps" -> ContactSearchRepository.openMapsSearch(this, query)
+                "spotify" -> ContactSearchRepository.openSpotifySearch(this, query)
+                "playstore" -> ContactSearchRepository.openPlayStoreSearch(this, query)
+                else -> {
+                    val url = "https://www.google.com/search?q=" + Uri.encode(query)
+                    runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                }
+            }
+            return
+        }
         if (query.isEmpty()) return
         val ytQuery = ContactSearchRepository.parseYouTubeQuery(query)
         if (ytQuery != null) {
@@ -490,20 +591,27 @@ class MainActivity : AppCompatActivity() {
                     switchDrawerTab("widgets")
                 }
                 "most_used" -> showMostUsedAppsDialog()
-                "add_apps" -> showAddAppsPickerDialog()
+                "important_apps" -> showImportantAppsPopup()
                 "wallpaper" -> runCatching { startActivity(Intent(Intent.ACTION_SET_WALLPAPER)) }
                 "nova_actions" -> showNovaActionsDialog()
             }
         }
     }
 
-    private fun openRadialHud() {
+    private fun openRadialHud(rawX: Float = -1f, rawY: Float = -1f) {
         if (isRadialHudOpen) return
         isRadialHudOpen = true
+        if (rawX >= 0f && rawY >= 0f) {
+            val loc = IntArray(2)
+            binding.radialHudView.getLocationOnScreen(loc)
+            binding.radialHudView.setAnchorPoint(rawX - loc[0], rawY - loc[1])
+        } else {
+            binding.radialHudView.setAnchorPoint(-1f, -1f)
+        }
         binding.radialHudView.bringToFront()
         binding.radialHudView.visibility = View.VISIBLE
         binding.radialHudView.alpha = 0f
-        binding.radialHudView.animate().alpha(1f).setDuration(140).start()
+        binding.radialHudView.animate().alpha(1f).setDuration(130).start()
     }
 
     private fun closeRadialHud() {
@@ -567,13 +675,12 @@ class MainActivity : AppCompatActivity() {
 
             override fun onLongPress(e: MotionEvent) {
                 if (!isDrawerOpen && !isSearchOpen && !isRadialHudOpen) {
-                    // Avoid firing if user pressed Search Bar or Dock directly
                     if (!isTouchInsideView(binding.homeSearchBar, e.rawX, e.rawY) &&
                         !isTouchInsideView(binding.dockContainer, e.rawX, e.rawY) &&
                         !isTouchInsideView(binding.desktopViewPager, e.rawX, e.rawY)
                     ) {
                         binding.root.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                        openRadialHud()
+                        openRadialHud(e.rawX, e.rawY)
                     }
                 }
             }
@@ -683,12 +790,15 @@ class MainActivity : AppCompatActivity() {
     private fun observePackageChanges() {
         lifecycleScope.launch {
             PackageChangeReceiver.events.collectLatest { event ->
-                if (event.type == PackageChangeReceiver.EventType.ADDED &&
-                    currentSettings.addNewAppsToHome
-                ) {
-                    preferences.addHomeApp(event.packageName)
+                if (event.type == PackageChangeReceiver.EventType.ADDED) {
+                    if (currentSettings.addNewAppsToHome) {
+                        preferences.addHomeApp(event.packageName)
+                    }
+                    activityRepository.ensureIndexedInBackground(forceRefresh = true)
                 } else if (event.type == PackageChangeReceiver.EventType.REMOVED) {
                     preferences.removeHomeApp(event.packageName)
+                    preferences.unpinDockApp(event.packageName)
+                    activityRepository.removePackageIndex(event.packageName)
                 }
                 reloadApps()
             }
@@ -761,21 +871,21 @@ class MainActivity : AppCompatActivity() {
             desktopAdapter.updateData(
                 pages = pages,
                 columns = currentSettings.desktopColumns,
+                rows = currentSettings.desktopRows,
                 iconSizePercent = currentSettings.iconSize,
                 showLabels = currentSettings.showLabels,
                 snapToGrid = currentSettings.snapToGrid
             )
             renderPageIndicators(binding.desktopViewPager.currentItem, pages.size)
 
-            val dockApps = if (currentSettings.dockApps.isEmpty()) {
-                visibleApps.take(currentSettings.dockIcons * currentSettings.dockPages)
-            } else {
-                currentSettings.dockApps.mapNotNull { pkg -> visibleApps.find { it.packageName == pkg } }
+            val dockApps = currentSettings.dockApps.mapNotNull { pkg ->
+                visibleApps.find { it.packageName == pkg }
             }
             dockAdapter.updateData(
                 apps = dockApps,
                 iconSizePercent = currentSettings.iconSize,
-                maxVisible = currentSettings.dockIcons
+                maxVisible = currentSettings.dockIcons,
+                showAddSlot = dockApps.size < (currentSettings.dockIcons * currentSettings.dockPages)
             )
 
             filterDrawerApps(binding.drawerLayout.drawerSearchInput.text?.toString().orEmpty())
@@ -943,17 +1053,57 @@ class MainActivity : AppCompatActivity() {
 
     private fun closeUnifiedSearch() {
         isSearchOpen = false
+        setSearchPrefixCommand(null)
+        binding.searchOverlay.searchProgressBar.visibility = View.INVISIBLE
         hideKeyboard(binding.searchOverlay.searchInput)
         binding.searchOverlay.root.visibility = View.GONE
     }
 
     private fun performUnifiedSearch(rawQuery: String) {
         searchJob?.cancel()
+        val cmd = activeSearchCommand
+        binding.searchOverlay.searchProgressBar.visibility = View.VISIBLE
         searchJob = lifecycleScope.launch {
             try {
-                delay(110L)
+                delay(100L)
                 val query = rawQuery.trim()
                 val results = mutableListOf<SearchResultItem>()
+
+                // If user has an active app command chip (e.g. [YouTube Icon] deddy corbuzier)
+                if (cmd != null) {
+                    val effectiveQuery = query
+                    if (effectiveQuery.isNotEmpty()) {
+                        val smartLabel = when (cmd) {
+                            "youtube" -> "Cari di YouTube: $effectiveQuery"
+                            "whatsapp" -> "Chat / Cari WhatsApp: $effectiveQuery"
+                            "gmail" -> "Cari di Gmail: $effectiveQuery"
+                            "maps" -> "Cari lokasi di Maps: $effectiveQuery"
+                            "spotify" -> "Cari lagu di Spotify: $effectiveQuery"
+                            "playstore" -> "Cari di Play Store: $effectiveQuery"
+                            else -> "Cari di Google: $effectiveQuery"
+                        }
+                        results.add(
+                            SearchResultItem.SmartIntent(
+                                id = "cmd_$cmd",
+                                title = smartLabel,
+                                subtitle = "Tekan Enter atau ketuk untuk membuka",
+                                targetType = cmd,
+                                query = effectiveQuery
+                            )
+                        )
+                    }
+                    if (cmd == "whatsapp") {
+                        val waContacts = runCatching {
+                            contactRepository.searchContacts("wa $effectiveQuery", limit = 20)
+                        }.getOrDefault(emptyList())
+                        if (waContacts.isNotEmpty()) {
+                            results.add(SearchResultItem.Header("Kontak & Chat WhatsApp", waContacts.size))
+                            waContacts.forEach { results.add(SearchResultItem.Contact(it)) }
+                        }
+                    }
+                    searchAdapter.submitList(results)
+                    return@launch
+                }
 
                 val includeAll = activeFilter == SearchFilter.ALL
                 val includeApps = includeAll || activeFilter == SearchFilter.APPS
@@ -1102,23 +1252,105 @@ class MainActivity : AppCompatActivity() {
             } catch (ce: CancellationException) {
                 throw ce
             } catch (_: Throwable) {
-                // Never force-close on vendor-specific search errors
                 if (rawQuery.isNotBlank()) {
                     searchAdapter.submitList(listOf(SearchResultItem.WebFallback(rawQuery.trim())))
                 } else {
                     searchAdapter.submitList(emptyList())
                 }
+            } finally {
+                binding.searchOverlay.searchProgressBar.visibility = View.INVISIBLE
             }
         }
     }
 
-    private fun launchApp(app: AppInfo) {
+    private fun launchApp(app: AppInfo, mode: AppLaunchMode = AppLaunchMode.NORMAL) {
         lifecycleScope.launch {
             preferences.incrementLaunchCount(app.packageName)
         }
-        if (!appRepository.launchApp(app.packageName)) {
+        if (!appRepository.launchApp(app.packageName, mode)) {
             Toast.makeText(this, "Tidak dapat membuka ${app.label}", Toast.LENGTH_SHORT).show()
         }
+    }
+
+    private fun showLaunchModeDialog(app: AppInfo) {
+        val options = arrayOf("Normal", "Split Screen", "Floating Window")
+        AlertDialog.Builder(this)
+            .setTitle("Buka ${app.label}")
+            .setItems(options) { _, idx ->
+                closeUnifiedSearch()
+                val mode = when (idx) {
+                    1 -> AppLaunchMode.SPLIT_SCREEN
+                    2 -> AppLaunchMode.FLOATING
+                    else -> AppLaunchMode.NORMAL
+                }
+                launchApp(app, mode)
+            }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
+    private fun showFolderContextMenu(folder: DesktopFolder, apps: List<AppInfo>) {
+        val options = arrayOf(
+            "Ubah Nama Folder",
+            "Buka Folder",
+            "Tambah Aplikasi ke Folder",
+            "Bubarkan Folder (kembalikan ke Home)",
+            "Hapus Folder"
+        )
+        AlertDialog.Builder(this)
+            .setTitle(folder.name)
+            .setItems(options) { _, idx ->
+                when (idx) {
+                    0 -> {
+                        val input = EditText(this).apply { setText(folder.name) }
+                        AlertDialog.Builder(this)
+                            .setTitle("Ubah Nama Folder")
+                            .setView(input)
+                            .setPositiveButton("Simpan") { _, _ ->
+                                lifecycleScope.launch {
+                                    preferences.renameFolder(folder.id, input.text.toString())
+                                    Toast.makeText(this@MainActivity, "Nama folder diperbarui.", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                            .setNegativeButton("Batal", null)
+                            .show()
+                    }
+                    1 -> showFolderDialog(folder, apps)
+                    2 -> showAddAppToFolderPicker(folder)
+                    3 -> {
+                        lifecycleScope.launch {
+                            preferences.dissolveFolder(folder.id)
+                            Toast.makeText(this@MainActivity, "Folder dibubarkan.", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    4 -> {
+                        lifecycleScope.launch {
+                            preferences.deleteFolder(folder.id)
+                            Toast.makeText(this@MainActivity, "Folder dihapus dari Home.", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            }
+            .setNegativeButton("Tutup", null)
+            .show()
+    }
+
+    private fun showAddAppToFolderPicker(folder: DesktopFolder) {
+        val candidates = allInstalledApps
+            .filterNot { it.packageName in currentSettings.hiddenApps || it.packageName in folder.packageNames }
+        if (candidates.isEmpty()) return
+        val names = candidates.map { it.label }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Tambah ke ${folder.name}")
+            .setItems(names) { _, idx ->
+                val chosen = candidates[idx]
+                lifecycleScope.launch {
+                    preferences.addAppToFolder(folder.id, chosen.packageName)
+                    Toast.makeText(this@MainActivity, "${chosen.label} masuk ke ${folder.name}.", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNegativeButton("Batal", null)
+            .show()
     }
 
     private fun showFolderDialog(folder: DesktopFolder, apps: List<AppInfo>) {
@@ -1188,18 +1420,101 @@ class MainActivity : AppCompatActivity() {
         dialog.show()
     }
 
-    private fun showAddAppsPickerDialog() {
+    private fun showImportantAppsPopup() {
+        val dialog = BottomSheetDialog(this)
+        val view = layoutInflater.inflate(R.layout.dialog_important_apps, null)
+        val container = view.findViewById<LinearLayout>(R.id.importantAppsCardsContainer)
+        val btnAdd = view.findViewById<View>(R.id.btnAddImportantApp)
+
+        fun renderCards() {
+            container.removeAllViews()
+            val important = currentSettings.hudQuickApps.mapNotNull { pkg ->
+                allInstalledApps.find { it.packageName == pkg }
+            }
+            if (important.isEmpty()) {
+                val emptyTv = TextView(this).apply {
+                    text = "Belum ada Important App.\nKetuk '+ Tambah' untuk menambahkan."
+                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_secondary))
+                    textSize = 13f
+                    setPadding(dp(8), dp(24), dp(8), dp(24))
+                }
+                container.addView(emptyTv)
+                return
+            }
+
+            important.forEach { app ->
+                val card = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = android.view.Gravity.CENTER
+                    setBackgroundResource(R.drawable.bg_dock_rounded)
+                    val lp = LinearLayout.LayoutParams(dp(116), dp(142)).apply {
+                        marginEnd = dp(10)
+                    }
+                    layoutParams = lp
+                    setPadding(dp(10), dp(12), dp(10), dp(12))
+                    setOnClickListener {
+                        dialog.dismiss()
+                        launchApp(app)
+                    }
+                    setOnLongClickListener {
+                        lifecycleScope.launch {
+                            preferences.toggleHudQuickApp(app.packageName)
+                            Toast.makeText(this@MainActivity, "${app.label} dihapus dari Important Apps.", Toast.LENGTH_SHORT).show()
+                        }
+                        dialog.dismiss()
+                        true
+                    }
+                }
+                val icon = ImageView(this).apply {
+                    layoutParams = LinearLayout.LayoutParams(dp(52), dp(52))
+                    setImageDrawable(app.icon)
+                }
+                val label = TextView(this).apply {
+                    text = app.label
+                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_primary))
+                    textSize = 12f
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                    setPadding(0, dp(10), 0, 0)
+                }
+                val sub = TextView(this).apply {
+                    text = "Important"
+                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.accent_blue))
+                    textSize = 10f
+                }
+                card.addView(icon)
+                card.addView(label)
+                card.addView(sub)
+                container.addView(card)
+            }
+        }
+
+        btnAdd.setOnClickListener {
+            dialog.dismiss()
+            showAddImportantAppPicker()
+        }
+
+        renderCards()
+        dialog.setContentView(view)
+        dialog.show()
+    }
+
+    private fun showAddImportantAppPicker() {
         val dialog = BottomSheetDialog(this)
         val view = layoutInflater.inflate(R.layout.dialog_hud_apps, null)
-        view.findViewById<TextView>(R.id.hudDialogTitle).text = "Tambah Aplikasi ke Home"
-        view.findViewById<TextView>(R.id.hudDialogSubtitle).text = "Ketuk aplikasi untuk ditambahkan ke layar utama & HUD"
+        view.findViewById<TextView>(R.id.hudDialogTitle).text = "Tambah Important App"
+        view.findViewById<TextView>(R.id.hudDialogSubtitle).text = "Ketuk aplikasi untuk menambah / melepas dari Important Apps"
         val rv = view.findViewById<RecyclerView>(R.id.hudAppsRecyclerView)
         val adapter = AppDrawerAdapter(
             onAppClick = { app ->
                 lifecycleScope.launch {
-                    preferences.addHomeApp(app.packageName)
+                    val already = app.packageName in currentSettings.hudQuickApps
                     preferences.toggleHudQuickApp(app.packageName)
-                    Toast.makeText(this@MainActivity, "${app.label} ditambahkan.", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(
+                        this@MainActivity,
+                        if (already) "${app.label} dihapus dari Important Apps." else "${app.label} ditambahkan ke Important Apps.",
+                        Toast.LENGTH_SHORT
+                    ).show()
                 }
             },
             onAppLongClick = { showAppContextMenu(it) },
@@ -1211,6 +1526,28 @@ class MainActivity : AppCompatActivity() {
         adapter.submitList(allInstalledApps.filterNot { it.packageName in currentSettings.hiddenApps })
         dialog.setContentView(view)
         dialog.show()
+    }
+
+    private fun showPinDockAppPicker() {
+        val candidates = allInstalledApps.filterNot {
+            it.packageName in currentSettings.hiddenApps || it.packageName in currentSettings.dockApps
+        }
+        if (candidates.isEmpty()) {
+            Toast.makeText(this, "Semua aplikasi sudah ada di Dock.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val names = candidates.map { it.label }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Pin Aplikasi ke Dock")
+            .setItems(names) { _, idx ->
+                val chosen = candidates[idx]
+                lifecycleScope.launch {
+                    preferences.pinDockApp(chosen.packageName, maxSlots = currentSettings.dockIcons * currentSettings.dockPages)
+                    Toast.makeText(this@MainActivity, "${chosen.label} di-pin ke Dock.", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNegativeButton("Batal", null)
+            .show()
     }
 
     private fun showContactActionsDialog(contact: ContactSearchItem) {
@@ -1248,7 +1585,7 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun showAppContextMenu(app: AppInfo) {
+    private fun showAppContextMenu(app: AppInfo, fromDock: Boolean = false) {
         val dialog = BottomSheetDialog(this)
         val view = layoutInflater.inflate(R.layout.dialog_app_actions, null)
         view.findViewById<ImageView>(R.id.actionAppIcon).setImageDrawable(app.icon)
@@ -1257,8 +1594,33 @@ class MainActivity : AppCompatActivity() {
 
         view.findViewById<View>(R.id.btnActionOpen).setOnClickListener {
             dialog.dismiss()
-            launchApp(app)
+            launchApp(app, AppLaunchMode.NORMAL)
         }
+        view.findViewById<View>(R.id.btnActionSplitScreen).setOnClickListener {
+            dialog.dismiss()
+            launchApp(app, AppLaunchMode.SPLIT_SCREEN)
+        }
+        view.findViewById<View>(R.id.btnActionFloating).setOnClickListener {
+            dialog.dismiss()
+            launchApp(app, AppLaunchMode.FLOATING)
+        }
+
+        val isPinnedDock = fromDock || app.packageName in currentSettings.dockApps
+        val dockBtn = view.findViewById<TextView>(R.id.btnActionToggleDock)
+        dockBtn.text = if (isPinnedDock) "Unpin dari Dock" else "Pin ke Dock"
+        dockBtn.setOnClickListener {
+            dialog.dismiss()
+            lifecycleScope.launch {
+                if (isPinnedDock) {
+                    preferences.unpinDockApp(app.packageName)
+                    Toast.makeText(this@MainActivity, "${app.label} di-unpin dari Dock.", Toast.LENGTH_SHORT).show()
+                } else {
+                    preferences.pinDockApp(app.packageName, maxSlots = currentSettings.dockIcons * currentSettings.dockPages)
+                    Toast.makeText(this@MainActivity, "${app.label} di-pin ke Dock.", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+
         view.findViewById<View>(R.id.btnActionInfo).setOnClickListener {
             dialog.dismiss()
             showAppInfoShortcutDialog(app)

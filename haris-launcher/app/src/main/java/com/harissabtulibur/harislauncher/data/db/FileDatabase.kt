@@ -6,13 +6,19 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 
 @Database(
-    entities = [IndexedFileEntity::class],
-    version = 1,
+    entities = [
+        IndexedFileEntity::class,
+        IndexedActivityEntity::class,
+        WhatsAppChatEntity::class
+    ],
+    version = 2,
     exportSchema = false
 )
 abstract class FileDatabase : RoomDatabase() {
 
     abstract fun fileDao(): FileDao
+    abstract fun activityDao(): ActivityDao
+    abstract fun whatsAppChatDao(): WhatsAppChatDao
 
     companion object {
         private const val DB_NAME = "haris_launcher_files.db"
@@ -27,6 +33,7 @@ abstract class FileDatabase : RoomDatabase() {
                     FileDatabase::class.java,
                     DB_NAME
                 )
+                    .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
                     .fallbackToDestructiveMigration()
                     .build()
                     .also { instance = it }

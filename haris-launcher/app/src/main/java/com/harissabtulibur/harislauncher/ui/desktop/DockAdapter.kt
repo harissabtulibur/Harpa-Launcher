@@ -10,17 +10,20 @@ import com.harissabtulibur.harislauncher.data.AppInfo
 
 class DockAdapter(
     private val onAppClick: (AppInfo) -> Unit,
-    private val onAppLongClick: (AppInfo) -> Unit
+    private val onAppLongClick: (AppInfo) -> Unit,
+    private val onAddSlotClick: () -> Unit = {}
 ) : RecyclerView.Adapter<DockAdapter.DockViewHolder>() {
 
     private var apps: List<AppInfo> = emptyList()
     private var iconSizePercent: Int = 100
     private var maxVisible: Int = 5
+    private var showAddSlot: Boolean = true
 
-    fun updateData(apps: List<AppInfo>, iconSizePercent: Int, maxVisible: Int) {
+    fun updateData(apps: List<AppInfo>, iconSizePercent: Int, maxVisible: Int, showAddSlot: Boolean = true) {
         this.apps = apps
         this.iconSizePercent = iconSizePercent.coerceIn(80, 140)
         this.maxVisible = maxVisible.coerceIn(1, 7)
+        this.showAddSlot = showAddSlot && apps.size < this.maxVisible
         notifyDataSetChanged()
     }
 
@@ -36,17 +39,23 @@ class DockAdapter(
                 width = (parentWidth / maxVisible).coerceAtLeast(1)
             }
         }
-        holder.bind(apps[position])
+        if (position < apps.size) {
+            holder.bindApp(apps[position])
+        } else {
+            holder.bindAddSlot()
+        }
     }
 
-    override fun getItemCount(): Int = apps.size
+    override fun getItemCount(): Int = apps.size + if (showAddSlot) 1 else 0
 
     inner class DockViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
         private val iconView: ImageView = itemView.findViewById(R.id.dockIcon)
 
-        fun bind(app: AppInfo) {
+        fun bindApp(app: AppInfo) {
+            iconView.alpha = 1f
             iconView.setImageDrawable(app.icon)
-            val scaledPx = ((46 * iconSizePercent / 100f) * itemView.resources.displayMetrics.density).toInt()
+            iconView.clearColorFilter()
+            val scaledPx = ((44 * iconSizePercent / 100f) * itemView.resources.displayMetrics.density).toInt()
             iconView.layoutParams = iconView.layoutParams.apply {
                 width = scaledPx
                 height = scaledPx
@@ -55,6 +64,22 @@ class DockAdapter(
             itemView.setOnClickListener { onAppClick(app) }
             itemView.setOnLongClickListener {
                 onAppLongClick(app)
+                true
+            }
+        }
+
+        fun bindAddSlot() {
+            val sizePx = (28 * itemView.resources.displayMetrics.density).toInt()
+            iconView.layoutParams = iconView.layoutParams.apply {
+                width = sizePx
+                height = sizePx
+            }
+            iconView.setImageResource(R.drawable.ic_add)
+            iconView.alpha = 0.65f
+            itemView.contentDescription = "Pin aplikasi ke Dock"
+            itemView.setOnClickListener { onAddSlotClick() }
+            itemView.setOnLongClickListener {
+                onAddSlotClick()
                 true
             }
         }

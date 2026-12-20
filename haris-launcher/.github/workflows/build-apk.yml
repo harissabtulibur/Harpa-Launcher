@@ -18,7 +18,7 @@ permissions:
 
 jobs:
   build:
-    name: Build Haris Launcher Debug APK
+    name: Build Harpa Launcher Debug APK
     runs-on: ubuntu-latest
 
     steps:
@@ -62,7 +62,7 @@ jobs:
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: haris-launcher-debug-apk
+          name: harpa-launcher-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30

@@ -42,6 +42,13 @@ data class PinnedActivityItem(
         }
 }
 
+data class CustomSearchKeyword(
+    val keyword: String,
+    val packageName: String,
+    val label: String,
+    val searchUrlTemplate: String = ""
+)
+
 sealed class DesktopItem {
     data class EmptySlot(val slotIndex: Int) : DesktopItem()
     data class SingleApp(val app: AppInfo) : DesktopItem()
@@ -141,7 +148,9 @@ sealed class SearchResultItem {
         val title: String,
         val subtitle: String,
         val targetType: String,
-        val query: String
+        val query: String,
+        val customPackage: String = "",
+        val customUrlTemplate: String = ""
     ) : SearchResultItem()
     data class App(val app: AppInfo) : SearchResultItem()
     data class ActivityEntry(val entry: ActivityEntryItem) : SearchResultItem()
@@ -162,20 +171,27 @@ data class LauncherSettings(
     val showCustomStatusBar: Boolean = true,
     val homeClockSizeSp: Int = 28,
     val homeDateSizeSp: Int = 12,
+    val homeClockDraggable: Boolean = true,
+    val homeClockOffsetX: Int = 0,
+    val homeClockOffsetY: Int = 0,
     val myAppsGridColumns: Int = 4,
+    val myAppsPopupPosition: String = "bottom",
+    val myAppsBottomOffsetDp: Int = 24,
+    val notificationBadgesEnabled: Boolean = true,
     val drawerStyle: String = "vertical",
     val drawerGrid: Int = 5,
     val drawerSearchBar: Boolean = true,
     val drawerTabBar: Boolean = true,
     val hiddenApps: Set<String> = emptySet(),
     val dockEnabled: Boolean = true,
+    val dockDraggable: Boolean = true,
     val dockPages: Int = 1,
     val dockIcons: Int = 5,
     val dockBackground: String = "rounded",
     val iconTheme: String = "rounded",
     val darkMode: String = "auto",
     val drawerBackground: String = "blur",
-    val searchBarStyle: String = "nova",
+    val searchBarStyle: String = "pill",
     val gestureSwipeUp: String = "app_drawer",
     val gestureSwipeDown: String = "notifications",
     val gestureDoubleTap: String = "lock_screen",
@@ -188,6 +204,7 @@ data class LauncherSettings(
     val dockApps: List<String> = emptyList(),
     val folders: List<DesktopFolder> = emptyList(),
     val hudQuickApps: List<String> = emptyList(),
+    val customSearchKeywords: List<CustomSearchKeyword> = emptyList(),
     val launchCounts: Map<String, Int> = emptyMap()
 ) {
     val desktopColumns: Int

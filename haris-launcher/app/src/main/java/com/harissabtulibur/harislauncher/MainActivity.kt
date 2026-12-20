@@ -12,12 +12,14 @@ import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.GestureDetector
+import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
@@ -37,6 +39,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.GridLayoutManager
+import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager2.widget.ViewPager2
@@ -47,6 +50,7 @@ import com.harissabtulibur.harislauncher.data.AppInfo
 import com.harissabtulibur.harislauncher.data.AppLaunchMode
 import com.harissabtulibur.harislauncher.data.AppRepository
 import com.harissabtulibur.harislauncher.data.ContactSearchItem
+import com.harissabtulibur.harislauncher.data.CustomSearchKeyword
 import com.harissabtulibur.harislauncher.data.DesktopFolder
 import com.harissabtulibur.harislauncher.data.DesktopItem
 import com.harissabtulibur.harislauncher.data.FileCategory
@@ -74,6 +78,7 @@ import com.harissabtulibur.harislauncher.ui.drawer.WidgetsAdapter
 import com.harissabtulibur.harislauncher.ui.search.SearchAdapter
 import com.harissabtulibur.harislauncher.ui.settings.LauncherSettingsActivity
 import com.harissabtulibur.harislauncher.util.FileActionsHelper
+import com.harissabtulibur.harislauncher.util.IconShapeHelper
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -120,11 +125,17 @@ class MainActivity : AppCompatActivity() {
     private var drawerTouchDownX = 0f
     private var drawerCanDismissFromDown = false
 
+    private var lastLoadedIconTheme: String = ""
+    private var lastDrawerStyle: String = ""
+    private var lastDrawerGrid: Int = -1
+    private var latestUnreadBadges: Map<String, Int> = emptyMap()
+    private var dockTouchHelper: ItemTouchHelper? = null
+
     private val runtimePermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { results ->
         if (results.values.any { it }) {
-            startBackgroundFileIndexing()
+            autoIndexOnFirstPermissionGrant()
         }
         checkSpecialPermissionsSequentially()
     }
@@ -150,6 +161,8 @@ class MainActivity : AppCompatActivity() {
         )
 
         setupAdapters()
+        setupDockDragReorder()
+        setupDraggableClock()
         setupSearchBarAndFilters()
         setupDrawerControls()
         setupRadialHud()
@@ -168,6 +181,7 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         updateHomeClock()
         telemetryMonitor.start()
+        autoIndexOnFirstPermissionGrant()
         if (currentSettings.fileSearchEnabled) {
             fileIndexer.registerObserver(currentSettings.indexedFolders)
         }
@@ -317,6 +331,8 @@ class MainActivity : AppCompatActivity() {
         )
         binding.dockRecyclerView.apply {
             setHasFixedSize(true)
+            itemAnimator = null
+            overScrollMode = View.OVER_SCROLL_NEVER
             layoutManager = LinearLayoutManager(this@MainActivity, LinearLayoutManager.HORIZONTAL, false)
             adapter = dockAdapter
         }
@@ -328,6 +344,9 @@ class MainActivity : AppCompatActivity() {
         )
         binding.drawerLayout.drawerAppsRecyclerView.apply {
             setHasFixedSize(true)
+            itemAnimator = null
+            setItemViewCacheSize(20)
+            overScrollMode = View.OVER_SCROLL_NEVER
             adapter = drawerAdapter
         }
 
@@ -341,6 +360,8 @@ class MainActivity : AppCompatActivity() {
             }
         )
         binding.drawerLayout.drawerWidgetsRecyclerView.apply {
+            itemAnimator = null
+            overScrollMode = View.OVER_SCROLL_NEVER
             layoutManager = LinearLayoutManager(this@MainActivity)
             adapter = widgetsAdapter
         }
@@ -352,18 +373,25 @@ class MainActivity : AppCompatActivity() {
             },
             onSmartIntentClick = { smart ->
                 closeUnifiedSearch()
-                when (smart.targetType) {
-                    "youtube" -> ContactSearchRepository.openYouTubeSearch(this, smart.query)
-                    "chrome" -> ContactSearchRepository.openChromeSearch(this, smart.query)
-                    "whatsapp" -> ContactSearchRepository.openWhatsAppChat(this, smart.query)
-                    "google" -> ContactSearchRepository.openGoogleSearch(this, smart.query)
-                    "shopee" -> ContactSearchRepository.openShopeeSearch(this, smart.query)
-                    "tokopedia" -> ContactSearchRepository.openTokopediaSearch(this, smart.query)
-                    "gmail" -> ContactSearchRepository.openGmailAction(this, smart.query)
-                    "maps" -> ContactSearchRepository.openMapsSearch(this, smart.query)
-                    "spotify" -> ContactSearchRepository.openSpotifySearch(this, smart.query)
-                    "playstore" -> ContactSearchRepository.openPlayStoreSearch(this, smart.query)
-                    else -> ContactSearchRepository.openGoogleSearch(this, smart.query)
+                if (smart.targetType.startsWith("custom:")) {
+                    val kw = smart.targetType.removePrefix("custom:")
+                    val found = currentSettings.customSearchKeywords.find { it.keyword.equals(kw, true) }
+                        ?: CustomSearchKeyword(kw, smart.customPackage, kw, smart.customUrlTemplate)
+                    ContactSearchRepository.openCustomKeywordAction(this, found, smart.query)
+                } else {
+                    when (smart.targetType) {
+                        "youtube" -> ContactSearchRepository.openYouTubeSearch(this, smart.query)
+                        "chrome" -> ContactSearchRepository.openChromeSearch(this, smart.query)
+                        "whatsapp" -> ContactSearchRepository.openWhatsAppChat(this, smart.query)
+                        "google" -> ContactSearchRepository.openGoogleSearch(this, smart.query)
+                        "shopee" -> ContactSearchRepository.openShopeeSearch(this, smart.query)
+                        "tokopedia" -> ContactSearchRepository.openTokopediaSearch(this, smart.query)
+                        "gmail" -> ContactSearchRepository.openGmailAction(this, smart.query)
+                        "maps" -> ContactSearchRepository.openMapsSearch(this, smart.query)
+                        "spotify" -> ContactSearchRepository.openSpotifySearch(this, smart.query)
+                        "playstore" -> ContactSearchRepository.openPlayStoreSearch(this, smart.query)
+                        else -> ContactSearchRepository.openGoogleSearch(this, smart.query)
+                    }
                 }
             },
             onAppClick = { app -> showLaunchModeDialog(app) },
@@ -389,13 +417,123 @@ class MainActivity : AppCompatActivity() {
                     runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
                 }
                 closeUnifiedSearch()
+            },
+            customIconProvider = { pkg ->
+                allInstalledApps.find { it.packageName == pkg }?.icon
+                    ?: runCatching {
+                        IconShapeHelper.getCachedOrLoad(this, currentSettings.iconTheme, "cmd:$pkg") {
+                            packageManager.getApplicationIcon(pkg)
+                        }
+                    }.getOrNull()
             }
         )
         binding.searchOverlay.searchResultsRecyclerView.apply {
             setHasFixedSize(true)
+            itemAnimator = null
+            setItemViewCacheSize(16)
+            overScrollMode = View.OVER_SCROLL_NEVER
             layoutManager = LinearLayoutManager(this@MainActivity)
             adapter = searchAdapter
         }
+    }
+
+    private fun setupDockDragReorder() {
+        val callback = object : ItemTouchHelper.SimpleCallback(
+            ItemTouchHelper.LEFT or ItemTouchHelper.RIGHT,
+            0
+        ) {
+            private var dragged = false
+
+            override fun isLongPressDragEnabled(): Boolean = currentSettings.dockDraggable
+
+            override fun getMovementFlags(
+                recyclerView: RecyclerView,
+                viewHolder: RecyclerView.ViewHolder
+            ): Int {
+                val pos = viewHolder.bindingAdapterPosition
+                if (!currentSettings.dockDraggable || !dockAdapter.isAppPosition(pos)) {
+                    return 0
+                }
+                return makeMovementFlags(ItemTouchHelper.LEFT or ItemTouchHelper.RIGHT, 0)
+            }
+
+            override fun onMove(
+                recyclerView: RecyclerView,
+                viewHolder: RecyclerView.ViewHolder,
+                target: RecyclerView.ViewHolder
+            ): Boolean {
+                val from = viewHolder.bindingAdapterPosition
+                val to = target.bindingAdapterPosition
+                if (!dockAdapter.isAppPosition(from) || !dockAdapter.isAppPosition(to)) return false
+                dragged = dockAdapter.moveItem(from, to) || dragged
+                return true
+            }
+
+            override fun onSwiped(viewHolder: RecyclerView.ViewHolder, direction: Int) = Unit
+
+            override fun clearView(recyclerView: RecyclerView, viewHolder: RecyclerView.ViewHolder) {
+                super.clearView(recyclerView, viewHolder)
+                if (dragged) {
+                    dragged = false
+                    val reordered = dockAdapter.getCurrentPackages()
+                    lifecycleScope.launch { preferences.setDockApps(reordered) }
+                }
+            }
+        }
+        dockTouchHelper = ItemTouchHelper(callback)
+        dockTouchHelper?.attachToRecyclerView(binding.dockRecyclerView)
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun setupDraggableClock() {
+        var downRawX = 0f
+        var downRawY = 0f
+        var startTransX = 0f
+        var startTransY = 0f
+        var moved = false
+        val touchSlop = dp(10)
+
+        val listener = View.OnTouchListener { _, event ->
+            if (!currentSettings.homeClockDraggable) return@OnTouchListener false
+            val container = binding.homeClockContainer
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downRawX = event.rawX
+                    downRawY = event.rawY
+                    startTransX = container.translationX
+                    startTransY = container.translationY
+                    moved = false
+                    false
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = event.rawX - downRawX
+                    val dy = event.rawY - downRawY
+                    if (!moved && (kotlin.math.abs(dx) > touchSlop || kotlin.math.abs(dy) > touchSlop)) {
+                        moved = true
+                    }
+                    if (moved) {
+                        val maxX = (binding.desktopTouchOverlay.width - container.width).coerceAtLeast(0).toFloat()
+                        val maxY = (binding.desktopTouchOverlay.height - dp(120)).coerceAtLeast(0).toFloat()
+                        container.translationX = (startTransX + dx).coerceIn(-dp(12).toFloat(), maxX)
+                        container.translationY = (startTransY + dy).coerceIn(-dp(6).toFloat(), maxY)
+                        true
+                    } else false
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (moved) {
+                        val finalX = container.translationX.toInt()
+                        val finalY = container.translationY.toInt()
+                        lifecycleScope.launch { preferences.setHomeClockOffset(finalX, finalY) }
+                        moved = false
+                        true
+                    } else false
+                }
+                else -> false
+            }
+        }
+        binding.homeClockContainer.setOnTouchListener(listener)
+        binding.homeClockTime.setOnTouchListener(listener)
+        binding.homeClockDate.setOnTouchListener(listener)
     }
 
     private fun setupSearchBarAndFilters() {
@@ -449,9 +587,9 @@ class MainActivity : AppCompatActivity() {
                 if (isUpdatingSearchInput) return
                 val raw = s?.toString().orEmpty()
 
-                // Auto-convert app keywords ("youtube ", "wa ", "gmail ", etc.) into inline icon chips!
+                // Auto-convert built-in & custom app keywords (e.g. "youtube ", "chatgpt ") into inline icon chips!
                 if (activeSearchCommand == null) {
-                    val parsed = ContactSearchRepository.parseCommandPrefix(raw)
+                    val parsed = ContactSearchRepository.parseCommandPrefix(raw, currentSettings.customSearchKeywords)
                     if (parsed != null) {
                         val (cmd, rest) = parsed
                         isUpdatingSearchInput = true
@@ -507,6 +645,23 @@ class MainActivity : AppCompatActivity() {
             input.hint = "Cari app, activity, kontak, youtube ..., wa ..., shopee ..."
             return
         }
+        if (cmd.startsWith("custom:")) {
+            val kw = cmd.removePrefix("custom:")
+            val entry = currentSettings.customSearchKeywords.find { it.keyword.equals(kw, true) }
+            val customIcon = entry?.let { ck ->
+                allInstalledApps.find { it.packageName == ck.packageName }?.icon
+                    ?: runCatching {
+                        IconShapeHelper.getCachedOrLoad(this, currentSettings.iconTheme, "cmd:${ck.packageName}") {
+                            packageManager.getApplicationIcon(ck.packageName)
+                        }
+                    }.getOrNull()
+            }
+            if (customIcon != null) chip.setImageDrawable(customIcon)
+            else chip.setImageResource(R.drawable.ic_search)
+            chip.visibility = View.VISIBLE
+            input.hint = "Cari / kirim ke ${entry?.label ?: kw}..."
+            return
+        }
         val iconRes = when (cmd) {
             "youtube" -> R.drawable.ic_youtube
             "chrome" -> R.drawable.ic_chrome
@@ -543,6 +698,16 @@ class MainActivity : AppCompatActivity() {
         val cmd = activeSearchCommand
         if (cmd != null && query.isNotEmpty()) {
             closeUnifiedSearch()
+            if (cmd.startsWith("custom:")) {
+                val kw = cmd.removePrefix("custom:")
+                val found = currentSettings.customSearchKeywords.find { it.keyword.equals(kw, true) }
+                if (found != null) {
+                    ContactSearchRepository.openCustomKeywordAction(this, found, query)
+                } else {
+                    ContactSearchRepository.openGoogleSearch(this, query)
+                }
+                return
+            }
             when (cmd) {
                 "youtube" -> ContactSearchRepository.openYouTubeSearch(this, query)
                 "chrome" -> ContactSearchRepository.openChromeSearch(this, query)
@@ -625,7 +790,7 @@ class MainActivity : AppCompatActivity() {
                 "search" -> openUnifiedSearch()
                 "my_apps" -> showMyAppsFloatingPopup()
                 "wallpaper" -> runCatching { startActivity(Intent(Intent.ACTION_SET_WALLPAPER)) }
-                "nova_actions" -> showNovaActionsDialog()
+                "quick_actions" -> showQuickActionsDialog()
             }
         }
     }
@@ -641,16 +806,13 @@ class MainActivity : AppCompatActivity() {
             binding.radialHudView.setAnchorPoint(-1f, -1f)
         }
         binding.radialHudView.bringToFront()
+        binding.radialHudView.alpha = 1f
         binding.radialHudView.visibility = View.VISIBLE
-        binding.radialHudView.alpha = 0f
-        binding.radialHudView.animate().alpha(1f).setDuration(130).start()
     }
 
     private fun closeRadialHud() {
         isRadialHudOpen = false
-        binding.radialHudView.animate().alpha(0f).setDuration(120).withEndAction {
-            binding.radialHudView.visibility = View.GONE
-        }.start()
+        binding.radialHudView.visibility = View.GONE
     }
 
     private fun switchDrawerTab(tab: String) {
@@ -708,8 +870,7 @@ class MainActivity : AppCompatActivity() {
             override fun onLongPress(e: MotionEvent) {
                 if (!isDrawerOpen && !isSearchOpen && !isRadialHudOpen) {
                     if (!isTouchInsideView(binding.homeSearchBar, e.rawX, e.rawY) &&
-                        !isTouchInsideView(binding.homeClockTime, e.rawX, e.rawY) &&
-                        !isTouchInsideView(binding.homeClockDate, e.rawX, e.rawY) &&
+                        !isTouchInsideView(binding.homeClockContainer, e.rawX, e.rawY) &&
                         !isTouchInsideView(binding.dockContainer, e.rawX, e.rawY) &&
                         !isTouchInsideView(binding.desktopViewPager, e.rawX, e.rawY)
                     ) {
@@ -781,10 +942,32 @@ class MainActivity : AppCompatActivity() {
     private fun observeSettings() {
         lifecycleScope.launch {
             preferences.settingsFlow.collectLatest { settings ->
+                val needsFullAppReload = allInstalledApps.isEmpty() ||
+                    lastLoadedIconTheme != settings.iconTheme ||
+                    currentSettings.hiddenApps != settings.hiddenApps
+                val needsDesktopRebuild = needsFullAppReload ||
+                    currentSettings.desktopGrid != settings.desktopGrid ||
+                    currentSettings.iconSize != settings.iconSize ||
+                    currentSettings.showLabels != settings.showLabels ||
+                    currentSettings.snapToGrid != settings.snapToGrid ||
+                    currentSettings.homeApps != settings.homeApps ||
+                    currentSettings.homePlacements != settings.homePlacements ||
+                    currentSettings.pinnedActivities != settings.pinnedActivities ||
+                    currentSettings.folders != settings.folders ||
+                    currentSettings.dockApps != settings.dockApps
+
                 currentSettings = settings
                 applyThemeMode(settings.darkMode)
                 applyLauncherAppearance(settings)
-                reloadApps()
+                pushBadgesToAdapters()
+
+                if (needsFullAppReload) {
+                    lastLoadedIconTheme = settings.iconTheme
+                    reloadApps()
+                } else if (needsDesktopRebuild) {
+                    rebuildDesktopAndDock()
+                }
+
                 if (settings.fileSearchEnabled) {
                     fileIndexer.registerObserver(settings.indexedFolders)
                 }
@@ -805,7 +988,11 @@ class MainActivity : AppCompatActivity() {
                 val container = binding.statusNotifIconsContainer
                 container.removeAllViews()
                 pkgs.take(5).forEach { pkg ->
-                    val iconDrawable = runCatching { packageManager.getApplicationIcon(pkg) }.getOrNull()
+                    val iconDrawable = runCatching {
+                        IconShapeHelper.getCachedOrLoad(this@MainActivity, currentSettings.iconTheme, "sb:$pkg") {
+                            packageManager.getApplicationIcon(pkg)
+                        }
+                    }.getOrNull()
                     if (iconDrawable != null) {
                         val iv = ImageView(this@MainActivity).apply {
                             val size = dp(14)
@@ -819,6 +1006,19 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+        lifecycleScope.launch {
+            LauncherNotificationListenerService.unreadCounts.collectLatest { counts ->
+                latestUnreadBadges = counts
+                pushBadgesToAdapters()
+            }
+        }
+    }
+
+    private fun pushBadgesToAdapters() {
+        val enabled = currentSettings.notificationBadgesEnabled
+        desktopAdapter.updateBadges(latestUnreadBadges, enabled)
+        dockAdapter.updateBadges(latestUnreadBadges, enabled)
+        drawerAdapter.updateBadges(latestUnreadBadges, enabled)
     }
 
     private fun observePackageChanges() {
@@ -851,46 +1051,37 @@ class MainActivity : AppCompatActivity() {
                 app.copy(launchCount = currentSettings.launchCounts[app.packageName] ?: 0)
             }
             allInstalledApps = loaded
+            rebuildDesktopAndDock()
+        }
+    }
 
-            val visibleApps = loaded.filterNot { it.packageName in currentSettings.hiddenApps }
-            val folderedPkgs = currentSettings.folders.flatMap { it.packageNames }.toSet()
+    private fun rebuildDesktopAndDock() {
+        val visibleApps = allInstalledApps.filterNot { it.packageName in currentSettings.hiddenApps }
+        val folderedPkgs = currentSettings.folders.flatMap { it.packageNames }.toSet()
 
-            // Home screen starts CLEAN (empty) unless the user adds apps or creates folders!
-            val pageSize = (currentSettings.desktopColumns * currentSettings.desktopRows).coerceAtLeast(16)
-            val slottedItems = mutableMapOf<Int, DesktopItem>()
-            val unplaced = mutableListOf<DesktopItem>()
+        val pageSize = (currentSettings.desktopColumns * currentSettings.desktopRows).coerceAtLeast(16)
+        val slottedItems = mutableMapOf<Int, DesktopItem>()
+        val unplaced = mutableListOf<DesktopItem>()
 
-            currentSettings.folders.forEach { folder ->
-                val folderApps = folder.packageNames.mapNotNull { pkg -> visibleApps.find { it.packageName == pkg } }
-                if (folderApps.isNotEmpty()) {
-                    val slot = currentSettings.homePlacements[folder.id]
-                    val item = DesktopItem.Folder(folder, folderApps)
-                    if (slot != null && slot >= 0 && !slottedItems.containsKey(slot)) {
-                        slottedItems[slot] = item
-                    } else {
-                        unplaced.add(item)
-                    }
+        currentSettings.folders.forEach { folder ->
+            val folderApps = folder.packageNames.mapNotNull { pkg -> visibleApps.find { it.packageName == pkg } }
+            if (folderApps.isNotEmpty()) {
+                val slot = currentSettings.homePlacements[folder.id]
+                val item = DesktopItem.Folder(folder, folderApps)
+                if (slot != null && slot >= 0 && !slottedItems.containsKey(slot)) {
+                    slottedItems[slot] = item
+                } else {
+                    unplaced.add(item)
                 }
             }
+        }
 
-            currentSettings.homeApps
-                .filterNot { it in folderedPkgs }
-                .mapNotNull { pkg -> visibleApps.find { it.packageName == pkg } }
-                .forEach { app ->
-                    val slot = currentSettings.homePlacements[app.packageName]
-                    val item = DesktopItem.SingleApp(app)
-                    if (slot != null && slot >= 0 && !slottedItems.containsKey(slot)) {
-                        slottedItems[slot] = item
-                    } else {
-                        unplaced.add(item)
-                    }
-                }
-
-            currentSettings.pinnedActivities.forEach { shortcut ->
-                val icon = visibleApps.find { it.packageName == shortcut.packageName }?.icon
-                    ?: runCatching { packageManager.getApplicationIcon(shortcut.packageName) }.getOrNull()
-                val slot = currentSettings.homePlacements[shortcut.id]
-                val item = DesktopItem.ActivityShortcut(shortcut, icon)
+        currentSettings.homeApps
+            .filterNot { it in folderedPkgs }
+            .mapNotNull { pkg -> visibleApps.find { it.packageName == pkg } }
+            .forEach { app ->
+                val slot = currentSettings.homePlacements[app.packageName]
+                val item = DesktopItem.SingleApp(app)
                 if (slot != null && slot >= 0 && !slottedItems.containsKey(slot)) {
                     slottedItems[slot] = item
                 } else {
@@ -898,44 +1089,59 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
-            var cursorSlot = 0
-            for (item in unplaced) {
-                while (slottedItems.containsKey(cursorSlot)) cursorSlot++
-                slottedItems[cursorSlot] = item
+        currentSettings.pinnedActivities.forEach { shortcut ->
+            val icon = visibleApps.find { it.packageName == shortcut.packageName }?.icon
+                ?: runCatching {
+                    IconShapeHelper.getCachedOrLoad(this, currentSettings.iconTheme, "sc:${shortcut.packageName}") {
+                        packageManager.getApplicationIcon(shortcut.packageName)
+                    }
+                }.getOrNull()
+            val slot = currentSettings.homePlacements[shortcut.id]
+            val item = DesktopItem.ActivityShortcut(shortcut, icon)
+            if (slot != null && slot >= 0 && !slottedItems.containsKey(slot)) {
+                slottedItems[slot] = item
+            } else {
+                unplaced.add(item)
             }
-
-            val maxSlot = slottedItems.keys.maxOrNull() ?: 0
-            val pageCount = ((maxSlot / pageSize) + 1).coerceAtLeast(1)
-            val pages = (0 until pageCount).map { pageIdx ->
-                val base = pageIdx * pageSize
-                (0 until pageSize).map { offset ->
-                    val globalSlot = base + offset
-                    slottedItems[globalSlot] ?: DesktopItem.EmptySlot(globalSlot)
-                }
-            }
-
-            desktopAdapter.updateData(
-                pages = pages,
-                columns = currentSettings.desktopColumns,
-                rows = currentSettings.desktopRows,
-                iconSizePercent = currentSettings.iconSize,
-                showLabels = currentSettings.showLabels,
-                snapToGrid = currentSettings.snapToGrid
-            )
-            renderPageIndicators(binding.desktopViewPager.currentItem, pages.size)
-
-            val dockApps = currentSettings.dockApps
-                .take(LauncherPreferences.MAX_DOCK_ICONS)
-                .mapNotNull { pkg -> visibleApps.find { it.packageName == pkg } }
-            dockAdapter.updateData(
-                apps = dockApps,
-                iconSizePercent = currentSettings.iconSize,
-                maxVisible = LauncherPreferences.MAX_DOCK_ICONS,
-                showAddSlot = dockApps.size < LauncherPreferences.MAX_DOCK_ICONS
-            )
-
-            filterDrawerApps(binding.drawerLayout.drawerSearchInput.text?.toString().orEmpty())
         }
+
+        var cursorSlot = 0
+        for (item in unplaced) {
+            while (slottedItems.containsKey(cursorSlot)) cursorSlot++
+            slottedItems[cursorSlot] = item
+        }
+
+        val maxSlot = slottedItems.keys.maxOrNull() ?: 0
+        val pageCount = ((maxSlot / pageSize) + 1).coerceAtLeast(1)
+        val pages = (0 until pageCount).map { pageIdx ->
+            val base = pageIdx * pageSize
+            (0 until pageSize).map { offset ->
+                val globalSlot = base + offset
+                slottedItems[globalSlot] ?: DesktopItem.EmptySlot(globalSlot)
+            }
+        }
+
+        desktopAdapter.updateData(
+            pages = pages,
+            columns = currentSettings.desktopColumns,
+            rows = currentSettings.desktopRows,
+            iconSizePercent = currentSettings.iconSize,
+            showLabels = currentSettings.showLabels,
+            snapToGrid = currentSettings.snapToGrid
+        )
+        renderPageIndicators(binding.desktopViewPager.currentItem, pages.size)
+
+        val dockApps = currentSettings.dockApps
+            .take(LauncherPreferences.MAX_DOCK_ICONS)
+            .mapNotNull { pkg -> visibleApps.find { it.packageName == pkg } }
+        dockAdapter.updateData(
+            apps = dockApps,
+            iconSizePercent = currentSettings.iconSize,
+            maxVisible = LauncherPreferences.MAX_DOCK_ICONS,
+            showAddSlot = dockApps.size < LauncherPreferences.MAX_DOCK_ICONS
+        )
+        pushBadgesToAdapters()
+        filterDrawerApps(binding.drawerLayout.drawerSearchInput.text?.toString().orEmpty())
     }
 
     private fun filterDrawerApps(query: String) {
@@ -952,14 +1158,19 @@ class MainActivity : AppCompatActivity() {
         drawerAdapter.updateConfig(
             style = currentSettings.drawerStyle,
             iconSizePercent = currentSettings.iconSize,
-            showLabels = currentSettings.showLabels
+            showLabels = currentSettings.showLabels,
+            badgesEnabled = currentSettings.notificationBadgesEnabled
         )
-        val layoutManager = when (currentSettings.drawerStyle) {
-            "list" -> LinearLayoutManager(this)
-            "horizontal" -> GridLayoutManager(this, currentSettings.drawerGrid, GridLayoutManager.HORIZONTAL, false)
-            else -> GridLayoutManager(this, currentSettings.drawerGrid)
+        if (lastDrawerStyle != currentSettings.drawerStyle || lastDrawerGrid != currentSettings.drawerGrid) {
+            lastDrawerStyle = currentSettings.drawerStyle
+            lastDrawerGrid = currentSettings.drawerGrid
+            val layoutManager = when (currentSettings.drawerStyle) {
+                "list" -> LinearLayoutManager(this)
+                "horizontal" -> GridLayoutManager(this, currentSettings.drawerGrid, GridLayoutManager.HORIZONTAL, false)
+                else -> GridLayoutManager(this, currentSettings.drawerGrid)
+            }
+            binding.drawerLayout.drawerAppsRecyclerView.layoutManager = layoutManager
         }
-        binding.drawerLayout.drawerAppsRecyclerView.layoutManager = layoutManager
         drawerAdapter.submitList(filtered)
     }
 
@@ -968,6 +1179,8 @@ class MainActivity : AppCompatActivity() {
             if (settings.showCustomStatusBar) View.VISIBLE else View.GONE
         binding.homeClockTime.textSize = settings.homeClockSizeSp.toFloat()
         binding.homeClockDate.textSize = settings.homeDateSizeSp.toFloat()
+        binding.homeClockContainer.translationX = settings.homeClockOffsetX.toFloat()
+        binding.homeClockContainer.translationY = settings.homeClockOffsetY.toFloat()
 
         val searchBgRes = if (settings.searchBarStyle == "pixel") {
             R.drawable.bg_search_pixel
@@ -1048,45 +1261,20 @@ class MainActivity : AppCompatActivity() {
 
     private fun openDrawer() {
         isDrawerOpen = true
-        // Hide home icons, clock, search bar, and dock while drawer is open (clean transparent drawer!)
-        binding.desktopTouchOverlay.animate()
-            .alpha(0f)
-            .setDuration(140)
-            .withEndAction {
-                if (isDrawerOpen) binding.desktopTouchOverlay.visibility = View.INVISIBLE
-            }
-            .start()
-
+        // Instant toggle (no fade/translate lag on low-RAM phones!)
+        binding.desktopTouchOverlay.visibility = View.INVISIBLE
+        binding.drawerLayout.root.alpha = 1f
+        binding.drawerLayout.root.translationY = 0f
         binding.drawerLayout.root.visibility = View.VISIBLE
-        binding.drawerLayout.root.alpha = 0f
-        binding.drawerLayout.root.translationY = dp(64).toFloat()
-        binding.drawerLayout.root.animate()
-            .alpha(1f)
-            .translationY(0f)
-            .setDuration(200)
-            .start()
         switchDrawerTab("apps")
     }
 
     private fun closeDrawer() {
         isDrawerOpen = false
         hideKeyboard(binding.drawerLayout.drawerSearchInput)
-
-        // Restore home screen elements smoothly
+        binding.drawerLayout.root.visibility = View.GONE
+        binding.desktopTouchOverlay.alpha = 1f
         binding.desktopTouchOverlay.visibility = View.VISIBLE
-        binding.desktopTouchOverlay.animate()
-            .alpha(1f)
-            .setDuration(180)
-            .start()
-
-        binding.drawerLayout.root.animate()
-            .alpha(0f)
-            .translationY(dp(64).toFloat())
-            .setDuration(180)
-            .withEndAction {
-                binding.drawerLayout.root.visibility = View.GONE
-            }
-            .start()
     }
 
     private fun openUnifiedSearch(initialQuery: String = "") {
@@ -1117,32 +1305,50 @@ class MainActivity : AppCompatActivity() {
                 val query = rawQuery.trim()
                 val results = mutableListOf<SearchResultItem>()
 
-                // If user has an active app command chip (e.g. [YouTube Icon] deddy corbuzier)
+                // If user has an active app command chip (built-in or custom like [ChatGPT Icon])
                 if (cmd != null) {
                     val effectiveQuery = query
                     if (effectiveQuery.isNotEmpty()) {
-                        val smartLabel = when (cmd) {
-                            "youtube" -> "Cari di YouTube: $effectiveQuery"
-                            "chrome" -> "Cari di Chrome: $effectiveQuery"
-                            "whatsapp" -> "Chat WhatsApp: $effectiveQuery"
-                            "google" -> "Cari di Google: $effectiveQuery"
-                            "shopee" -> "Cari di Shopee: $effectiveQuery"
-                            "tokopedia" -> "Cari di Tokopedia: $effectiveQuery"
-                            "gmail" -> "Cari di Gmail: $effectiveQuery"
-                            "maps" -> "Cari lokasi di Maps: $effectiveQuery"
-                            "spotify" -> "Cari lagu di Spotify: $effectiveQuery"
-                            "playstore" -> "Cari di Play Store: $effectiveQuery"
-                            else -> "Cari di Google: $effectiveQuery"
-                        }
-                        results.add(
-                            SearchResultItem.SmartIntent(
-                                id = "cmd_$cmd",
-                                title = smartLabel,
-                                subtitle = "Tekan Enter atau ketuk untuk membuka",
-                                targetType = cmd,
-                                query = effectiveQuery
+                        if (cmd.startsWith("custom:")) {
+                            val kw = cmd.removePrefix("custom:")
+                            val entry = currentSettings.customSearchKeywords.find { it.keyword.equals(kw, true) }
+                            if (entry != null) {
+                                results.add(
+                                    SearchResultItem.SmartIntent(
+                                        id = "cmd_custom_$kw",
+                                        title = "Buka / Cari di ${entry.label}: $effectiveQuery",
+                                        subtitle = "Tekan Enter atau ketuk untuk menjalankan",
+                                        targetType = cmd,
+                                        query = effectiveQuery,
+                                        customPackage = entry.packageName,
+                                        customUrlTemplate = entry.searchUrlTemplate
+                                    )
+                                )
+                            }
+                        } else {
+                            val smartLabel = when (cmd) {
+                                "youtube" -> "Cari di YouTube: $effectiveQuery"
+                                "chrome" -> "Cari di Chrome: $effectiveQuery"
+                                "whatsapp" -> "Chat WhatsApp: $effectiveQuery"
+                                "google" -> "Cari di Google: $effectiveQuery"
+                                "shopee" -> "Cari di Shopee: $effectiveQuery"
+                                "tokopedia" -> "Cari di Tokopedia: $effectiveQuery"
+                                "gmail" -> "Cari di Gmail: $effectiveQuery"
+                                "maps" -> "Cari lokasi di Maps: $effectiveQuery"
+                                "spotify" -> "Cari lagu di Spotify: $effectiveQuery"
+                                "playstore" -> "Cari di Play Store: $effectiveQuery"
+                                else -> "Cari di Google: $effectiveQuery"
+                            }
+                            results.add(
+                                SearchResultItem.SmartIntent(
+                                    id = "cmd_$cmd",
+                                    title = smartLabel,
+                                    subtitle = "Tekan Enter atau ketuk untuk membuka",
+                                    targetType = cmd,
+                                    query = effectiveQuery
+                                )
                             )
-                        )
+                        }
                     }
                     if (cmd == "whatsapp") {
                         val waContacts = runCatching {
@@ -1213,11 +1419,11 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
 
-                // 1. Nova Actions
+                // 1. Quick Actions
                 if (includeAll && query.isNotEmpty()) {
                     val actions = runCatching { novaActionManager.search(query) }.getOrDefault(emptyList())
                     if (actions.isNotEmpty()) {
-                        results.add(SearchResultItem.Header("Nova Actions", actions.size))
+                        results.add(SearchResultItem.Header("Quick Actions", actions.size))
                         actions.forEach { results.add(SearchResultItem.NovaAction(it)) }
                     }
                 }
@@ -1320,6 +1526,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun launchApp(app: AppInfo, mode: AppLaunchMode = AppLaunchMode.NORMAL) {
+        LauncherNotificationListenerService.markPackageOpened(app.packageName)
         lifecycleScope.launch {
             preferences.incrementLaunchCount(app.packageName)
         }
@@ -1329,16 +1536,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showLaunchModeDialog(app: AppInfo) {
-        val options = arrayOf("Normal", "Split Screen", "Floating Window")
+        val options = arrayOf("Normal", "Split Screen")
         AlertDialog.Builder(this)
             .setTitle("Buka ${app.label}")
             .setItems(options) { _, idx ->
                 closeUnifiedSearch()
-                val mode = when (idx) {
-                    1 -> AppLaunchMode.SPLIT_SCREEN
-                    2 -> AppLaunchMode.FLOATING
-                    else -> AppLaunchMode.NORMAL
-                }
+                val mode = if (idx == 1) AppLaunchMode.SPLIT_SCREEN else AppLaunchMode.NORMAL
                 launchApp(app, mode)
             }
             .setNegativeButton("Batal", null)
@@ -1585,15 +1788,22 @@ class MainActivity : AppCompatActivity() {
         val dialog = AlertDialog.Builder(this)
             .setView(view)
             .create()
-        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.window?.apply {
+            setBackgroundDrawableResource(android.R.color.transparent)
+            setWindowAnimations(0)
+        }
 
         val rv = view.findViewById<RecyclerView>(R.id.myAppsRecyclerView)
+        rv.itemAnimator = null
+        rv.overScrollMode = View.OVER_SCROLL_NEVER
         val emptyTv = view.findViewById<TextView>(R.id.myAppsEmptyText)
+        val btnPos = view.findViewById<TextView>(R.id.btnMyAppsPos)
         val btnGrid = view.findViewById<TextView>(R.id.btnMyAppsGridSize)
         val btnAdd = view.findViewById<View>(R.id.btnMyAppsAdd)
         val btnClose = view.findViewById<View>(R.id.btnMyAppsClose)
 
         var gridCols = currentSettings.myAppsGridColumns.coerceIn(3, 5)
+        var popupPos = currentSettings.myAppsPopupPosition
         val adapter = AppDrawerAdapter(
             onAppClick = {
                 dialog.dismiss()
@@ -1609,10 +1819,35 @@ class MainActivity : AppCompatActivity() {
             onArrowClick = { showAppInfoShortcutDialog(it) }
         )
 
+        fun applyPosition() {
+            val win = dialog.window ?: return
+            val params = win.attributes
+            when (popupPos) {
+                "lower" -> {
+                    params.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+                    params.y = dp(110)
+                    btnPos.text = "Agak Bawah"
+                }
+                "center" -> {
+                    params.gravity = Gravity.CENTER
+                    params.y = 0
+                    btnPos.text = "Tengah"
+                }
+                else -> {
+                    params.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+                    params.y = dp(24)
+                    btnPos.text = "Bawah"
+                }
+            }
+            params.width = WindowManager.LayoutParams.MATCH_PARENT
+            win.attributes = params
+        }
+
         fun renderGrid() {
             btnGrid.text = "Grid: $gridCols"
             rv.layoutManager = GridLayoutManager(this, gridCols)
-            adapter.updateConfig("vertical", if (gridCols >= 5) 86 else 96, true)
+            adapter.updateConfig("vertical", if (gridCols >= 5) 86 else 96, true, currentSettings.notificationBadgesEnabled)
+            adapter.updateBadges(latestUnreadBadges, currentSettings.notificationBadgesEnabled)
             rv.adapter = adapter
             val myApps = currentSettings.hudQuickApps.mapNotNull { pkg ->
                 allInstalledApps.find { it.packageName == pkg }
@@ -1625,6 +1860,16 @@ class MainActivity : AppCompatActivity() {
                 rv.visibility = View.VISIBLE
                 adapter.submitList(myApps)
             }
+        }
+
+        btnPos.setOnClickListener {
+            popupPos = when (popupPos) {
+                "bottom" -> "lower"
+                "lower" -> "center"
+                else -> "bottom"
+            }
+            applyPosition()
+            lifecycleScope.launch { preferences.setMyAppsPopupPosition(popupPos) }
         }
 
         btnGrid.setOnClickListener {
@@ -1646,6 +1891,7 @@ class MainActivity : AppCompatActivity() {
 
         renderGrid()
         dialog.show()
+        applyPosition()
     }
 
     private fun showAddMyAppPicker() {
@@ -1737,10 +1983,10 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun showNovaActionsDialog() {
+    private fun showQuickActionsDialog() {
         val titles = novaActionManager.actions.map { "${it.title} — ${it.subtitle}" }.toTypedArray()
         AlertDialog.Builder(this)
-            .setTitle("Nova Actions")
+            .setTitle("Quick Actions")
             .setItems(titles) { _, index ->
                 novaActionManager.execute(novaActionManager.actions[index].id)
             }
@@ -1762,10 +2008,6 @@ class MainActivity : AppCompatActivity() {
         view.findViewById<View>(R.id.btnActionSplitScreen).setOnClickListener {
             dialog.dismiss()
             launchApp(app, AppLaunchMode.SPLIT_SCREEN)
-        }
-        view.findViewById<View>(R.id.btnActionFloating).setOnClickListener {
-            dialog.dismiss()
-            launchApp(app, AppLaunchMode.FLOATING)
         }
 
         val isPinnedDock = fromDock || app.packageName in currentSettings.dockApps
@@ -1988,6 +2230,29 @@ class MainActivity : AppCompatActivity() {
             }
             .setNegativeButton("Nanti", null)
             .show()
+    }
+
+    private fun autoIndexOnFirstPermissionGrant() {
+        val hasMedia = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED ||
+                ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED ||
+                ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_AUDIO) == PackageManager.PERMISSION_GRANTED
+        } else {
+            ContextCompat.checkSelfPermission(this, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+        } || PermissionHelper.hasAllFilesAccess()
+
+        val hasContacts = contactRepository.hasContactsPermission()
+
+        lifecycleScope.launch {
+            if (hasMedia && !preferences.isAutoIndexedMedia()) {
+                preferences.markAutoIndexedMedia()
+                startBackgroundFileIndexing()
+            }
+            if (hasContacts && !preferences.isAutoIndexedContacts()) {
+                preferences.markAutoIndexedContacts()
+                activityRepository.ensureIndexedInBackground()
+            }
+        }
     }
 
     private fun startBackgroundFileIndexing() {

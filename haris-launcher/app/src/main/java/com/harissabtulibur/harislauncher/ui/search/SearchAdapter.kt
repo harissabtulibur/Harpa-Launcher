@@ -1,5 +1,6 @@
 package com.harissabtulibur.harislauncher.ui.search
 
+import android.graphics.drawable.Drawable
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -28,7 +29,8 @@ class SearchAdapter(
     private val onSettingClick: (SystemSettingItem) -> Unit,
     private val onFileClick: (IndexedFileItem) -> Unit,
     private val onFileLongClick: (IndexedFileItem) -> Unit,
-    private val onWebFallbackClick: (String) -> Unit
+    private val onWebFallbackClick: (String) -> Unit,
+    private val customIconProvider: (String) -> Drawable? = { null }
 ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
     private val items = mutableListOf<SearchResultItem>()
@@ -91,21 +93,27 @@ class SearchAdapter(
                 }
 
                 is SearchResultItem.SmartIntent -> {
-                    icon.setImageResource(
-                        when (item.targetType) {
-                            "youtube" -> R.drawable.ic_youtube
-                            "chrome" -> R.drawable.ic_chrome
-                            "whatsapp" -> R.drawable.ic_whatsapp
-                            "google" -> R.drawable.ic_google
-                            "shopee" -> R.drawable.ic_shopee
-                            "tokopedia" -> R.drawable.ic_tokopedia
-                            "gmail" -> R.drawable.ic_mail
-                            "maps" -> R.drawable.ic_layers
-                            "spotify" -> R.drawable.ic_file_audio
-                            "playstore" -> R.drawable.ic_apps
-                            else -> R.drawable.ic_search
-                        }
-                    )
+                    if (item.targetType.startsWith("custom:") && item.customPackage.isNotBlank()) {
+                        val customDrawable = customIconProvider(item.customPackage)
+                        if (customDrawable != null) icon.setImageDrawable(customDrawable)
+                        else icon.setImageResource(R.drawable.ic_search)
+                    } else {
+                        icon.setImageResource(
+                            when (item.targetType) {
+                                "youtube" -> R.drawable.ic_youtube
+                                "chrome" -> R.drawable.ic_chrome
+                                "whatsapp" -> R.drawable.ic_whatsapp
+                                "google" -> R.drawable.ic_google
+                                "shopee" -> R.drawable.ic_shopee
+                                "tokopedia" -> R.drawable.ic_tokopedia
+                                "gmail" -> R.drawable.ic_mail
+                                "maps" -> R.drawable.ic_layers
+                                "spotify" -> R.drawable.ic_file_audio
+                                "playstore" -> R.drawable.ic_apps
+                                else -> R.drawable.ic_search
+                            }
+                        )
+                    }
                     title.text = item.title
                     subtitle.text = item.subtitle
                     itemView.setOnClickListener { onSmartIntentClick(item) }
@@ -115,7 +123,7 @@ class SearchAdapter(
                 is SearchResultItem.App -> {
                     icon.setImageDrawable(item.app.icon)
                     title.text = item.app.label
-                    subtitle.text = "${item.app.packageName} · Ketuk: Normal / Split / Floating"
+                    subtitle.text = "${item.app.packageName} · Ketuk: Normal / Split Screen"
                     itemView.setOnClickListener { onAppClick(item.app) }
                     arrow.setOnClickListener { onAppArrowClick(item.app) }
                     itemView.setOnLongClickListener {
@@ -126,11 +134,8 @@ class SearchAdapter(
 
                 is SearchResultItem.ActivityEntry -> {
                     val entry = item.entry
-                    if (entry.icon != null) {
-                        icon.setImageDrawable(entry.icon)
-                    } else {
-                        icon.setImageResource(R.drawable.ic_layers)
-                    }
+                    if (entry.icon != null) icon.setImageDrawable(entry.icon)
+                    else icon.setImageResource(R.drawable.ic_layers)
                     title.text = entry.displayTitle
                     val statusTag = if (entry.exported) "Exported" else "System"
                     subtitle.text = "${entry.shortClassName} · ${entry.packageName} ($statusTag)"

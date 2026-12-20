@@ -3,8 +3,10 @@ package com.harissabtulibur.harislauncher.data.settings
 import android.content.Context
 import android.net.Uri
 import com.harissabtulibur.harislauncher.AppConstants
+import com.harissabtulibur.harislauncher.data.CustomSearchKeyword
 import com.harissabtulibur.harislauncher.data.DesktopFolder
 import com.harissabtulibur.harislauncher.data.LauncherSettings
+import com.harissabtulibur.harislauncher.data.PinnedActivityItem
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
@@ -23,6 +25,26 @@ class SettingsExportImportManager(private val context: Context) {
             })
         }
 
+        val pinnedArr = JSONArray()
+        settings.pinnedActivities.forEach { p ->
+            pinnedArr.put(JSONObject().apply {
+                put("id", p.id)
+                put("label", p.label)
+                put("pkg", p.packageName)
+                put("cls", p.activityName)
+            })
+        }
+
+        val customKwArr = JSONArray()
+        settings.customSearchKeywords.forEach { k ->
+            customKwArr.put(JSONObject().apply {
+                put("keyword", k.keyword)
+                put("pkg", k.packageName)
+                put("label", k.label)
+                put("url", k.searchUrlTemplate)
+            })
+        }
+
         val json = JSONObject().apply {
             put("version", AppConstants.BACKUP_SCHEMA_VERSION)
             put("appName", AppConstants.APP_NAME)
@@ -35,12 +57,22 @@ class SettingsExportImportManager(private val context: Context) {
             put("addNewAppsToHome", settings.addNewAppsToHome)
             put("searchBarPosition", settings.searchBarPosition)
             put("showCustomStatusBar", settings.showCustomStatusBar)
+            put("homeClockSizeSp", settings.homeClockSizeSp)
+            put("homeDateSizeSp", settings.homeDateSizeSp)
+            put("homeClockDraggable", settings.homeClockDraggable)
+            put("homeClockOffsetX", settings.homeClockOffsetX)
+            put("homeClockOffsetY", settings.homeClockOffsetY)
+            put("myAppsGridColumns", settings.myAppsGridColumns)
+            put("myAppsPopupPosition", settings.myAppsPopupPosition)
+            put("myAppsBottomOffsetDp", settings.myAppsBottomOffsetDp)
+            put("notificationBadgesEnabled", settings.notificationBadgesEnabled)
             put("drawerStyle", settings.drawerStyle)
             put("drawerGrid", settings.drawerGrid)
             put("drawerSearchBar", settings.drawerSearchBar)
             put("drawerTabBar", settings.drawerTabBar)
             put("hiddenApps", JSONArray(settings.hiddenApps.toList()))
             put("dockEnabled", settings.dockEnabled)
+            put("dockDraggable", settings.dockDraggable)
             put("dockPages", settings.dockPages)
             put("dockIcons", settings.dockIcons)
             put("dockBackground", settings.dockBackground)
@@ -58,9 +90,11 @@ class SettingsExportImportManager(private val context: Context) {
             val placementsObj = JSONObject()
             settings.homePlacements.forEach { (k, v) -> placementsObj.put(k, v) }
             put("homePlacements", placementsObj)
+            put("pinnedActivities", pinnedArr)
             put("dockApps", JSONArray(settings.dockApps))
             put("folders", foldersArr)
             put("hudQuickApps", JSONArray(settings.hudQuickApps))
+            put("customSearchKeywords", customKwArr)
         }
         return json.toString(2)
     }
@@ -108,11 +142,39 @@ class SettingsExportImportManager(private val context: Context) {
             )
         }
 
+        val pinnedArr = json.optJSONArray("pinnedActivities") ?: JSONArray()
+        val pinned = (0 until pinnedArr.length()).mapNotNull { i ->
+            val obj = pinnedArr.optJSONObject(i) ?: return@mapNotNull null
+            val id = obj.optString("id")
+            val pkg = obj.optString("pkg")
+            val cls = obj.optString("cls")
+            if (id.isBlank() || pkg.isBlank() || cls.isBlank()) null
+            else PinnedActivityItem(id, obj.optString("label", cls.substringAfterLast(".")), pkg, cls)
+        }
+
+        val customKwArr = json.optJSONArray("customSearchKeywords") ?: JSONArray()
+        val customKeywords = (0 until customKwArr.length()).mapNotNull { i ->
+            val obj = customKwArr.optJSONObject(i) ?: return@mapNotNull null
+            val kw = obj.optString("keyword").trim().lowercase()
+            val pkg = obj.optString("pkg").trim()
+            if (kw.isBlank() || pkg.isBlank()) null
+            else CustomSearchKeyword(
+                keyword = kw,
+                packageName = pkg,
+                label = obj.optString("label", kw),
+                searchUrlTemplate = obj.optString("url", "")
+            )
+        }
+
         val placementsMap = mutableMapOf<String, Int>()
         val placementsObj = json.optJSONObject("homePlacements")
         placementsObj?.keys()?.forEach { key ->
             placementsMap[key] = placementsObj.optInt(key, 0)
         }
+
+        val rawSearchStyle = json.optString("searchBarStyle", "pill")
+        val popupPos = json.optString("myAppsPopupPosition", "bottom")
+        val validPopupPos = if (popupPos in setOf("bottom", "lower", "center")) popupPos else "bottom"
 
         return LauncherSettings(
             desktopGrid = sanitizedGrid,
@@ -123,19 +185,29 @@ class SettingsExportImportManager(private val context: Context) {
             addNewAppsToHome = json.optBoolean("addNewAppsToHome", false),
             searchBarPosition = if (json.optString("searchBarPosition") == "bottom") "bottom" else "top",
             showCustomStatusBar = json.optBoolean("showCustomStatusBar", true),
+            homeClockSizeSp = json.optInt("homeClockSizeSp", 28).coerceIn(18, 64),
+            homeDateSizeSp = json.optInt("homeDateSizeSp", 12).coerceIn(10, 26),
+            homeClockDraggable = json.optBoolean("homeClockDraggable", true),
+            homeClockOffsetX = json.optInt("homeClockOffsetX", 0),
+            homeClockOffsetY = json.optInt("homeClockOffsetY", 0),
+            myAppsGridColumns = json.optInt("myAppsGridColumns", 4).coerceIn(3, 5),
+            myAppsPopupPosition = validPopupPos,
+            myAppsBottomOffsetDp = json.optInt("myAppsBottomOffsetDp", 24).coerceIn(0, 260),
+            notificationBadgesEnabled = json.optBoolean("notificationBadgesEnabled", true),
             drawerStyle = json.optString("drawerStyle", "vertical"),
             drawerGrid = json.optInt("drawerGrid", 5).coerceIn(4, 6),
             drawerSearchBar = json.optBoolean("drawerSearchBar", true),
             drawerTabBar = json.optBoolean("drawerTabBar", true),
             hiddenApps = json.optStringArray("hiddenApps").toSet(),
             dockEnabled = json.optBoolean("dockEnabled", true),
+            dockDraggable = json.optBoolean("dockDraggable", true),
             dockPages = json.optInt("dockPages", 1).coerceIn(1, 3),
             dockIcons = json.optInt("dockIcons", 5).coerceIn(1, 7),
             dockBackground = json.optString("dockBackground", "rounded"),
             iconTheme = json.optString("iconTheme", "rounded"),
             darkMode = json.optString("darkMode", "auto"),
             drawerBackground = json.optString("drawerBackground", "blur"),
-            searchBarStyle = json.optString("searchBarStyle", "nova"),
+            searchBarStyle = if (rawSearchStyle == "pixel") "pixel" else "pill",
             gestureSwipeUp = json.optString("gestureSwipeUp", "app_drawer"),
             gestureSwipeDown = json.optString("gestureSwipeDown", "notifications"),
             gestureDoubleTap = json.optString("gestureDoubleTap", "lock_screen"),
@@ -144,9 +216,11 @@ class SettingsExportImportManager(private val context: Context) {
             indexedFolders = json.optStringArray("indexedFolders").toSet().ifEmpty { setOf("Semua") },
             homeApps = json.optStringArray("homeApps"),
             homePlacements = placementsMap,
-            dockApps = json.optStringArray("dockApps"),
+            pinnedActivities = pinned,
+            dockApps = json.optStringArray("dockApps").take(7),
             folders = folders,
-            hudQuickApps = json.optStringArray("hudQuickApps")
+            hudQuickApps = json.optStringArray("hudQuickApps"),
+            customSearchKeywords = customKeywords
         )
     }
 

@@ -36,7 +36,7 @@ class RadialHudView @JvmOverloads constructor(
         HudWedge("search", "Search", "Cari Cepat", Color.parseColor("#34D399")),
         HudWedge("my_apps", "My Apps", "Grid Popup", Color.parseColor("#FBBF24")),
         HudWedge("wallpaper", "Wallpaper", "Ganti Latar", Color.parseColor("#F472B6")),
-        HudWedge("nova_actions", "Actions", "Aksi Cepat", Color.parseColor("#FB923C"))
+        HudWedge("quick_actions", "Actions", "Aksi Cepat", Color.parseColor("#FB923C"))
     )
 
     private var selectedIndex: Int = -1

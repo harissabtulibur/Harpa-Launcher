@@ -11,7 +11,7 @@ const COMMANDS = [
     title: '1. Push Project ke GitHub',
     code: `git init
 git add .
-git commit -m "Initial commit: Haris Launcher v1.0.0"
+git commit -m "Initial commit: Harpa Launcher v1.0.0"
 git branch -M main
 git remote add origin https://github.com/harissabtulibur/haris-launcher.git
 git push -u origin main`,
@@ -26,21 +26,18 @@ git push -u origin main`,
   },
   {
     id: 'json',
-    title: '3. Contoh Format Backup JSON',
+    title: '3. Contoh Format Backup JSON (v2)',
     code: `{
-  "version": 1,
+  "version": 2,
   "desktopGrid": "5x5",
-  "iconSize": 100,
-  "showLabels": true,
-  "drawerStyle": "vertical",
-  "drawerGrid": 5,
-  "dockEnabled": true,
-  "dockIcons": 5,
-  "dockBackground": "rounded",
-  "iconTheme": "rounded",
-  "darkMode": "auto",
-  "drawerBackground": "blur",
-  "searchBarStyle": "nova"
+  "homeClockDraggable": true,
+  "dockDraggable": true,
+  "myAppsPopupPosition": "bottom",
+  "notificationBadgesEnabled": true,
+  "searchBarStyle": "pill",
+  "customSearchKeywords": [
+    { "keyword": "chatgpt", "packageName": "com.openai.chatgpt", "urlTemplate": "" }
+  ]
 }`,
   },
 ];
@@ -104,9 +101,9 @@ export function SetupGuideView({ onDownloadZip }: SetupGuideViewProps) {
           </h3>
           <ol className="mt-3 space-y-2.5 text-sm text-[#475569] dark:text-[#CBD5E1] list-decimal list-inside leading-relaxed">
             <li>Install <span className="font-mono text-xs">app-debug.apk</span> pada perangkat Android 9.0 (API 28) ke atas.</li>
-            <li>Buka <strong>Haris Launcher</strong> dan izinkan akses media/penyimpanan untuk File Search.</li>
+            <li>Buka <strong>Harpa Launcher</strong> dan izinkan akses media/kontak (auto-index berjalan otomatis).</li>
             <li>Buka <strong>Settings → Permissions → Set Default Launcher</strong> lalu tekan <strong>Buka Setelan</strong>.</li>
-            <li>Pilih <strong>Haris Launcher</strong> sebagai aplikasi beranda default.</li>
+            <li>Pilih <strong>Harpa Launcher</strong> sebagai aplikasi beranda default.</li>
           </ol>
         </div>
       </div>
@@ -122,8 +119,9 @@ export function SetupGuideView({ onDownloadZip }: SetupGuideViewProps) {
             push atau pull request ke branch <span className="font-mono text-xs">main</span> /{' '}
             <span className="font-mono text-xs">master</span>. Workflow memasang JDK 17, Android SDK,
             dan Gradle 8.7 untuk membangun serta mengunggah artifact{' '}
-            <span className="font-mono text-xs">haris-launcher-debug-apk</span> (dan otomatis membuat
-            GitHub Release saat push tag <span className="font-mono text-xs">v*</span>).
+            <span className="font-mono text-xs">harpa-launcher-debug-apk</span> (dan otomatis membuat
+            GitHub Release saat push tag <span className="font-mono text-xs">v*</span>). Saat
+            menekan <strong>Cek Update</strong> di aplikasi, export backup wajib dilakukan dulu.
           </p>
           <div className="mt-4 flex flex-col gap-2.5">
             <button
@@ -149,12 +147,12 @@ export function SetupGuideView({ onDownloadZip }: SetupGuideViewProps) {
           <h3 className="text-base font-bold text-[#111827] dark:text-[#F1F5F9] mb-3">
             Tentang Aplikasi
           </h3>
-          <div className="text-[#475569] dark:text-[#CBD5E1]"><strong>Nama Aplikasi:</strong> Haris Launcher</div>
+          <div className="text-[#475569] dark:text-[#CBD5E1]"><strong>Nama Aplikasi:</strong> Harpa Launcher</div>
           <div className="text-[#475569] dark:text-[#CBD5E1]"><strong>Versi:</strong> 1.0.0 (1)</div>
           <div className="text-[#475569] dark:text-[#CBD5E1]"><strong>Author:</strong> harissabtulibur</div>
           <div className="text-[#64748B] text-xs leading-relaxed pt-1">
-            Launcher ringan mirip Nova Launcher dengan integrasi File Search, System Setting
-            Activity, dan Installed App Activity. Dibuat untuk kebutuhan pribadi.
+            Launcher Android ringan dan cepat dengan integrasi File Search, System Setting
+            Activity, Activity Launcher, Notification Badge hijau, dan backup JSON lengkap.
           </div>
           <div className="text-[#64748B] text-xs pt-2">© 2026 harissabtulibur</div>
         </div>

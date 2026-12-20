@@ -13,12 +13,29 @@ import androidx.core.graphics.drawable.toBitmap
 
 object IconShapeHelper {
 
-    // Bounded low-RAM cache (~4 MB max, capped at 1/24 of heap) for 3GB-4GB RAM devices
-    private val maxCacheBytes = ((Runtime.getRuntime().maxMemory() / 24L).toInt())
-        .coerceIn(1 * 1024 * 1024, 4 * 1024 * 1024)
+    // Ultra-light bounded icon cache (~2.5 MB max, capped at 1/28 heap) for silky scroll on low-RAM phones
+    private val maxCacheBytes = ((Runtime.getRuntime().maxMemory() / 28L).toInt())
+        .coerceIn(1 * 1024 * 1024, 5 * 1024 * 1024 / 2)
 
     private val iconCache = object : LruCache<String, Bitmap>(maxCacheBytes) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
+    }
+
+    fun getCachedOrLoad(
+        context: Context,
+        shape: String,
+        cacheKey: String,
+        loader: () -> Drawable
+    ): Drawable {
+        if (shape != "system") {
+            val fullKey = "$shape:$cacheKey"
+            iconCache.get(fullKey)?.let { cached ->
+                if (!cached.isRecycled) {
+                    return BitmapDrawable(context.resources, cached)
+                }
+            }
+        }
+        return applyShape(context, loader(), shape, cacheKey)
     }
 
     fun applyShape(
@@ -37,8 +54,8 @@ object IconShapeHelper {
             }
         }
 
-        // Keep icon bitmaps compact (max 104px) to minimize launcher RAM footprint
-        val sizePx = (48 * context.resources.displayMetrics.density).toInt().coerceIn(72, 104)
+        // Compact icon bitmaps (max 84px) cut launcher RAM and GPU upload time dramatically
+        val sizePx = (44 * context.resources.displayMetrics.density).toInt().coerceIn(60, 84)
         val rawBitmap = source.toBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
         val output = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(output)

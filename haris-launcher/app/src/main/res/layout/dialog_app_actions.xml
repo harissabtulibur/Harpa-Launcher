@@ -45,7 +45,6 @@
 
     <TextView android:id="@+id/btnActionOpen" style="@style/SheetListItem" android:text="Buka Normal" />
     <TextView android:id="@+id/btnActionSplitScreen" style="@style/SheetListItem" android:text="Buka Split Screen" />
-    <TextView android:id="@+id/btnActionFloating" style="@style/SheetListItem" android:text="Buka Floating Window" />
     <TextView android:id="@+id/btnActionToggleDock" style="@style/SheetListItem" android:text="Pin ke Dock" />
     <TextView android:id="@+id/btnActionAddToHome" style="@style/SheetListItem" android:text="Tambah ke Home" />
     <TextView android:id="@+id/btnActionInfo" style="@style/SheetListItem" android:text="Info Aplikasi" />

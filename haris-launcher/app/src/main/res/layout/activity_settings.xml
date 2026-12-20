@@ -13,12 +13,13 @@
         android:background="@color/surface_card"
         android:elevation="2dp"
         app:navigationIcon="@drawable/ic_arrow_back"
-        app:title="Pengaturan Haris Launcher"
+        app:title="Pengaturan Harpa Launcher"
         app:titleTextColor="@color/text_primary" />
 
     <ScrollView
         android:layout_width="match_parent"
-        android:layout_height="match_parent">
+        android:layout_height="match_parent"
+        android:overScrollMode="never">
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -39,6 +40,16 @@
                 <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/switchSnapToGrid" android:layout_width="wrap_content" android:layout_height="wrap_content" />
             </LinearLayout>
 
+            <LinearLayout style="@style/SettingsRow">
+                <TextView style="@style/SettingsRowTitle" android:text="Jam &amp; Tanggal Bisa Digeser (Draggable)" />
+                <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/switchClockDraggable" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+            </LinearLayout>
+
+            <LinearLayout android:id="@+id/rowResetClockPos" style="@style/SettingsRow">
+                <TextView style="@style/SettingsRowTitle" android:text="Reset Posisi Jam &amp; Tanggal" />
+                <TextView android:id="@+id/valClockPos" style="@style/SettingsRowValue" android:text="Default" />
+            </LinearLayout>
+
             <LinearLayout style="@style/SettingsRowVertical">
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
                     <TextView style="@style/SettingsRowTitle" android:text="Icon Size" />
@@ -55,6 +66,11 @@
             <LinearLayout style="@style/SettingsRow">
                 <TextView style="@style/SettingsRowTitle" android:text="Tampilkan Label Ikon" />
                 <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/switchShowLabels" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+            </LinearLayout>
+
+            <LinearLayout style="@style/SettingsRow">
+                <TextView style="@style/SettingsRowTitle" android:text="Badge Notifikasi (Lingkaran Hijau + Angka)" />
+                <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/switchNotifBadges" android:layout_width="wrap_content" android:layout_height="wrap_content" />
             </LinearLayout>
 
             <LinearLayout style="@style/SettingsRow">
@@ -103,6 +119,11 @@
                 <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/switchDockEnabled" android:layout_width="wrap_content" android:layout_height="wrap_content" />
             </LinearLayout>
 
+            <LinearLayout style="@style/SettingsRow">
+                <TextView style="@style/SettingsRowTitle" android:text="Ikon Dock Bisa Digeser (Draggable)" />
+                <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/switchDockDraggable" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+            </LinearLayout>
+
             <LinearLayout android:id="@+id/rowDockPages" style="@style/SettingsRow">
                 <TextView style="@style/SettingsRowTitle" android:text="Dock Pages" />
                 <TextView android:id="@+id/valDockPages" style="@style/SettingsRowValue" android:text="1 halaman" />
@@ -138,7 +159,7 @@
 
             <LinearLayout android:id="@+id/rowSearchStyle" style="@style/SettingsRow">
                 <TextView style="@style/SettingsRowTitle" android:text="Search Bar Style" />
-                <TextView android:id="@+id/valSearchStyle" style="@style/SettingsRowValue" android:text="Nova" />
+                <TextView android:id="@+id/valSearchStyle" style="@style/SettingsRowValue" android:text="Pill" />
             </LinearLayout>
 
             <LinearLayout android:id="@+id/rowSearchBarPosition" style="@style/SettingsRow">
@@ -152,8 +173,13 @@
             </LinearLayout>
 
             <LinearLayout android:id="@+id/rowMyAppsGrid" style="@style/SettingsRow">
-                <TextView style="@style/SettingsRowTitle" android:text="My Apps Grid (Floating Popup)" />
+                <TextView style="@style/SettingsRowTitle" android:text="My Apps Grid" />
                 <TextView android:id="@+id/valMyAppsGrid" style="@style/SettingsRowValue" android:text="4 kolom" />
+            </LinearLayout>
+
+            <LinearLayout android:id="@+id/rowMyAppsPosition" style="@style/SettingsRow">
+                <TextView style="@style/SettingsRowTitle" android:text="Posisi Popup My Apps (Jangkauan Jempol)" />
+                <TextView android:id="@+id/valMyAppsPosition" style="@style/SettingsRowValue" android:text="Bawah" />
             </LinearLayout>
 
             <LinearLayout android:id="@+id/rowClockSize" style="@style/SettingsRow">
@@ -164,6 +190,14 @@
             <LinearLayout android:id="@+id/rowDateSize" style="@style/SettingsRow">
                 <TextView style="@style/SettingsRowTitle" android:text="Ukuran Tanggal Home" />
                 <TextView android:id="@+id/valDateSize" style="@style/SettingsRowValue" android:text="12 sp" />
+            </LinearLayout>
+
+            <!-- SEARCH & CUSTOM KEYWORDS -->
+            <TextView style="@style/SettingsSectionHeader" android:text="Pencarian &amp; Kata → Ikon" />
+
+            <LinearLayout android:id="@+id/rowCustomKeywords" style="@style/SettingsRow">
+                <TextView style="@style/SettingsRowTitle" android:text="Kata → Ikon Kustom (misal: chatgpt)" />
+                <TextView android:id="@+id/valCustomKeywords" style="@style/SettingsRowValue" android:text="0 kata" />
             </LinearLayout>
 
             <!-- GESTURES -->
@@ -240,8 +274,16 @@
                 android:layout_height="wrap_content"
                 android:orientation="vertical" />
 
-            <!-- BACKUP & RESTORE -->
-            <TextView style="@style/SettingsSectionHeader" android:text="Backup &amp; Restore" />
+            <!-- BACKUP & UPDATE -->
+            <TextView style="@style/SettingsSectionHeader" android:text="Backup, Restore &amp; Update" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="8dp"
+                android:text="Sebelum update/install ulang versi baru, wajib Export terlebih dahulu lalu Import kembali setelah selesai install agar layout &amp; pengaturan tetap sama."
+                android:textColor="@color/text_secondary"
+                android:textSize="12sp" />
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -254,7 +296,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="8dp"
                     android:layout_weight="1"
-                    android:text="Export Settings" />
+                    android:text="Export Backup" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnImportSettings"
@@ -262,8 +304,16 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="Import Settings" />
+                    android:text="Import Backup" />
             </LinearLayout>
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnCheckUpdateSettings"
+                style="@style/Widget.Material3.Button.TonalButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="Cek Update (Wajib Export Dulu)" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnResetDefaults"
@@ -278,7 +328,7 @@
 
             <LinearLayout android:id="@+id/rowAbout" style="@style/SettingsRow">
                 <TextView style="@style/SettingsRowTitle" android:text="Tentang Aplikasi" />
-                <TextView android:id="@+id/valAboutSummary" style="@style/SettingsRowValue" android:text="Haris Launcher v1.0.0 (1)" />
+                <TextView android:id="@+id/valAboutSummary" style="@style/SettingsRowValue" android:text="Harpa Launcher v1.0.0 (1)" />
             </LinearLayout>
 
             <View android:layout_width="match_parent" android:layout_height="32dp" />

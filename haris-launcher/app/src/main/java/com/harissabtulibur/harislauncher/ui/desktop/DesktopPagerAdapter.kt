@@ -2,6 +2,7 @@ package com.harissabtulibur.harislauncher.ui.desktop
 
 import android.content.ClipData
 import android.content.ClipDescription
+import android.graphics.drawable.Drawable
 import android.os.Build
 import android.view.DragEvent
 import android.view.GestureDetector
@@ -38,6 +39,8 @@ class DesktopPagerAdapter(
     private var iconSizePercent: Int = 100
     private var showLabels: Boolean = true
     private var snapToGrid: Boolean = true
+    private var badgesEnabled: Boolean = true
+    private var badgeCounts: Map<String, Int> = emptyMap()
 
     fun updateData(
         pages: List<List<DesktopItem>>,
@@ -56,19 +59,36 @@ class DesktopPagerAdapter(
         notifyDataSetChanged()
     }
 
+    fun updateBadges(counts: Map<String, Int>, enabled: Boolean) {
+        if (this.badgeCounts == counts && this.badgesEnabled == enabled) return
+        this.badgeCounts = counts
+        this.badgesEnabled = enabled
+        notifyItemRangeChanged(0, itemCount, PAYLOAD_BADGE)
+    }
+
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): PageViewHolder {
         val view = LayoutInflater.from(parent.context).inflate(R.layout.page_desktop_grid, parent, false)
         return PageViewHolder(view)
     }
 
     override fun onBindViewHolder(holder: PageViewHolder, position: Int) {
-        holder.bind(pages[position], position)
+        holder.bind(pages[position])
+    }
+
+    override fun onBindViewHolder(holder: PageViewHolder, position: Int, payloads: MutableList<Any>) {
+        if (payloads.isNotEmpty() && payloads.all { it == PAYLOAD_BADGE }) {
+            holder.refreshBadges()
+            return
+        }
+        holder.bind(pages[position])
     }
 
     override fun getItemCount(): Int = pages.size
 
     inner class PageViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
         private val recyclerView: RecyclerView = itemView.findViewById(R.id.desktopGridRecyclerView)
+        private val gridAdapter = DesktopGridAdapter()
+        private var currentCols = -1
         private var lastTouchRawX = -1f
         private var lastTouchRawY = -1f
 
@@ -96,6 +116,9 @@ class DesktopPagerAdapter(
 
         init {
             recyclerView.setHasFixedSize(true)
+            recyclerView.itemAnimator = null
+            recyclerView.overScrollMode = View.OVER_SCROLL_NEVER
+            recyclerView.adapter = gridAdapter
             recyclerView.addOnItemTouchListener(touchListener)
             itemView.setOnLongClickListener {
                 it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
@@ -104,27 +127,51 @@ class DesktopPagerAdapter(
             }
         }
 
-        fun bind(items: List<DesktopItem>, pageIndex: Int) {
-            recyclerView.layoutManager = GridLayoutManager(itemView.context, columns)
-            val adapter = DesktopGridAdapter(items, pageIndex)
-            recyclerView.adapter = adapter
-            recyclerView.post {
-                val h = recyclerView.height - recyclerView.paddingTop - recyclerView.paddingBottom
-                if (h > 0) {
-                    adapter.updateRowHeight((h / rows).coerceIn(dp(64), dp(116)))
+        fun bind(items: List<DesktopItem>) {
+            // Reuse LayoutManager & Adapter to eliminate scroll jank and GC churn!
+            if (currentCols != columns || recyclerView.layoutManager == null) {
+                currentCols = columns
+                recyclerView.layoutManager = GridLayoutManager(itemView.context, columns)
+            }
+            gridAdapter.submitItems(items)
+            val h = recyclerView.height - recyclerView.paddingTop - recyclerView.paddingBottom
+            if (h > 0) {
+                gridAdapter.updateRowHeight((h / rows).coerceIn(dp(64), dp(116)))
+            } else {
+                recyclerView.post {
+                    val measuredH = recyclerView.height - recyclerView.paddingTop - recyclerView.paddingBottom
+                    if (measuredH > 0) {
+                        gridAdapter.updateRowHeight((measuredH / rows).coerceIn(dp(64), dp(116)))
+                    }
                 }
             }
+        }
+
+        fun refreshBadges() {
+            gridAdapter.refreshVisibleBadges()
         }
 
         private fun dp(v: Int): Int = (v * itemView.resources.displayMetrics.density).toInt()
     }
 
-    private inner class DesktopGridAdapter(
-        private val items: List<DesktopItem>,
-        private val pageIndex: Int
-    ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+    private inner class DesktopGridAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
+        private var items: List<DesktopItem> = emptyList()
         private var rowHeightPx: Int = 0
+
+        fun submitItems(newItems: List<DesktopItem>) {
+            this.items = newItems
+            notifyDataSetChanged()
+        }
+
+        fun refreshVisibleBadges() {
+            for (i in items.indices) {
+                when (items[i]) {
+                    is DesktopItem.SingleApp, is DesktopItem.Folder -> notifyItemChanged(i, PAYLOAD_BADGE)
+                    else -> Unit
+                }
+            }
+        }
 
         fun updateRowHeight(px: Int) {
             if (px > 0 && px != rowHeightPx) {
@@ -157,8 +204,10 @@ class DesktopPagerAdapter(
 
         override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
             if (rowHeightPx > 0) {
-                holder.itemView.layoutParams = holder.itemView.layoutParams?.apply {
-                    height = rowHeightPx
+                val lp = holder.itemView.layoutParams
+                if (lp != null && lp.height != rowHeightPx) {
+                    lp.height = rowHeightPx
+                    holder.itemView.layoutParams = lp
                 }
             }
             when (val entry = items[position]) {
@@ -167,6 +216,18 @@ class DesktopPagerAdapter(
                 is DesktopItem.ActivityShortcut -> (holder as ShortcutViewHolder).bind(entry.shortcut, entry.icon)
                 is DesktopItem.Folder -> (holder as FolderViewHolder).bind(entry.folder, entry.apps)
             }
+        }
+
+        override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int, payloads: MutableList<Any>) {
+            if (payloads.isNotEmpty() && payloads.all { it == PAYLOAD_BADGE }) {
+                when (val entry = items[position]) {
+                    is DesktopItem.SingleApp -> (holder as AppViewHolder).bindBadge(entry.app.packageName)
+                    is DesktopItem.Folder -> (holder as FolderViewHolder).bindBadge(entry.apps)
+                    else -> Unit
+                }
+                return
+            }
+            onBindViewHolder(holder, position)
         }
 
         override fun getItemCount(): Int = items.size
@@ -187,29 +248,23 @@ class DesktopPagerAdapter(
 
         fun bind(slotIndex: Int) {
             highlight.visibility = View.INVISIBLE
-
-            // Long-press on empty grid cell opens GTA 5 Radial HUD right at the touch point!
             itemView.setOnLongClickListener { view ->
                 view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                 onEmptyLongClick(touchRawX, touchRawY)
                 true
             }
-
             itemView.setOnDragListener { _, event ->
                 when (event.action) {
                     DragEvent.ACTION_DRAG_STARTED ->
                         event.clipDescription?.hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN) == true
-
                     DragEvent.ACTION_DRAG_ENTERED -> {
                         if (snapToGrid) highlight.visibility = View.VISIBLE
                         true
                     }
-
                     DragEvent.ACTION_DRAG_EXITED -> {
                         highlight.visibility = View.INVISIBLE
                         true
                     }
-
                     DragEvent.ACTION_DROP -> {
                         highlight.visibility = View.INVISIBLE
                         val key = event.clipData?.getItemAt(0)?.text?.toString()
@@ -218,12 +273,10 @@ class DesktopPagerAdapter(
                         }
                         true
                     }
-
                     DragEvent.ACTION_DRAG_ENDED -> {
                         highlight.visibility = View.INVISIBLE
                         true
                     }
-
                     else -> true
                 }
             }
@@ -233,23 +286,30 @@ class DesktopPagerAdapter(
     private inner class AppViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
         private val iconView: ImageView = itemView.findViewById(R.id.appIcon)
         private val labelView: TextView = itemView.findViewById(R.id.appLabel)
+        private val badgeView: TextView = itemView.findViewById(R.id.notifBadge)
+        private var lastScaledPx: Int = -1
 
         fun bind(app: AppInfo) {
             val basePx = (48 * itemView.resources.displayMetrics.density).toInt()
             val scaled = (basePx * (iconSizePercent / 100f)).toInt()
-            iconView.layoutParams = iconView.layoutParams.apply {
-                width = scaled
-                height = scaled
+            if (scaled != lastScaledPx) {
+                lastScaledPx = scaled
+                val lp = iconView.layoutParams
+                lp.width = scaled
+                lp.height = scaled
+                iconView.layoutParams = lp
             }
             iconView.setImageDrawable(app.icon)
             labelView.text = app.label
-            labelView.visibility = if (showLabels) View.VISIBLE else View.GONE
+            val vis = if (showLabels) View.VISIBLE else View.GONE
+            if (labelView.visibility != vis) labelView.visibility = vis
+            bindBadge(app.packageName)
 
             itemView.setOnClickListener { onAppClick(app) }
             itemView.setOnLongClickListener { view ->
                 view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                 val clip = ClipData(
-                    "haris_app",
+                    "harpa_app",
                     arrayOf(ClipDescription.MIMETYPE_TEXT_PLAIN),
                     ClipData.Item(app.packageName)
                 )
@@ -267,19 +327,16 @@ class DesktopPagerAdapter(
                 when (event.action) {
                     DragEvent.ACTION_DRAG_STARTED ->
                         event.clipDescription?.hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN) == true
-
                     DragEvent.ACTION_DRAG_ENTERED -> {
-                        v.animate().scaleX(1.16f).scaleY(1.16f).setDuration(110).start()
+                        v.alpha = 0.72f
                         true
                     }
-
                     DragEvent.ACTION_DRAG_EXITED -> {
-                        v.animate().scaleX(1f).scaleY(1f).setDuration(110).start()
+                        v.alpha = 1f
                         true
                     }
-
                     DragEvent.ACTION_DROP -> {
-                        v.animate().scaleX(1f).scaleY(1f).setDuration(90).start()
+                        v.alpha = 1f
                         val sourcePkg = event.clipData?.getItemAt(0)?.text?.toString()
                         if (!sourcePkg.isNullOrBlank() && sourcePkg != app.packageName && !sourcePkg.startsWith("folder_")) {
                             onMergeIntoFolder(sourcePkg, app.packageName)
@@ -288,14 +345,22 @@ class DesktopPagerAdapter(
                         }
                         true
                     }
-
                     DragEvent.ACTION_DRAG_ENDED -> {
-                        v.animate().scaleX(1f).scaleY(1f).setDuration(90).start()
+                        v.alpha = 1f
                         true
                     }
-
                     else -> true
                 }
+            }
+        }
+
+        fun bindBadge(packageName: String) {
+            val count = if (badgesEnabled) badgeCounts[packageName] ?: 0 else 0
+            if (count > 0) {
+                badgeView.text = if (count > 99) "99+" else count.toString()
+                if (badgeView.visibility != View.VISIBLE) badgeView.visibility = View.VISIBLE
+            } else if (badgeView.visibility != View.GONE) {
+                badgeView.visibility = View.GONE
             }
         }
     }
@@ -303,21 +368,24 @@ class DesktopPagerAdapter(
     private inner class ShortcutViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
         private val iconView: ImageView = itemView.findViewById(R.id.appIcon)
         private val labelView: TextView = itemView.findViewById(R.id.appLabel)
+        private val badgeView: TextView = itemView.findViewById(R.id.notifBadge)
+        private var lastScaledPx: Int = -1
 
-        fun bind(shortcut: PinnedActivityItem, icon: android.graphics.drawable.Drawable?) {
+        fun bind(shortcut: PinnedActivityItem, icon: Drawable?) {
             val basePx = (48 * itemView.resources.displayMetrics.density).toInt()
             val scaled = (basePx * (iconSizePercent / 100f)).toInt()
-            iconView.layoutParams = iconView.layoutParams.apply {
-                width = scaled
-                height = scaled
+            if (scaled != lastScaledPx) {
+                lastScaledPx = scaled
+                val lp = iconView.layoutParams
+                lp.width = scaled
+                lp.height = scaled
+                iconView.layoutParams = lp
             }
-            if (icon != null) {
-                iconView.setImageDrawable(icon)
-            } else {
-                iconView.setImageResource(R.drawable.ic_layers)
-            }
+            if (icon != null) iconView.setImageDrawable(icon)
+            else iconView.setImageResource(R.drawable.ic_layers)
             labelView.text = shortcut.label
             labelView.visibility = if (showLabels) View.VISIBLE else View.GONE
+            badgeView.visibility = View.GONE
 
             itemView.setOnClickListener { onShortcutClick(shortcut) }
             itemView.setOnLongClickListener { view ->
@@ -337,13 +405,18 @@ class DesktopPagerAdapter(
             itemView.findViewById(R.id.folderMini4)
         )
         private val labelView: TextView = itemView.findViewById(R.id.folderLabel)
+        private val badgeView: TextView = itemView.findViewById(R.id.folderNotifBadge)
+        private var lastScaledPx: Int = -1
 
         fun bind(folder: DesktopFolder, apps: List<AppInfo>) {
             val basePx = (48 * itemView.resources.displayMetrics.density).toInt()
             val scaled = (basePx * (iconSizePercent / 100f)).toInt()
-            previewGrid.layoutParams = previewGrid.layoutParams.apply {
-                width = scaled
-                height = scaled
+            if (scaled != lastScaledPx) {
+                lastScaledPx = scaled
+                val lp = previewGrid.layoutParams
+                lp.width = scaled
+                lp.height = scaled
+                previewGrid.layoutParams = lp
             }
             miniIcons.forEachIndexed { idx, img ->
                 val app = apps.getOrNull(idx)
@@ -356,12 +429,13 @@ class DesktopPagerAdapter(
             }
             labelView.text = folder.name
             labelView.visibility = if (showLabels) View.VISIBLE else View.GONE
+            bindBadge(apps)
 
             itemView.setOnClickListener { onFolderClick(folder, apps) }
             itemView.setOnLongClickListener { view ->
                 view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                 val clip = ClipData(
-                    "haris_folder",
+                    "harpa_folder",
                     arrayOf(ClipDescription.MIMETYPE_TEXT_PLAIN),
                     ClipData.Item(folder.id)
                 )
@@ -379,23 +453,19 @@ class DesktopPagerAdapter(
                 when (event.action) {
                     DragEvent.ACTION_DRAG_STARTED ->
                         event.clipDescription?.hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN) == true
-
                     DragEvent.ACTION_DRAG_ENTERED -> {
-                        v.animate().scaleX(1.16f).scaleY(1.16f).setDuration(110).start()
+                        v.alpha = 0.72f
                         true
                     }
-
                     DragEvent.ACTION_DRAG_EXITED -> {
-                        v.animate().scaleX(1f).scaleY(1f).setDuration(110).start()
+                        v.alpha = 1f
                         true
                     }
-
                     DragEvent.ACTION_DROP -> {
-                        v.animate().scaleX(1f).scaleY(1f).setDuration(90).start()
+                        v.alpha = 1f
                         val sourceKey = event.clipData?.getItemAt(0)?.text?.toString()
                         val targetPkg = folder.packageNames.firstOrNull()
                         if (sourceKey == folder.id) {
-                            // Long-press released in place opens Folder Edit menu (rename, manage, dissolve, delete)!
                             onFolderLongClick(folder, apps)
                         } else if (!sourceKey.isNullOrBlank() &&
                             !targetPkg.isNullOrBlank() &&
@@ -406,14 +476,22 @@ class DesktopPagerAdapter(
                         }
                         true
                     }
-
                     DragEvent.ACTION_DRAG_ENDED -> {
-                        v.animate().scaleX(1f).scaleY(1f).setDuration(90).start()
+                        v.alpha = 1f
                         true
                     }
-
                     else -> true
                 }
+            }
+        }
+
+        fun bindBadge(apps: List<AppInfo>) {
+            val total = if (badgesEnabled) apps.sumOf { badgeCounts[it.packageName] ?: 0 } else 0
+            if (total > 0) {
+                badgeView.text = if (total > 99) "99+" else total.toString()
+                if (badgeView.visibility != View.VISIBLE) badgeView.visibility = View.VISIBLE
+            } else if (badgeView.visibility != View.GONE) {
+                badgeView.visibility = View.GONE
             }
         }
     }
@@ -423,5 +501,6 @@ class DesktopPagerAdapter(
         private const val TYPE_APP = 1
         private const val TYPE_FOLDER = 2
         private const val TYPE_SHORTCUT = 3
+        private const val PAYLOAD_BADGE = "badge"
     }
 }

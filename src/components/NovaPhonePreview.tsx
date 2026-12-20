@@ -54,11 +54,13 @@ import {
   INITIAL_APPS,
   INITIAL_CONTACTS,
   INITIAL_INDEXED_FILES,
+  INITIAL_UNREAD_BADGES,
   MOCK_WIDGETS,
   NOVA_ACTIONS,
   SEARCH_FILTERS,
   SYSTEM_SETTING_MAP,
   WALLPAPERS,
+  type CustomSearchKeyword,
   type LauncherConfig,
   type MockActivityEntry,
   type MockApp,
@@ -86,7 +88,7 @@ const HUD_WEDGES = [
   { id: 'search', label: 'Search', subtitle: 'Cari Cepat', color: '#34D399' },
   { id: 'my_apps', label: 'My Apps', subtitle: 'Grid Popup', color: '#FBBF24' },
   { id: 'wallpaper', label: 'Wallpaper', subtitle: 'Ganti Latar', color: '#F472B6' },
-  { id: 'nova_actions', label: 'Actions', subtitle: 'Aksi Cepat', color: '#FB923C' },
+  { id: 'quick_actions', label: 'Quick', subtitle: 'Aksi Cepat', color: '#FB923C' },
 ] as const;
 
 type CommandPrefix =
@@ -99,10 +101,22 @@ type CommandPrefix =
   | 'gmail'
   | 'maps'
   | 'spotify'
-  | 'playstore';
+  | 'playstore'
+  | `custom:${string}`;
 
-function parseCommandPrefix(raw: string): { cmd: CommandPrefix; rest: string } | null {
+function parseCommandPrefix(
+  raw: string,
+  customKeywords: CustomSearchKeyword[] = []
+): { cmd: CommandPrefix; rest: string } | null {
   const lower = raw.toLowerCase();
+  for (const ck of customKeywords) {
+    const kw = ck.keyword.trim().toLowerCase();
+    if (!kw) continue;
+    const prefix = `${kw} `;
+    if (lower.startsWith(prefix)) {
+      return { cmd: `custom:${kw}`, rest: raw.slice(prefix.length) };
+    }
+  }
   const list: [string, CommandPrefix][] = [
     ['youtube ', 'youtube'],
     ['yt ', 'youtube'],
@@ -128,7 +142,27 @@ function parseCommandPrefix(raw: string): { cmd: CommandPrefix; rest: string } |
   return null;
 }
 
-function renderCommandBadge(cmd: CommandPrefix) {
+function renderCommandBadge(cmd: CommandPrefix, customKeywords: CustomSearchKeyword[] = []) {
+  if (cmd.startsWith('custom:')) {
+    const kw = cmd.slice(7);
+    const found = customKeywords.find((c) => c.keyword.toLowerCase() === kw);
+    const app = found ? INITIAL_APPS.find((a) => a.packageName === found.packageName) : null;
+    if (app) {
+      return (
+        <span
+          className="w-6 h-6 rounded-md text-white flex items-center justify-center shrink-0"
+          style={{ backgroundColor: app.color }}
+        >
+          {renderAppIcon(app.iconKey, 'w-3.5 h-3.5')}
+        </span>
+      );
+    }
+    return (
+      <span className="w-6 h-6 rounded-md bg-[#2563EB] text-white flex items-center justify-center shrink-0 font-bold text-[10px]">
+        {kw.slice(0, 2).toUpperCase()}
+      </span>
+    );
+  }
   switch (cmd) {
     case 'youtube':
       return <span className="w-6 h-6 rounded-md bg-red-600 text-white flex items-center justify-center shrink-0"><Play className="w-3.5 h-3.5 fill-current" /></span>;
@@ -346,10 +380,24 @@ export function NovaPhonePreview({
   const [selectedActivity, setSelectedActivity] = useState<MockActivityEntry | null>(null);
   const [pinnedShortcuts, setPinnedShortcuts] = useState<{ id: string; label: string; packageName: string; activityName: string }[]>([]);
 
-  // Individual Clock & Date resize
+  // Individual Clock & Date resize + draggable offset
   const [clockSizePx, setClockSizePx] = useState(26);
   const [dateSizePx, setDateSizePx] = useState(11);
   const [resizingTarget, setResizingTarget] = useState<'clock' | 'date' | null>(null);
+  const clockDragRef = useRef<{ startX: number; startY: number; origX: number; origY: number; moved: boolean } | null>(null);
+
+  // Green unread notification badges
+  const [unreadBadges, setUnreadBadges] = useState<Record<string, number>>(INITIAL_UNREAD_BADGES);
+
+  // Dock drag-to-reorder
+  const [draggedDockPkg, setDraggedDockPkg] = useState<string | null>(null);
+
+  // Custom keyword -> app icon manager + mandatory export update check modal
+  const [showCustomKwModal, setShowCustomKwModal] = useState(false);
+  const [newKwText, setNewKwText] = useState('');
+  const [newKwPkg, setNewKwPkg] = useState('com.android.chrome');
+  const [newKwUrl, setNewKwUrl] = useState('');
+  const [showUpdateExportModal, setShowUpdateExportModal] = useState(false);
 
   // Dialogs & sheets
   const [openFolderId, setOpenFolderId] = useState<string | null>(null);
@@ -367,7 +415,7 @@ export function NovaPhonePreview({
   useEffect(() => {
     if (screen !== 'search') return;
     setIsSearching(true);
-    const t = setTimeout(() => setIsSearching(false), 180);
+    const t = setTimeout(() => setIsSearching(false), 120);
     return () => clearTimeout(t);
   }, [searchQuery, activeFilter, activeCommand, screen]);
 
@@ -386,14 +434,29 @@ export function NovaPhonePreview({
 
   const notify = (msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 2400);
+    setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 2200);
   };
 
-  const trackAndOpenApp = (app: MockApp, mode: 'Normal' | 'Split Screen' | 'Floating' = 'Normal') => {
+  const renderGreenBadge = (count: number) => {
+    if (!config.notificationBadgesEnabled || count <= 0) return null;
+    return (
+      <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-[#16A34A] text-white text-[9px] font-bold flex items-center justify-center border border-white leading-none shadow-sm pointer-events-none tabular-nums">
+        {count > 99 ? '99+' : count}
+      </span>
+    );
+  };
+
+  const trackAndOpenApp = (app: MockApp, mode: 'Normal' | 'Split Screen' = 'Normal') => {
     setLaunchCounts((prev) => ({
       ...prev,
       [app.packageName]: (prev[app.packageName] || 0) + 1,
     }));
+    setUnreadBadges((prev) => {
+      if (!prev[app.packageName]) return prev;
+      const next = { ...prev };
+      delete next[app.packageName];
+      return next;
+    });
     notify(mode === 'Normal' ? `Membuka ${app.label}...` : `Membuka ${app.label} (${mode})`);
   };
 
@@ -518,7 +581,7 @@ export function NovaPhonePreview({
       next[newId] = slot;
       return next;
     });
-    notify('Aplikasi digabungkan ke folder (Nova Folder)');
+    notify('Aplikasi digabungkan ke folder');
   };
 
   const openFolderDialog = (folder: DesktopFolder) => {
@@ -677,7 +740,7 @@ export function NovaPhonePreview({
       case 'search': setActiveCommand(null); setActiveFilter('Semua'); setScreen('search'); break;
       case 'my_apps': setShowMyAppsModal(true); break;
       case 'wallpaper': setShowWallpaperPicker(true); break;
-      case 'nova_actions':
+      case 'quick_actions':
         setSearchQuery('toggle');
         setActiveCommand(null);
         setActiveFilter('Semua');
@@ -689,7 +752,12 @@ export function NovaPhonePreview({
   const handleSearchSubmit = (raw: string) => {
     const q = raw.trim();
     if (activeCommand && q) {
-      if (activeCommand === 'youtube') {
+      if (activeCommand.startsWith('custom:')) {
+        const kw = activeCommand.slice(7);
+        const ck = config.customSearchKeywords.find((c) => c.keyword.toLowerCase() === kw);
+        const app = ck ? INITIAL_APPS.find((a) => a.packageName === ck.packageName) : null;
+        notify(`Buka ${app?.label || kw}: "${q}"`);
+      } else if (activeCommand === 'youtube') {
         notify(`YouTube Search: "${q}"`);
       } else if (activeCommand === 'whatsapp') {
         notify(`WhatsApp Chat: "${q}"`);
@@ -733,7 +801,18 @@ export function NovaPhonePreview({
 
     const smartIntents: { id: string; title: string; subtitle: string; type: CommandPrefix; query: string }[] = [];
     if (activeCommand && q) {
-      if (activeCommand === 'youtube') {
+      if (activeCommand.startsWith('custom:')) {
+        const kw = activeCommand.slice(7);
+        const ck = config.customSearchKeywords.find((c) => c.keyword.toLowerCase() === kw);
+        const app = ck ? INITIAL_APPS.find((a) => a.packageName === ck.packageName) : null;
+        smartIntents.push({
+          id: `cmd_custom_${kw}`,
+          title: `Cari di ${app?.label || kw}: ${searchQuery.trim()}`,
+          subtitle: ck?.urlTemplate ? `Template: ${ck.urlTemplate}` : 'Buka aplikasi kustom langsung',
+          type: activeCommand,
+          query: searchQuery.trim(),
+        });
+      } else if (activeCommand === 'youtube') {
         smartIntents.push({ id: 'cmd_yt', title: `Cari di YouTube: ${searchQuery.trim()}`, subtitle: 'Tekan Enter untuk langsung buka YouTube & search', type: 'youtube', query: searchQuery.trim() });
       } else if (activeCommand === 'whatsapp') {
         smartIntents.push({ id: 'cmd_wa', title: `Chat / Cari WhatsApp: ${searchQuery.trim()}`, subtitle: 'Buka percakapan langsung di WhatsApp', type: 'whatsapp', query: searchQuery.trim() });
@@ -837,7 +916,7 @@ export function NovaPhonePreview({
       matchedFiles.length > 0;
 
     return { smartIntents, actions, apps, activities, contacts, settings, files: matchedFiles, hasAny };
-  }, [searchQuery, activeFilter, activeCommand, config.fileSearchEnabled, files]);
+  }, [searchQuery, activeFilter, activeCommand, config.fileSearchEnabled, config.customSearchKeywords, files]);
 
   const drawerAppsFiltered = useMemo(() => {
     const q = drawerQuery.trim().toLowerCase();
@@ -848,14 +927,14 @@ export function NovaPhonePreview({
   }, [drawerQuery, visibleApps]);
 
   const handleExportJson = () => {
-    const blob = new Blob([JSON.stringify(config, null, 2)], { type: 'application/json' });
+    const blob = new Blob([JSON.stringify({ ...config, version: 2 }, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'haris-launcher-backup.json';
+    a.download = 'harpa-launcher-backup.json';
     a.click();
     URL.revokeObjectURL(url);
-    notify('Diekspor: haris-launcher-backup.json');
+    notify('Diekspor: harpa-launcher-backup.json');
   };
 
   const handleImportFile = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -940,19 +1019,19 @@ export function NovaPhonePreview({
 
   const drawerBgStyle =
     config.drawerBackground === 'putih'
-      ? 'bg-slate-50/95 text-slate-900'
+      ? 'bg-slate-50/96 text-slate-900'
       : config.drawerBackground === 'hitam'
       ? 'bg-[#0B0F17]/98 text-white'
       : config.drawerBackground === 'transparan'
-      ? 'bg-[#0F172A]/60 backdrop-blur-sm text-white'
-      : 'bg-[#111827]/82 backdrop-blur-xl text-white';
+      ? 'bg-[#0F172A]/72 text-white'
+      : 'bg-[#111827]/88 text-white';
 
   const dockBgStyle =
     config.dockBackground === 'none'
       ? 'bg-transparent'
       : config.dockBackground === 'rect'
-      ? 'bg-black/35 backdrop-blur-md rounded-md'
-      : 'bg-black/35 backdrop-blur-md rounded-3xl';
+      ? 'bg-black/40 rounded-md'
+      : 'bg-black/40 rounded-3xl';
 
   const timeString = new Date().toLocaleTimeString('id-ID', {
     hour: '2-digit',
@@ -1086,26 +1165,63 @@ export function NovaPhonePreview({
               {/* Top Search Bar slot */}
               {config.searchBarPosition === 'top' && renderSearchBarPill()}
 
-              {/* Resizable Compact Clock & Date Strip (long-press / right-click to resize individually!) */}
-              <div className="px-4 pt-1 pb-0.5 flex items-baseline gap-2">
+              {/* Draggable & Resizable Compact Clock & Date Strip */}
+              <div
+                className={`px-4 pt-1 pb-0.5 flex items-baseline gap-2 w-fit max-w-full ${
+                  config.homeClockDraggable ? 'cursor-grab active:cursor-grabbing' : ''
+                }`}
+                style={{
+                  transform: `translate(${config.homeClockOffsetX}px, ${config.homeClockOffsetY}px)`,
+                }}
+                onPointerDown={(e) => {
+                  if (!config.homeClockDraggable) return;
+                  e.stopPropagation();
+                  clockDragRef.current = {
+                    startX: e.clientX,
+                    startY: e.clientY,
+                    origX: config.homeClockOffsetX,
+                    origY: config.homeClockOffsetY,
+                    moved: false,
+                  };
+                  (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+                }}
+                onPointerMove={(e) => {
+                  const st = clockDragRef.current;
+                  if (!st) return;
+                  const dx = e.clientX - st.startX;
+                  const dy = e.clientY - st.startY;
+                  if (Math.hypot(dx, dy) > 6) st.moved = true;
+                  if (st.moved) {
+                    const nextX = Math.max(-24, Math.min(180, Math.round(st.origX + dx)));
+                    const nextY = Math.max(-16, Math.min(360, Math.round(st.origY + dy)));
+                    onChangeConfig({ ...config, homeClockOffsetX: nextX, homeClockOffsetY: nextY });
+                  }
+                }}
+                onPointerUp={() => {
+                  clockDragRef.current = null;
+                }}
+                title={config.homeClockDraggable ? 'Geser untuk pindah posisi · Ketuk untuk ubah ukuran' : 'Ketuk untuk ubah ukuran'}
+              >
                 <button
-                  onClick={() => setResizingTarget('clock')}
+                  onClick={() => {
+                    if (!clockDragRef.current?.moved) setResizingTarget('clock');
+                  }}
                   onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); setResizingTarget('clock'); }}
-                  title="Ketuk / tahan untuk ubah ukuran Jam"
-                  className="leading-none font-light text-white tracking-tight tabular-nums icon-label-shadow hover:opacity-85 transition-opacity"
+                  className="leading-none font-light text-white tracking-tight tabular-nums icon-label-shadow"
                   style={{ fontSize: `${clockSizePx}px` }}
                 >
                   {timeString}
                 </button>
                 <button
-                  onClick={() => setResizingTarget('date')}
+                  onClick={() => {
+                    if (!clockDragRef.current?.moved) setResizingTarget('date');
+                  }}
                   onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); setResizingTarget('date'); }}
-                  title="Ketuk / tahan untuk ubah ukuran Tanggal"
-                  className="text-white/90 truncate icon-label-shadow hover:opacity-85 transition-opacity"
+                  className="text-white/90 truncate icon-label-shadow"
                   style={{ fontSize: `${dateSizePx}px` }}
                 >
                   {Object.keys(homePlacements).length === 0 && folders.length === 0
-                    ? 'Home kosong · Tahan & geser GTA HUD'
+                    ? 'Geser jam · Tahan area kosong'
                     : `Minggu, 20 Des · ${config.desktopGrid}`}
                 </button>
               </div>
@@ -1182,8 +1298,8 @@ export function NovaPhonePreview({
                         title="Ketuk untuk buka, klik kanan untuk edit/ubah nama folder"
                       >
                         <div
-                          className={`grid grid-cols-2 gap-1 p-1.5 rounded-2xl bg-slate-900/55 border border-white/35 backdrop-blur-md transition-transform ${
-                            isOver ? 'scale-110 ring-2 ring-[#38BDF8]' : 'group-active:scale-95'
+                          className={`relative grid grid-cols-2 gap-1 p-1.5 rounded-2xl bg-slate-900/65 border border-white/35 ${
+                            isOver ? 'ring-2 ring-[#38BDF8]' : ''
                           }`}
                           style={{
                             width: Math.min(scaledPx, 48),
@@ -1199,6 +1315,9 @@ export function NovaPhonePreview({
                               {renderAppIcon(fa.iconKey, 'w-2.5 h-2.5')}
                             </div>
                           ))}
+                          {renderGreenBadge(
+                            item.apps.reduce((sum, fa) => sum + (unreadBadges[fa.packageName] || 0), 0)
+                          )}
                         </div>
                         {config.showLabels && (
                           <span
@@ -1284,8 +1403,8 @@ export function NovaPhonePreview({
                       title="Drag ke kotak kosong (Snap) atau ke ikon lain (Folder)"
                     >
                       <div
-                        className={`${iconRadiusClass} flex items-center justify-center shadow-md transition-transform ${
-                          isOver ? 'scale-115 ring-2 ring-[#38BDF8]' : 'group-active:scale-95'
+                        className={`relative ${iconRadiusClass} flex items-center justify-center shadow-md ${
+                          isOver ? 'ring-2 ring-[#38BDF8]' : ''
                         }`}
                         style={{
                           backgroundColor: app.color,
@@ -1294,6 +1413,7 @@ export function NovaPhonePreview({
                         }}
                       >
                         {renderAppIcon(app.iconKey)}
+                        {renderGreenBadge(unreadBadges[app.packageName] || 0)}
                       </div>
                       {config.showLabels && (
                         <span
@@ -1349,17 +1469,46 @@ export function NovaPhonePreview({
                     {dockApps.map((app) => (
                       <button
                         key={app.packageName}
+                        draggable={config.dockDraggable}
+                        onDragStart={(e) => {
+                          if (!config.dockDraggable) return;
+                          setDraggedDockPkg(app.packageName);
+                          e.dataTransfer.setData('text/dock', app.packageName);
+                        }}
+                        onDragOver={(e) => {
+                          if (config.dockDraggable && draggedDockPkg) e.preventDefault();
+                        }}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          const src = e.dataTransfer.getData('text/dock') || draggedDockPkg;
+                          if (src && src !== app.packageName && config.dockDraggable) {
+                            setDockPkgs((prev) => {
+                              const next = [...prev];
+                              const fromIdx = next.indexOf(src);
+                              const toIdx = next.indexOf(app.packageName);
+                              if (fromIdx === -1 || toIdx === -1) return prev;
+                              next.splice(fromIdx, 1);
+                              next.splice(toIdx, 0, src);
+                              return next;
+                            });
+                            notify('Urutan Dock diperbarui');
+                          }
+                          setDraggedDockPkg(null);
+                        }}
+                        onDragEnd={() => setDraggedDockPkg(null)}
                         onClick={() => trackAndOpenApp(app)}
                         onContextMenu={(e) => {
                           e.preventDefault();
                           e.stopPropagation();
                           setSelectedAppMenu(app);
                         }}
-                        className="shrink-0 flex items-center justify-center active:scale-95 transition-transform"
-                        title={`${app.label} (${dockApps.length}/7)`}
+                        className={`shrink-0 flex items-center justify-center ${
+                          config.dockDraggable ? 'cursor-grab active:cursor-grabbing' : ''
+                        }`}
+                        title={`${app.label} (${dockApps.length}/7)${config.dockDraggable ? ' · Drag untuk urutkan' : ''}`}
                       >
                         <div
-                          className={`${iconRadiusClass} flex items-center justify-center shadow transition-all`}
+                          className={`relative ${iconRadiusClass} flex items-center justify-center shadow`}
                           style={{
                             backgroundColor: app.color,
                             width: dockAutoIconSize,
@@ -1367,6 +1516,7 @@ export function NovaPhonePreview({
                           }}
                         >
                           {renderAppIcon(app.iconKey, dockSlotCount >= 7 ? 'w-4 h-4' : 'w-5 h-5')}
+                          {renderGreenBadge(unreadBadges[app.packageName] || 0)}
                         </div>
                       </button>
                     ))}
@@ -1579,10 +1729,11 @@ export function NovaPhonePreview({
                             e.preventDefault();
                             setSelectedAppMenu(app);
                           }}
-                          className="flex flex-col items-center gap-1 active:scale-95 transition-transform"
+                          className="flex flex-col items-center gap-1"
                         >
-                          <div className={`w-10 h-10 ${iconRadiusClass} flex items-center justify-center shadow`} style={{ backgroundColor: app.color }}>
+                          <div className={`relative w-10 h-10 ${iconRadiusClass} flex items-center justify-center shadow`} style={{ backgroundColor: app.color }}>
                             {renderAppIcon(app.iconKey)}
+                            {renderGreenBadge(unreadBadges[app.packageName] || 0)}
                           </div>
                           {config.showLabels && (
                             <span className="text-[10px] leading-tight truncate max-w-full px-0.5">{app.label}</span>
@@ -1614,7 +1765,7 @@ export function NovaPhonePreview({
               </div>
 
               <div className="py-2 text-center text-[10.5px] opacity-65 border-t border-current/10 tabular-nums">
-                Haris Launcher · v1.0.0 (1)
+                Harpa Launcher · v1.0.0 (1)
               </div>
             </div>
           )}
@@ -1639,7 +1790,7 @@ export function NovaPhonePreview({
                       title="Hapus ikon perintah"
                       className="shrink-0"
                     >
-                      {renderCommandBadge(activeCommand)}
+                      {renderCommandBadge(activeCommand, config.customSearchKeywords)}
                     </button>
                   )}
                   <input
@@ -1649,7 +1800,7 @@ export function NovaPhonePreview({
                     onChange={(e) => {
                       const val = e.target.value;
                       if (!activeCommand) {
-                        const parsed = parseCommandPrefix(val);
+                        const parsed = parseCommandPrefix(val, config.customSearchKeywords);
                         if (parsed) {
                           setActiveCommand(parsed.cmd);
                           setSearchQuery(parsed.rest);
@@ -1719,7 +1870,7 @@ export function NovaPhonePreview({
                         className="w-full p-2.5 rounded-xl bg-white dark:bg-[#111827] border border-[#2563EB]/30 flex items-center gap-2.5 text-left hover:bg-slate-50 dark:hover:bg-slate-800/50"
                       >
                         <div className="shrink-0 flex items-center justify-center">
-                          {renderCommandBadge(si.type)}
+                          {renderCommandBadge(si.type, config.customSearchKeywords)}
                         </div>
                         <div className="min-w-0 flex-1">
                           <div className="text-xs font-bold truncate">{si.title}</div>
@@ -1734,7 +1885,7 @@ export function NovaPhonePreview({
                 {searchResults.actions.length > 0 && (
                   <section>
                     <div className="text-[11px] font-bold text-[#2563EB] mb-1 px-1">
-                      Nova Actions ({searchResults.actions.length})
+                      Quick Actions ({searchResults.actions.length})
                     </div>
                     <div className="bg-white dark:bg-[#111827] rounded-xl border border-[#E5E7EB] dark:border-[#1E293B] divide-y divide-[#E5E7EB] dark:divide-[#1E293B]">
                       {searchResults.actions.map((action) => (
@@ -1773,7 +1924,7 @@ export function NovaPhonePreview({
                             </div>
                             <div className="min-w-0">
                               <div className="text-xs font-semibold truncate">{app.label}</div>
-                              <div className="text-[10px] text-[#64748B] truncate">Normal · Split Screen · Floating</div>
+                              <div className="text-[10px] text-[#64748B] truncate">Ketuk: Normal / Split Screen</div>
                             </div>
                           </button>
                           <button onClick={() => setAppInfoModal(app)} className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800">
@@ -1940,7 +2091,7 @@ export function NovaPhonePreview({
                 <button onClick={() => setScreen('home')} className="p-1 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800">
                   <ArrowLeft className="w-4 h-4" />
                 </button>
-                <span className="text-sm font-bold">Pengaturan Haris Launcher</span>
+                <span className="text-sm font-bold">Pengaturan Harpa Launcher</span>
               </div>
 
               <div className="flex-1 overflow-y-auto thin-scroll p-3 space-y-4 text-xs">
@@ -2017,13 +2168,52 @@ export function NovaPhonePreview({
                     />
                   </label>
                   <label className="flex items-center justify-between">
+                    <span>Jam &amp; Tanggal Draggable</span>
+                    <input
+                      type="checkbox"
+                      checked={config.homeClockDraggable}
+                      onChange={(e) => onChangeConfig({ ...config, homeClockDraggable: e.target.checked })}
+                      className="accent-[#2563EB]"
+                    />
+                  </label>
+                  <button
+                    onClick={() => {
+                      onChangeConfig({ ...config, homeClockOffsetX: 0, homeClockOffsetY: 0 });
+                      notify('Posisi jam direset');
+                    }}
+                    className="w-full py-1 rounded-lg border border-[#E5E7EB] dark:border-[#1E293B] text-[11px] font-medium"
+                  >
+                    Reset Posisi Jam ({config.homeClockOffsetX}, {config.homeClockOffsetY})
+                  </button>
+                  <label className="flex items-center justify-between">
+                    <span>Notification Badge Hijau</span>
+                    <input
+                      type="checkbox"
+                      checked={config.notificationBadgesEnabled}
+                      onChange={(e) => onChangeConfig({ ...config, notificationBadgesEnabled: e.target.checked })}
+                      className="accent-[#16A34A]"
+                    />
+                  </label>
+                  <label className="flex items-center justify-between">
+                    <span>Posisi Popup My Apps</span>
+                    <select
+                      value={config.myAppsPopupPosition}
+                      onChange={(e) => onChangeConfig({ ...config, myAppsPopupPosition: e.target.value as LauncherConfig['myAppsPopupPosition'] })}
+                      className="text-xs px-2 py-1 rounded border border-[#E5E7EB] dark:border-[#1E293B] bg-transparent"
+                    >
+                      <option value="bottom">Bawah (Ibu Jari)</option>
+                      <option value="lower">Agak Bawah</option>
+                      <option value="center">Tengah</option>
+                    </select>
+                  </label>
+                  <label className="flex items-center justify-between">
                     <span>Search Bar Style</span>
                     <select
                       value={config.searchBarStyle}
                       onChange={(e) => onChangeConfig({ ...config, searchBarStyle: e.target.value as LauncherConfig['searchBarStyle'] })}
                       className="text-xs px-2 py-1 rounded border border-[#E5E7EB] dark:border-[#1E293B] bg-transparent"
                     >
-                      <option value="nova">Nova</option>
+                      <option value="pill">Pill</option>
                       <option value="pixel">Pixel</option>
                     </select>
                   </label>
@@ -2085,6 +2275,15 @@ export function NovaPhonePreview({
                     <input type="checkbox" checked={config.dockEnabled} onChange={(e) => onChangeConfig({ ...config, dockEnabled: e.target.checked })} className="accent-[#2563EB]" />
                   </label>
                   <label className="flex items-center justify-between">
+                    <span>Dock Draggable (Urutkan)</span>
+                    <input
+                      type="checkbox"
+                      checked={config.dockDraggable}
+                      onChange={(e) => onChangeConfig({ ...config, dockDraggable: e.target.checked })}
+                      className="accent-[#2563EB]"
+                    />
+                  </label>
+                  <label className="flex items-center justify-between">
                     <span>Dock Icons</span>
                     <select
                       value={config.dockIcons}
@@ -2096,6 +2295,19 @@ export function NovaPhonePreview({
                       ))}
                     </select>
                   </label>
+                </section>
+
+                <section className="bg-white dark:bg-[#111827] rounded-xl p-3 border border-[#E5E7EB] dark:border-[#1E293B] space-y-2">
+                  <div className="font-bold text-[#2563EB]">Kata → Ikon Kustom</div>
+                  <div className="text-[10.5px] text-[#64748B]">
+                    Ketik kata (mis. <span className="font-mono">chatgpt</span>) + spasi di Search Bar untuk otomatis berubah jadi ikon.
+                  </div>
+                  <button
+                    onClick={() => setShowCustomKwModal(true)}
+                    className="w-full py-1.5 rounded-lg bg-[#2563EB]/10 text-[#2563EB] font-medium"
+                  >
+                    Kelola Kata Kustom ({config.customSearchKeywords.length})
+                  </button>
                 </section>
 
                 <section className="bg-white dark:bg-[#111827] rounded-xl p-3 border border-[#E5E7EB] dark:border-[#1E293B] space-y-2">
@@ -2144,17 +2356,18 @@ export function NovaPhonePreview({
                 <section className="bg-white dark:bg-[#111827] rounded-xl p-3 border border-[#E5E7EB] dark:border-[#1E293B] space-y-2">
                   <div className="font-bold text-[#2563EB]">Backup &amp; Restore</div>
                   <div className="flex gap-2">
-                    <button onClick={handleExportJson} className="flex-1 py-1.5 rounded-lg bg-[#2563EB] text-white font-medium">Export Settings</button>
-                    <button onClick={() => fileInputRef.current?.click()} className="flex-1 py-1.5 rounded-lg bg-[#2563EB]/10 text-[#2563EB] font-medium">Import Settings</button>
+                    <button onClick={handleExportJson} className="flex-1 py-1.5 rounded-lg bg-[#2563EB] text-white font-medium">Export Backup</button>
+                    <button onClick={() => fileInputRef.current?.click()} className="flex-1 py-1.5 rounded-lg bg-[#2563EB]/10 text-[#2563EB] font-medium">Import Backup</button>
                     <input ref={fileInputRef} type="file" accept="application/json,.json" onChange={handleImportFile} className="hidden" />
                   </div>
+                  <button onClick={() => setShowUpdateExportModal(true)} className="w-full py-1.5 rounded-lg bg-[#EEF2FF] dark:bg-[#1E293B] text-[#2563EB] dark:text-[#60A5FA] font-semibold">Cek Update (Wajib Export Dulu)</button>
                   <button onClick={() => { onResetConfig(); notify('Pengaturan direset ke default'); }} className="w-full py-1.5 rounded-lg border border-[#E5E7EB] dark:border-[#1E293B] font-medium">Reset ke Default</button>
                 </section>
 
                 <button onClick={() => setScreen('about')} className="w-full bg-white dark:bg-[#111827] rounded-xl p-3 border border-[#E5E7EB] dark:border-[#1E293B] flex items-center justify-between text-left">
                   <div>
                     <div className="font-bold">Tentang</div>
-                    <div className="text-[10.5px] text-[#64748B]">Haris Launcher · v1.0.0 (1)</div>
+                    <div className="text-[10.5px] text-[#64748B]">Harpa Launcher · v1.0.0 (1)</div>
                   </div>
                   <ChevronRight className="w-4 h-4 text-[#64748B]" />
                 </button>
@@ -2173,14 +2386,14 @@ export function NovaPhonePreview({
               </div>
               <div className="flex-1 overflow-y-auto p-5 text-xs space-y-2.5">
                 <div className="w-14 h-14 mx-auto rounded-2xl bg-[#2563EB] text-white font-extrabold text-2xl flex items-center justify-center shadow mb-4">H</div>
-                <div><strong>Nama Aplikasi:</strong> Haris Launcher</div>
+                <div><strong>Nama Aplikasi:</strong> Harpa Launcher</div>
                 <div><strong>Versi:</strong> 1.0.0 (1)</div>
                 <div><strong>Author:</strong> harissabtulibur</div>
                 <div className="leading-relaxed text-[#64748B]">
-                  Launcher ringan mirip Nova Launcher dengan folder drag-and-drop, Radial HUD ala GTA 5, Activity Launcher, kontak/WhatsApp/Gmail/YouTube smart search, dan status bar kecepatan internet.
+                  Launcher Android ringan &amp; cepat dengan folder drag-and-drop, Radial HUD, Activity Launcher, badge notifikasi hijau, jam &amp; dock draggable, custom kata → ikon, dan backup/restore lengkap.
                 </div>
                 <div className="pt-4 space-y-2">
-                  <button onClick={() => notify('Versi terbaru sudah terpasang (1.0.0)')} className="w-full py-2 rounded-lg bg-[#2563EB] text-white font-medium">Cek Update</button>
+                  <button onClick={() => setShowUpdateExportModal(true)} className="w-full py-2 rounded-lg bg-[#2563EB] text-white font-medium">Cek Update</button>
                   <a href="https://github.com/harissabtulibur/haris-launcher" target="_blank" rel="noreferrer" className="block w-full py-2 rounded-lg border border-[#E5E7EB] dark:border-[#1E293B] text-center font-medium">Buka GitHub</a>
                 </div>
               </div>
@@ -2241,27 +2454,54 @@ export function NovaPhonePreview({
             </div>
           )}
 
-          {/* MY APPS FLOATING GRID POPUP (configurable 3 / 4 / 5 columns!) */}
+          {/* MY APPS GRID POPUP (thumb-reachable bottom / lower / center) */}
           {showMyAppsModal && (
-            <div className="absolute inset-0 z-30 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => setShowMyAppsModal(false)}>
+            <div
+              className={`absolute inset-0 z-30 bg-black/55 flex justify-center px-3 ${
+                config.myAppsPopupPosition === 'center'
+                  ? 'items-center'
+                  : config.myAppsPopupPosition === 'lower'
+                  ? 'items-end pb-28'
+                  : 'items-end pb-5'
+              }`}
+              onClick={() => setShowMyAppsModal(false)}
+            >
               <div className="w-full bg-white dark:bg-[#111827] text-[#111827] dark:text-[#F1F5F9] rounded-2xl p-4 space-y-3 shadow-2xl" onClick={(e) => e.stopPropagation()}>
                 <div className="flex items-center justify-between gap-2">
                   <div>
                     <div className="text-sm font-bold">My Apps</div>
-                    <div className="text-[10px] text-[#64748B]">Floating Grid · Atur kolom</div>
+                    <div className="text-[10px] text-[#64748B]">Atur grid &amp; posisi agar terjangkau ibu jari</div>
                   </div>
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1">
+                    <button
+                      onClick={() => {
+                        const next =
+                          config.myAppsPopupPosition === 'bottom'
+                            ? 'lower'
+                            : config.myAppsPopupPosition === 'lower'
+                            ? 'center'
+                            : 'bottom';
+                        onChangeConfig({ ...config, myAppsPopupPosition: next });
+                      }}
+                      className="px-2 py-1 rounded-lg border border-[#E5E7EB] dark:border-[#334155] text-[10px] font-semibold"
+                    >
+                      {config.myAppsPopupPosition === 'bottom'
+                        ? 'Bawah'
+                        : config.myAppsPopupPosition === 'lower'
+                        ? 'Agak Bawah'
+                        : 'Tengah'}
+                    </button>
                     <button
                       onClick={() => setMyAppsCols((c) => (c === 3 ? 4 : c === 4 ? 5 : 3))}
-                      className="px-2 py-1 rounded-lg border border-[#E5E7EB] dark:border-[#334155] text-[10.5px] font-semibold"
+                      className="px-2 py-1 rounded-lg border border-[#E5E7EB] dark:border-[#334155] text-[10px] font-semibold"
                     >
-                      Grid: {myAppsCols}
+                      {myAppsCols}k
                     </button>
                     <button
                       onClick={() => { setShowMyAppsModal(false); setShowAddMyAppsPicker(true); }}
-                      className="px-2.5 py-1 rounded-lg bg-[#2563EB] text-white text-[10.5px] font-semibold"
+                      className="px-2 py-1 rounded-lg bg-[#2563EB] text-white text-[10px] font-semibold"
                     >
-                      + Tambah
+                      +
                     </button>
                   </div>
                 </div>
@@ -2289,7 +2529,7 @@ export function NovaPhonePreview({
                             className="flex flex-col items-center gap-1"
                           >
                             <div
-                              className={`${iconRadiusClass} flex items-center justify-center shadow`}
+                              className={`relative ${iconRadiusClass} flex items-center justify-center shadow`}
                               style={{
                                 backgroundColor: app.color,
                                 width: myAppsCols >= 5 ? 36 : 42,
@@ -2297,6 +2537,7 @@ export function NovaPhonePreview({
                               }}
                             >
                               {renderAppIcon(app.iconKey, myAppsCols >= 5 ? 'w-4 h-4' : 'w-5 h-5')}
+                              {renderGreenBadge(unreadBadges[app.packageName] || 0)}
                             </div>
                             <span className="text-[10px] truncate max-w-[60px]">{app.label}</span>
                           </button>
@@ -2475,14 +2716,119 @@ export function NovaPhonePreview({
             </div>
           )}
 
-          {/* LAUNCH MODE CHOOSER (Normal / Split Screen / Floating Window) */}
+          {/* LAUNCH MODE CHOOSER (Normal / Split Screen) */}
           {launchModeApp && (
             <div className="absolute inset-0 z-30 bg-black/55 flex items-center justify-center p-4" onClick={() => setLaunchModeApp(null)}>
               <div className="w-full bg-white dark:bg-[#111827] text-[#111827] dark:text-[#F1F5F9] rounded-2xl p-4 text-xs space-y-2.5" onClick={(e) => e.stopPropagation()}>
                 <div className="font-bold text-sm">Buka {launchModeApp.label}</div>
                 <button onClick={() => { trackAndOpenApp(launchModeApp, 'Normal'); setLaunchModeApp(null); setScreen('home'); }} className="w-full py-2.5 rounded-lg bg-[#2563EB] text-white font-semibold">Normal</button>
                 <button onClick={() => { trackAndOpenApp(launchModeApp, 'Split Screen'); setLaunchModeApp(null); setScreen('home'); }} className="w-full py-2.5 rounded-lg bg-[#F6F7F9] dark:bg-[#1E293B] font-semibold">Split Screen</button>
-                <button onClick={() => { trackAndOpenApp(launchModeApp, 'Floating'); setLaunchModeApp(null); setScreen('home'); }} className="w-full py-2.5 rounded-lg bg-[#F6F7F9] dark:bg-[#1E293B] font-semibold">Floating Window</button>
+              </div>
+            </div>
+          )}
+
+          {/* CUSTOM KEYWORD -> APP ICON MANAGER */}
+          {showCustomKwModal && (
+            <div className="absolute inset-0 z-30 bg-black/55 flex items-center justify-center p-4" onClick={() => setShowCustomKwModal(false)}>
+              <div className="w-full max-h-[460px] flex flex-col bg-white dark:bg-[#111827] text-[#111827] dark:text-[#F1F5F9] rounded-2xl p-4 text-xs space-y-3" onClick={(e) => e.stopPropagation()}>
+                <div className="flex items-center justify-between">
+                  <div className="font-bold text-sm">Kata → Ikon Kustom</div>
+                  <button onClick={() => setShowCustomKwModal(false)}><X className="w-4 h-4" /></button>
+                </div>
+                <div className="max-h-36 overflow-y-auto divide-y divide-[#E5E7EB] dark:divide-[#1E293B]">
+                  {config.customSearchKeywords.length === 0 ? (
+                    <div className="py-3 text-center text-[#64748B]">Belum ada kata kustom.</div>
+                  ) : (
+                    config.customSearchKeywords.map((ck) => {
+                      const app = INITIAL_APPS.find((a) => a.packageName === ck.packageName);
+                      return (
+                        <div key={ck.keyword} className="py-2 flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="font-semibold font-mono truncate">{ck.keyword} → {app?.label || ck.packageName}</div>
+                            {ck.urlTemplate && <div className="text-[10px] text-[#64748B] truncate">{ck.urlTemplate}</div>}
+                          </div>
+                          <button
+                            onClick={() =>
+                              onChangeConfig({
+                                ...config,
+                                customSearchKeywords: config.customSearchKeywords.filter((x) => x.keyword !== ck.keyword),
+                              })
+                            }
+                            className="text-[#DC2626] font-semibold px-1.5"
+                          >
+                            Hapus
+                          </button>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+                <div className="space-y-2 pt-2 border-t border-[#E5E7EB] dark:border-[#1E293B]">
+                  <input
+                    value={newKwText}
+                    onChange={(e) => setNewKwText(e.target.value)}
+                    placeholder="Kata kunci (mis. chatgpt)"
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-[#E5E7EB] dark:border-[#334155] bg-transparent"
+                  />
+                  <select
+                    value={newKwPkg}
+                    onChange={(e) => setNewKwPkg(e.target.value)}
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-[#E5E7EB] dark:border-[#334155] bg-white dark:bg-[#111827]"
+                  >
+                    {INITIAL_APPS.map((a) => (
+                      <option key={a.packageName} value={a.packageName}>{a.label}</option>
+                    ))}
+                  </select>
+                  <input
+                    value={newKwUrl}
+                    onChange={(e) => setNewKwUrl(e.target.value)}
+                    placeholder="Template URL opsional ({query})"
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-[#E5E7EB] dark:border-[#334155] bg-transparent"
+                  />
+                  <button
+                    onClick={() => {
+                      const kw = newKwText.trim().toLowerCase();
+                      if (!kw) { notify('Kata kunci tidak boleh kosong'); return; }
+                      const next = [
+                        ...config.customSearchKeywords.filter((x) => x.keyword.toLowerCase() !== kw),
+                        { keyword: kw, packageName: newKwPkg, urlTemplate: newKwUrl.trim() || undefined },
+                      ];
+                      onChangeConfig({ ...config, customSearchKeywords: next });
+                      setNewKwText('');
+                      setNewKwUrl('');
+                      notify(`Kata "${kw}" ditambahkan`);
+                    }}
+                    className="w-full py-2 rounded-lg bg-[#2563EB] text-white font-semibold"
+                  >
+                    Simpan Kata Kustom
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* MANDATORY EXPORT BEFORE UPDATE MODAL */}
+          {showUpdateExportModal && (
+            <div className="absolute inset-0 z-30 bg-black/55 flex items-center justify-center p-4" onClick={() => setShowUpdateExportModal(false)}>
+              <div className="w-full bg-white dark:bg-[#111827] text-[#111827] dark:text-[#F1F5F9] rounded-2xl p-4 text-xs space-y-3" onClick={(e) => e.stopPropagation()}>
+                <div className="font-bold text-sm">Export Backup Wajib Sebelum Update</div>
+                <p className="text-[#64748B] leading-relaxed">
+                  Sebelum memasang versi baru Harpa Launcher, export seluruh layout Home, Dock, folder, ukuran/posisi jam, kata kustom, dan pengaturan ke file JSON agar bisa di-import kembali setelah install ulang.
+                </p>
+                <div className="flex flex-col gap-2">
+                  <button
+                    onClick={() => { handleExportJson(); setShowUpdateExportModal(false); }}
+                    className="w-full py-2 rounded-lg bg-[#2563EB] text-white font-semibold"
+                  >
+                    Export Backup &amp; Cek Update
+                  </button>
+                  <button
+                    onClick={() => { setShowUpdateExportModal(false); notify('Versi terbaru sudah terpasang (1.0.0)'); }}
+                    className="w-full py-2 rounded-lg border border-[#E5E7EB] dark:border-[#334155] font-medium"
+                  >
+                    Sudah Export, Cek Rilis
+                  </button>
+                </div>
               </div>
             </div>
           )}
@@ -2569,7 +2915,6 @@ export function NovaPhonePreview({
                 <div className="divide-y divide-[#E5E7EB] dark:divide-[#1E293B]">
                   <button onClick={() => { trackAndOpenApp(selectedAppMenu, 'Normal'); setSelectedAppMenu(null); }} className="w-full py-2.5 text-left">Buka Normal</button>
                   <button onClick={() => { trackAndOpenApp(selectedAppMenu, 'Split Screen'); setSelectedAppMenu(null); }} className="w-full py-2.5 text-left">Buka Split Screen</button>
-                  <button onClick={() => { trackAndOpenApp(selectedAppMenu, 'Floating'); setSelectedAppMenu(null); }} className="w-full py-2.5 text-left">Buka Floating Window</button>
                   <button
                     onClick={() => {
                       const pinned = dockPkgs.includes(selectedAppMenu.packageName);

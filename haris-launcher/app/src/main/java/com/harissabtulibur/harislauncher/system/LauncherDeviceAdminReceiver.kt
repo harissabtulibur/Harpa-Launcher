@@ -7,7 +7,7 @@ import android.widget.Toast
 
 class LauncherDeviceAdminReceiver : DeviceAdminReceiver() {
     override fun onEnabled(context: Context, intent: Intent) {
-        Toast.makeText(context, "Izin Lock Screen diaktifkan untuk Haris Launcher.", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, "Izin Lock Screen diaktifkan untuk Harpa Launcher.", Toast.LENGTH_SHORT).show()
     }
 
     override fun onDisabled(context: Context, intent: Intent) {

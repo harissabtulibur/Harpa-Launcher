@@ -112,11 +112,11 @@ export const INITIAL_INDEXED_FILES: MockIndexedFile[] = [
   { id: 2, name: 'mockup_home_launcher.png', extension: 'png', category: 'IMAGE', size: '1.2 MB', folder: 'Pictures', date: '19 Des 2026', path: '/storage/emulated/0/Pictures/mockup_home_launcher.png' },
   { id: 3, name: 'demo_gesture_drawer.mp4', extension: 'mp4', category: 'VIDEO', size: '24.6 MB', folder: 'Movies', date: '17 Des 2026', path: '/storage/emulated/0/Movies/demo_gesture_drawer.mp4' },
   { id: 4, name: 'lofi_coding_session.mp3', extension: 'mp3', category: 'AUDIO', size: '6.4 MB', folder: 'Music', date: '12 Des 2026', path: '/storage/emulated/0/Music/lofi_coding_session.mp3' },
-  { id: 5, name: 'Panduan_Haris_Launcher.pdf', extension: 'pdf', category: 'DOCUMENT', size: '842 KB', folder: 'Documents', date: '19 Des 2026', path: '/storage/emulated/0/Documents/Panduan_Haris_Launcher.pdf' },
+  { id: 5, name: 'Panduan_Harpa_Launcher.pdf', extension: 'pdf', category: 'DOCUMENT', size: '842 KB', folder: 'Documents', date: '19 Des 2026', path: '/storage/emulated/0/Documents/Panduan_Harpa_Launcher.pdf' },
   { id: 6, name: 'Laporan_Proyek_2026.docx', extension: 'docx', category: 'DOCUMENT', size: '410 KB', folder: 'Documents', date: '15 Des 2026', path: '/storage/emulated/0/Documents/Laporan_Proyek_2026.docx' },
   { id: 7, name: 'Daftar_Fitur_Checklist.xlsx', extension: 'xlsx', category: 'DOCUMENT', size: '128 KB', folder: 'Download', date: '16 Des 2026', path: '/storage/emulated/0/Download/Daftar_Fitur_Checklist.xlsx' },
   { id: 8, name: 'Presentasi_Arsitektur.pptx', extension: 'pptx', category: 'DOCUMENT', size: '5.1 MB', folder: 'Download', date: '14 Des 2026', path: '/storage/emulated/0/Download/Presentasi_Arsitektur.pptx' },
-  { id: 9, name: 'haris-launcher-v1.0.0.apk', extension: 'apk', category: 'APK', size: '7.4 MB', folder: 'Download', date: '19 Des 2026', path: '/storage/emulated/0/Download/haris-launcher-v1.0.0.apk' },
+  { id: 9, name: 'harpa-launcher-v1.0.0.apk', extension: 'apk', category: 'APK', size: '7.4 MB', folder: 'Download', date: '19 Des 2026', path: '/storage/emulated/0/Download/harpa-launcher-v1.0.0.apk' },
   { id: 10, name: 'icon_pack_rounded.zip', extension: 'zip', category: 'ARCHIVE', size: '14.2 MB', folder: 'Download', date: '10 Des 2026', path: '/storage/emulated/0/Download/icon_pack_rounded.zip' },
 ];
 
@@ -180,6 +180,12 @@ export const SYSTEM_SETTING_MAP: SystemSettingEntry[] = [
   { id: 'settings_home', title: 'All System Settings', subtitle: 'Buka halaman utama Setelan Android', keywords: ['settings', 'setelan', 'pengaturan'], action: 'Settings.ACTION_SETTINGS', category: 'System' },
 ];
 
+export interface CustomSearchKeyword {
+  keyword: string;
+  packageName: string;
+  urlTemplate?: string;
+}
+
 export interface LauncherConfig {
   version: number;
   desktopGrid: '4x4' | '4x5' | '5x5' | '5x6' | '6x5' | '6x6';
@@ -190,6 +196,9 @@ export interface LauncherConfig {
   addNewAppsToHome: boolean;
   searchBarPosition: 'top' | 'bottom';
   showCustomStatusBar: boolean;
+  homeClockDraggable: boolean;
+  homeClockOffsetX: number;
+  homeClockOffsetY: number;
   drawerStyle: 'vertical' | 'horizontal' | 'list';
   drawerGrid: 4 | 5 | 6;
   drawerSearchBar: boolean;
@@ -198,11 +207,15 @@ export interface LauncherConfig {
   dockEnabled: boolean;
   dockPages: 1 | 2 | 3;
   dockIcons: number;
+  dockDraggable: boolean;
   dockBackground: 'rect' | 'rounded' | 'none';
   iconTheme: 'system' | 'rounded' | 'squircle';
   darkMode: 'auto' | 'always_dark' | 'always_light';
   drawerBackground: 'putih' | 'hitam' | 'blur' | 'transparan';
-  searchBarStyle: 'nova' | 'pixel';
+  searchBarStyle: 'pill' | 'pixel';
+  myAppsPopupPosition: 'bottom' | 'lower' | 'center';
+  notificationBadgesEnabled: boolean;
+  customSearchKeywords: CustomSearchKeyword[];
   gestureSwipeUp: 'app_drawer' | 'search' | 'nothing';
   gestureSwipeDown: 'notifications' | 'search' | 'nothing';
   gestureDoubleTap: 'lock_screen' | 'app_drawer' | 'nothing';
@@ -212,8 +225,15 @@ export interface LauncherConfig {
   wallpaperId: string;
 }
 
+export const INITIAL_UNREAD_BADGES: Record<string, number> = {
+  'com.whatsapp': 4,
+  'com.google.android.gm': 2,
+  'com.google.android.apps.messaging': 1,
+  'com.github.android': 3,
+};
+
 export const DEFAULT_LAUNCHER_CONFIG: LauncherConfig = {
-  version: 1,
+  version: 2,
   desktopGrid: '5x5',
   snapToGrid: true,
   iconSize: 100,
@@ -222,6 +242,9 @@ export const DEFAULT_LAUNCHER_CONFIG: LauncherConfig = {
   addNewAppsToHome: false,
   searchBarPosition: 'top',
   showCustomStatusBar: true,
+  homeClockDraggable: true,
+  homeClockOffsetX: 0,
+  homeClockOffsetY: 0,
   drawerStyle: 'vertical',
   drawerGrid: 5,
   drawerSearchBar: true,
@@ -230,11 +253,17 @@ export const DEFAULT_LAUNCHER_CONFIG: LauncherConfig = {
   dockEnabled: true,
   dockPages: 1,
   dockIcons: 5,
+  dockDraggable: true,
   dockBackground: 'rounded',
   iconTheme: 'rounded',
   darkMode: 'auto',
   drawerBackground: 'blur',
-  searchBarStyle: 'nova',
+  searchBarStyle: 'pill',
+  myAppsPopupPosition: 'bottom',
+  notificationBadgesEnabled: true,
+  customSearchKeywords: [
+    { keyword: 'chatgpt', packageName: 'com.android.chrome', urlTemplate: 'https://chatgpt.com/?q={query}' },
+  ],
   gestureSwipeUp: 'app_drawer',
   gestureSwipeDown: 'notifications',
   gestureDoubleTap: 'lock_screen',
@@ -350,5 +379,5 @@ export const MOCK_WIDGETS: MockWidget[] = [
   { title: 'Agenda Hari Ini', size: '4 × 3 dp', source: 'com.google.android.calendar' },
   { title: 'Catatan Cepat', size: '3 × 2 dp', source: 'com.google.android.keep' },
   { title: 'Pemutar Musik', size: '4 × 1 dp', source: 'com.google.android.apps.youtube.music' },
-  { title: 'Search Bar Haris', size: '5 × 1 dp', source: 'com.harissabtulibur.harislauncher' },
+  { title: 'Search Bar Harpa', size: '5 × 1 dp', source: 'com.harissabtulibur.harislauncher' },
 ];

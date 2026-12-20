@@ -39,12 +39,12 @@ const KEY_FILES = [
   {
     name: 'LauncherSettingsActivity.kt',
     path: 'app/src/main/java/com/harissabtulibur/harislauncher/ui/settings/LauncherSettingsActivity.kt',
-    desc: 'Seluruh opsi Nova Settings, cek izin, SAF export/import JSON, dan reset.',
+    desc: 'Pengaturan Harpa Launcher, Custom Kata → Ikon, cek izin, Cek Update wajib export, dan backup JSON.',
   },
   {
     name: 'SettingsExportImportManager.kt',
     path: 'app/src/main/java/com/harissabtulibur/harislauncher/data/settings/SettingsExportImportManager.kt',
-    desc: 'Backup haris-launcher-backup.json berstruktur versi dengan validasi schema.',
+    desc: 'Backup harpa-launcher-backup.json schema v2 lengkap (layout, jam, dock, keyword) + kompatibel v1.',
   },
   {
     name: 'build-apk.yml',
@@ -58,8 +58,13 @@ export default function App() {
   const [selectedSourcePath, setSelectedSourcePath] = useState<string | undefined>(undefined);
   const [config, setConfig] = useState<LauncherConfig>(() => {
     try {
-      const saved = localStorage.getItem('haris_launcher_preview_config');
-      return saved ? { ...DEFAULT_LAUNCHER_CONFIG, ...JSON.parse(saved) } : DEFAULT_LAUNCHER_CONFIG;
+      const saved =
+        localStorage.getItem('harpa_launcher_preview_config') ||
+        localStorage.getItem('haris_launcher_preview_config');
+      if (!saved) return DEFAULT_LAUNCHER_CONFIG;
+      const parsed = JSON.parse(saved);
+      if (parsed.searchBarStyle === 'nova') parsed.searchBarStyle = 'pill';
+      return { ...DEFAULT_LAUNCHER_CONFIG, ...parsed };
     } catch {
       return DEFAULT_LAUNCHER_CONFIG;
     }
@@ -68,7 +73,7 @@ export default function App() {
   const [downloading, setDownloading] = useState(false);
 
   useEffect(() => {
-    localStorage.setItem('haris_launcher_preview_config', JSON.stringify(config));
+    localStorage.setItem('harpa_launcher_preview_config', JSON.stringify(config));
   }, [config]);
 
   useEffect(() => {
@@ -88,7 +93,7 @@ export default function App() {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = 'haris-launcher-android.zip';
+      a.download = 'harpa-launcher-android.zip';
       a.click();
       URL.revokeObjectURL(url);
     } finally {
@@ -114,7 +119,7 @@ export default function App() {
             onClick={() => setActiveTab('preview')}
             className="text-lg font-extrabold tracking-tight text-[#111827] dark:text-white whitespace-nowrap shrink-0"
           >
-            Haris Launcher
+            Harpa Launcher
           </button>
 
           {/* Zone 2: Clean single-line text nav links */}
@@ -182,7 +187,7 @@ export default function App() {
         {activeTab === 'preview' && (
           <div className="space-y-10">
             <div className="grid grid-cols-1 lg:grid-cols-[380px_1fr] gap-10 items-start">
-              {/* Left: Interactive 1:1 Nova Launcher Preview */}
+              {/* Left: Interactive Harpa Launcher Preview */}
               <NovaPhonePreview
                 config={config}
                 onChangeConfig={setConfig}
@@ -206,14 +211,14 @@ export default function App() {
                   </div>
 
                   <h1 className="text-3xl lg:text-4xl font-extrabold tracking-tight text-balance text-[#111827] dark:text-white">
-                    Android Launcher lengkap bergaya Nova, siap build &amp; push ke GitHub.
+                    Android Launcher ringan &amp; cepat, siap build &amp; push ke GitHub.
                   </h1>
 
                   <p className="text-[15px] leading-relaxed text-[#475569] dark:text-[#94A3B8] max-w-2xl">
                     Seluruh source code asli Android Studio (Room Database, DataStore Preferences,
-                    Coroutines, ViewBinding, FileProvider, Device Admin, dan GitHub Actions CI)
-                    telah disiapkan lengkap tanpa TODO maupun placeholder. Uji langsung tampilan,
-                    Unified Search, App Drawer, dan Pengaturan pada simulasi di samping.
+                    Coroutines, ViewBinding, Notification Badge hijau, Clock &amp; Dock Draggable,
+                    Custom Keyword → Ikon, Auto-Index, dan GitHub Actions CI) telah disiapkan lengkap
+                    tanpa TODO maupun placeholder.
                   </p>
                 </div>
 
@@ -241,7 +246,7 @@ export default function App() {
                     <div className="text-2xl font-bold tabular-nums text-[#111827] dark:text-white">
                       10
                     </div>
-                    <div className="text-xs text-[#64748B] mt-0.5">Nova Actions</div>
+                    <div className="text-xs text-[#64748B] mt-0.5">Quick Actions</div>
                   </div>
                 </div>
 
@@ -297,8 +302,9 @@ export default function App() {
                     <div className="font-semibold text-[#111827] dark:text-white mb-1">
                       Export &amp; Import Settings Asli
                     </div>
-                    Buka tab <strong>Settings</strong> di dalam ponsel untuk mengubah grid, bentuk ikon,
-                    dock, atau mengunduh <span className="font-mono text-[#2563EB]">haris-launcher-backup.json</span> langsung.
+                    Buka tab <strong>Settings</strong> di dalam ponsel untuk mengatur grid, posisi
+                    My Apps, kata → ikon kustom, badge hijau, atau mengunduh{' '}
+                    <span className="font-mono text-[#2563EB]">harpa-launcher-backup.json</span> langsung.
                   </div>
                 </div>
               </div>
@@ -321,7 +327,7 @@ export default function App() {
       {/* Quiet Footer */}
       <footer className="border-t border-[#E5E7EB] dark:border-[#1E293B] py-5">
         <div className="max-w-7xl mx-auto px-6 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-[#64748B]">
-          <span>Haris Launcher · v1.0.0 (1) · © 2026 harissabtulibur</span>
+          <span>Harpa Launcher · v1.0.0 (1) · © 2026 harissabtulibur</span>
           <a
             href="https://github.com/harissabtulibur/haris-launcher"
             target="_blank"

@@ -78,7 +78,7 @@ class NovaActionManager(
                 putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, adminComponent)
                 putExtra(
                     DevicePolicyManager.EXTRA_ADD_EXPLANATION,
-                    "Aktifkan izin Device Admin agar Nova Action Lock Screen dapat mengunci layar."
+                    "Aktifkan izin Device Admin agar aksi Lock Screen dapat mengunci layar."
                 )
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
@@ -102,7 +102,7 @@ class NovaActionManager(
                 if (methodName == "expandSettingsPanel") service.performQuickSettings()
                 else service.performNotifications()
             } else {
-                toast("Aktifkan Layanan Aksesibilitas Haris Launcher untuk membuka panel.")
+                toast("Aktifkan Layanan Aksesibilitas Harpa Launcher untuk membuka panel.")
             }
         }
     }
@@ -112,7 +112,7 @@ class NovaActionManager(
         if (service != null) {
             service.performRecents()
         } else {
-            toast("Aktifkan Aksesibilitas Haris Launcher untuk Recent Apps.")
+            toast("Aktifkan Aksesibilitas Harpa Launcher untuk Recent Apps.")
             runCatching {
                 context.startActivity(
                     Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -126,7 +126,7 @@ class NovaActionManager(
         if (service != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             service.performScreenshot()
         } else {
-            toast("Aktifkan Aksesibilitas Haris Launcher untuk Screenshot.")
+            toast("Aktifkan Aksesibilitas Harpa Launcher untuk Screenshot.")
             runCatching {
                 context.startActivity(
                     Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

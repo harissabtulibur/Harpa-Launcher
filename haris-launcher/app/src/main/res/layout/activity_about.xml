@@ -13,7 +13,7 @@
         android:background="@color/surface_card"
         android:elevation="2dp"
         app:navigationIcon="@drawable/ic_arrow_back"
-        app:title="Tentang Haris Launcher"
+        app:title="Tentang Harpa Launcher"
         app:titleTextColor="@color/text_primary" />
 
     <ScrollView
@@ -38,7 +38,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="20dp"
-                android:text="Nama Aplikasi: Haris Launcher"
+                android:text="Nama Aplikasi: Harpa Launcher"
                 android:textColor="@color/text_primary"
                 android:textSize="16sp"
                 android:textStyle="bold" />
@@ -67,7 +67,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
                 android:lineSpacingExtra="4dp"
-                android:text="Deskripsi: Launcher ringan mirip Nova Launcher dengan integrasi File Search, System Setting Activity, dan Installed App Activity. Dibuat untuk kebutuhan pribadi."
+                android:text="Deskripsi: Launcher ringan, cepat, dan hemat RAM dengan integrasi File Search, System Setting Activity, dan Installed App Activity. Dibuat untuk kebutuhan pribadi."
                 android:textColor="@color/text_secondary"
                 android:textSize="14sp" />
 

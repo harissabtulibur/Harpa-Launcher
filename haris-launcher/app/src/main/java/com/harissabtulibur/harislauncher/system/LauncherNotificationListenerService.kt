@@ -16,16 +16,23 @@ class LauncherNotificationListenerService : NotificationListenerService() {
     override fun onListenerConnected() {
         super.onListenerConnected()
         publishActive()
+        // Index existing WhatsApp notifications once on connect
+        runCatching { activeNotifications?.forEach { indexWhatsAppNotificationIfApplicable(it) } }
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         super.onNotificationPosted(sbn)
+        // If a brand new notification arrives for a package, un-dismiss its key so badge shows immediately
+        sbn?.let {
+            openedKeys.remove(it.key)
+            indexWhatsAppNotificationIfApplicable(it)
+        }
         publishActive()
-        sbn?.let { indexWhatsAppNotificationIfApplicable(it) }
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
         super.onNotificationRemoved(sbn)
+        sbn?.let { openedKeys.remove(it.key) }
         publishActive()
     }
 
@@ -38,7 +45,6 @@ class LauncherNotificationListenerService : NotificationListenerService() {
         val convTitle = extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString()?.trim().orEmpty()
         val rawText = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
 
-        // Ignore generic summary notifications like "3 messages from 2 chats"
         if (rawTitle.isBlank() ||
             rawTitle.equals("WhatsApp", ignoreCase = true) ||
             rawTitle.equals("WhatsApp Business", ignoreCase = true) ||
@@ -47,7 +53,6 @@ class LauncherNotificationListenerService : NotificationListenerService() {
             return
         }
 
-        // In group chats, Android often sets EXTRA_TITLE to "GroupName: Sender"
         val sender = if (convTitle.isNotBlank() && rawTitle.startsWith("$convTitle:")) {
             rawTitle.substringAfter(":").trim()
         } else {
@@ -73,28 +78,58 @@ class LauncherNotificationListenerService : NotificationListenerService() {
                         lastTimestamp = sbn.postTime
                     )
                 )
-                dao.trimOld(200)
+                dao.trimOld(150)
             }
         }
     }
 
     private fun publishActive() {
         val current = runCatching { activeNotifications?.toList().orEmpty() }.getOrDefault(emptyList())
-        val uniquePackages = current
-            .filterNot { it.isOngoing }
-            .map { it.packageName }
-            .distinct()
-            .take(6)
-        _activePackages.value = uniquePackages
-        _activeCount.value = current.count { !it.isOngoing }
-        current.forEach { indexWhatsAppNotificationIfApplicable(it) }
+        val valid = current.filter { sbn ->
+            !sbn.isOngoing &&
+                (sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY) == 0 &&
+                (sbn.notification.flags and Notification.FLAG_ONGOING_EVENT) == 0
+        }
+        lastActiveByPackage = valid.groupBy { it.packageName }.mapValues { (_, list) ->
+            list.map { it.key }.toSet()
+        }
+        _activePackages.value = valid.map { it.packageName }.distinct().take(6)
+        _activeCount.value = valid.size
+
+        val counts = HashMap<String, Int>(lastActiveByPackage.size)
+        for ((pkg, keys) in lastActiveByPackage) {
+            val unread = keys.count { it !in openedKeys }
+            if (unread > 0) counts[pkg] = unread
+        }
+        _unreadCounts.value = counts
     }
 
     companion object {
+        private val openedKeys = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+        @Volatile
+        private var lastActiveByPackage: Map<String, Set<String>> = emptyMap()
+
         private val _activePackages = MutableStateFlow<List<String>>(emptyList())
         val activePackages: StateFlow<List<String>> = _activePackages.asStateFlow()
 
         private val _activeCount = MutableStateFlow(0)
         val activeCount: StateFlow<Int> = _activeCount.asStateFlow()
+
+        private val _unreadCounts = MutableStateFlow<Map<String, Int>>(emptyMap())
+        val unreadCounts: StateFlow<Map<String, Int>> = _unreadCounts.asStateFlow()
+
+        /**
+         * Marks current active notification keys for this package as opened so the green
+         * unread badge clears immediately when the user opens the app.
+         */
+        fun markPackageOpened(packageName: String) {
+            val keys = lastActiveByPackage[packageName] ?: return
+            if (keys.isEmpty()) return
+            openedKeys.addAll(keys)
+            val next = _unreadCounts.value.toMutableMap()
+            if (next.remove(packageName) != null) {
+                _unreadCounts.value = next
+            }
+        }
     }
 }

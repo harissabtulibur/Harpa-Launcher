@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import com.harissabtulibur.harislauncher.AppConstants
 import com.harissabtulibur.harislauncher.databinding.ActivityAboutBinding
@@ -26,11 +27,23 @@ class AboutActivity : AppCompatActivity() {
         binding.aboutCopyright.text = "Copyright: ${AppConstants.COPYRIGHT}"
 
         binding.btnCheckUpdate.setOnClickListener {
-            runCatching {
-                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(AppConstants.GITHUB_RELEASES_URL)))
-            }.onFailure {
-                Toast.makeText(this, "Tidak dapat membuka halaman rilis GitHub.", Toast.LENGTH_SHORT).show()
-            }
+            AlertDialog.Builder(this)
+                .setTitle("Wajib Export Sebelum Update")
+                .setMessage(
+                    "Sebelum mengunduh atau menginstall ulang versi terbaru ${AppConstants.APP_NAME}, wajib Export backup pengaturan & layout terlebih dahulu melalui menu Pengaturan → Export Backup.\n\nSetelah versi baru terinstall, gunakan Import Backup agar seluruh layout dan pengaturan tetap sama."
+                )
+                .setPositiveButton("Sudah Export, Cek Update") { _, _ ->
+                    runCatching {
+                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(AppConstants.GITHUB_RELEASES_URL)))
+                    }.onFailure {
+                        Toast.makeText(this, "Tidak dapat membuka halaman rilis GitHub.", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                .setNegativeButton("Buka Pengaturan Export") { _, _ ->
+                    startActivity(Intent(this, LauncherSettingsActivity::class.java))
+                    finish()
+                }
+                .show()
         }
 
         binding.btnShareApp.setOnClickListener {

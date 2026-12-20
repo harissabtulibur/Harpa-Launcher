@@ -4,7 +4,7 @@
     android:layout_height="wrap_content"
     android:background="@drawable/bg_search_nova"
     android:orientation="vertical"
-    android:padding="18dp">
+    android:padding="16dp">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -24,42 +24,55 @@
                 android:layout_height="wrap_content"
                 android:text="My Apps"
                 android:textColor="@color/text_primary"
-                android:textSize="18sp"
+                android:textSize="17sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:text="Tahan ikon untuk hapus • Atur kolom grid"
+                android:layout_marginTop="1dp"
+                android:text="Tahan ikon untuk hapus"
                 android:textColor="@color/text_secondary"
-                android:textSize="11.5sp" />
+                android:textSize="11sp" />
         </LinearLayout>
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnMyAppsPos"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="wrap_content"
+            android:layout_height="36dp"
+            android:layout_marginEnd="6dp"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:minWidth="0dp"
+            android:paddingHorizontal="8dp"
+            android:text="Bawah"
+            android:textSize="11sp" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnMyAppsGridSize"
             style="@style/Widget.Material3.Button.OutlinedButton"
             android:layout_width="wrap_content"
-            android:layout_height="38dp"
+            android:layout_height="36dp"
             android:layout_marginEnd="6dp"
             android:insetTop="0dp"
             android:insetBottom="0dp"
             android:minWidth="0dp"
-            android:paddingHorizontal="10dp"
+            android:paddingHorizontal="8dp"
             android:text="Grid: 4"
-            android:textSize="11.5sp" />
+            android:textSize="11sp" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnMyAppsAdd"
             style="@style/Widget.Material3.Button.TonalButton"
             android:layout_width="wrap_content"
-            android:layout_height="38dp"
+            android:layout_height="36dp"
             android:insetTop="0dp"
             android:insetBottom="0dp"
             android:minWidth="0dp"
-            android:paddingHorizontal="10dp"
+            android:paddingHorizontal="8dp"
             android:text="+ Tambah"
-            android:textSize="11.5sp" />
+            android:textSize="11sp" />
     </LinearLayout>
 
     <TextView
@@ -67,7 +80,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center"
-        android:paddingVertical="28dp"
+        android:paddingVertical="24dp"
         android:text="Belum ada aplikasi di My Apps.\nKetuk '+ Tambah' untuk memilih."
         android:textColor="@color/text_secondary"
         android:textSize="13sp"
@@ -76,16 +89,17 @@
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/myAppsRecyclerView"
         android:layout_width="match_parent"
-        android:layout_height="280dp"
-        android:layout_marginTop="12dp"
+        android:layout_height="240dp"
+        android:layout_marginTop="10dp"
         android:clipToPadding="false"
-        android:paddingBottom="8dp" />
+        android:overScrollMode="never"
+        android:paddingBottom="6dp" />
 
     <com.google.android.material.button.MaterialButton
         android:id="@+id/btnMyAppsClose"
         style="@style/Widget.Material3.Button.TextButton"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
+        android:layout_marginTop="2dp"
         android:text="Tutup" />
 </LinearLayout>

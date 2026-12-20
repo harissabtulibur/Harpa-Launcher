@@ -20,17 +20,43 @@ class AppDrawerAdapter(
     private var drawerStyle: String = "vertical"
     private var iconSizePercent: Int = 100
     private var showLabels: Boolean = true
+    private var badgesEnabled: Boolean = true
+    private var badgeCounts: Map<String, Int> = emptyMap()
 
-    fun updateConfig(style: String, iconSizePercent: Int, showLabels: Boolean) {
+    fun updateConfig(style: String, iconSizePercent: Int, showLabels: Boolean, badgesEnabled: Boolean = this.badgesEnabled) {
+        val clamped = iconSizePercent.coerceIn(80, 140)
+        val changed = this.drawerStyle != style ||
+            this.iconSizePercent != clamped ||
+            this.showLabels != showLabels ||
+            this.badgesEnabled != badgesEnabled
         this.drawerStyle = style
-        this.iconSizePercent = iconSizePercent.coerceIn(80, 140)
+        this.iconSizePercent = clamped
         this.showLabels = showLabels
-        notifyDataSetChanged()
+        this.badgesEnabled = badgesEnabled
+        if (changed) notifyDataSetChanged()
     }
 
-    override fun getItemViewType(position: Int): Int {
-        return if (drawerStyle == "list") VIEW_TYPE_LIST else VIEW_TYPE_GRID
+    fun updateBadges(counts: Map<String, Int>, enabled: Boolean) {
+        if (this.badgeCounts == counts && this.badgesEnabled == enabled) return
+        val oldCounts = this.badgeCounts
+        val toggled = this.badgesEnabled != enabled
+        this.badgeCounts = counts
+        this.badgesEnabled = enabled
+        if (toggled) {
+            notifyItemRangeChanged(0, itemCount, PAYLOAD_BADGE)
+            return
+        }
+        // Only refresh items whose unread count actually changed (zero scroll stutter!)
+        for (i in 0 until itemCount) {
+            val pkg = getItem(i).packageName
+            if ((oldCounts[pkg] ?: 0) != (counts[pkg] ?: 0)) {
+                notifyItemChanged(i, PAYLOAD_BADGE)
+            }
+        }
     }
+
+    override fun getItemViewType(position: Int): Int =
+        if (drawerStyle == "list") VIEW_TYPE_LIST else VIEW_TYPE_GRID
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): AppViewHolder {
         val layout = if (viewType == VIEW_TYPE_LIST) R.layout.item_app_list else R.layout.item_app_icon
@@ -42,24 +68,39 @@ class AppDrawerAdapter(
         holder.bind(getItem(position))
     }
 
+    override fun onBindViewHolder(holder: AppViewHolder, position: Int, payloads: MutableList<Any>) {
+        if (payloads.isNotEmpty() && payloads.all { it == PAYLOAD_BADGE }) {
+            holder.bindBadge(getItem(position).packageName)
+            return
+        }
+        holder.bind(getItem(position))
+    }
+
     inner class AppViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
         private val iconView: ImageView = itemView.findViewById(R.id.appIcon)
         private val labelView: TextView = itemView.findViewById(R.id.appLabel)
+        private val badgeView: TextView? = itemView.findViewById(R.id.notifBadge)
         private val packageView: TextView? = itemView.findViewById(R.id.appPackage)
         private val arrowView: ImageView? = itemView.findViewById(R.id.appInfoArrow)
+        private var lastIconPx: Int = -1
 
         fun bind(app: AppInfo) {
             iconView.setImageDrawable(app.icon)
-            val baseDp = if (drawerStyle == "list") 40 else 50
+            val baseDp = if (drawerStyle == "list") 40 else 48
             val scaledPx = ((baseDp * iconSizePercent / 100f) * itemView.resources.displayMetrics.density).toInt()
-            iconView.layoutParams = iconView.layoutParams.apply {
-                width = scaledPx
-                height = scaledPx
+            if (scaledPx != lastIconPx) {
+                lastIconPx = scaledPx
+                val lp = iconView.layoutParams
+                lp.width = scaledPx
+                lp.height = scaledPx
+                iconView.layoutParams = lp
             }
 
             labelView.text = app.label
-            labelView.visibility = if (showLabels || drawerStyle == "list") View.VISIBLE else View.GONE
+            val labelVis = if (showLabels || drawerStyle == "list") View.VISIBLE else View.GONE
+            if (labelView.visibility != labelVis) labelView.visibility = labelVis
             packageView?.text = app.packageName
+            bindBadge(app.packageName)
 
             itemView.setOnClickListener { onAppClick(app) }
             itemView.setOnLongClickListener {
@@ -68,6 +109,17 @@ class AppDrawerAdapter(
             }
             arrowView?.setOnClickListener { onArrowClick(app) }
         }
+
+        fun bindBadge(packageName: String) {
+            val tv = badgeView ?: return
+            val count = if (badgesEnabled) badgeCounts[packageName] ?: 0 else 0
+            if (count > 0) {
+                tv.text = if (count > 99) "99+" else count.toString()
+                if (tv.visibility != View.VISIBLE) tv.visibility = View.VISIBLE
+            } else if (tv.visibility != View.GONE) {
+                tv.visibility = View.GONE
+            }
+        }
     }
 
     private object DiffCallback : DiffUtil.ItemCallback<AppInfo>() {
@@ -75,11 +127,14 @@ class AppDrawerAdapter(
             oldItem.packageName == newItem.packageName && oldItem.activityName == newItem.activityName
 
         override fun areContentsTheSame(oldItem: AppInfo, newItem: AppInfo): Boolean =
-            oldItem == newItem
+            oldItem.label == newItem.label &&
+                oldItem.packageName == newItem.packageName &&
+                oldItem.isHidden == newItem.isHidden
     }
 
     companion object {
         private const val VIEW_TYPE_GRID = 0
         private const val VIEW_TYPE_LIST = 1
+        private const val PAYLOAD_BADGE = "badge"
     }
 }

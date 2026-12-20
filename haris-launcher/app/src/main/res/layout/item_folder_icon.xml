@@ -5,55 +5,74 @@
     android:background="?attr/selectableItemBackground"
     android:gravity="center"
     android:orientation="vertical"
-    android:paddingVertical="10dp">
+    android:paddingVertical="8dp">
 
-    <GridLayout
-        android:id="@+id/folderPreviewGrid"
-        android:layout_width="50dp"
-        android:layout_height="50dp"
-        android:background="@drawable/bg_folder_tile"
-        android:columnCount="2"
-        android:padding="5dp"
-        android:rowCount="2">
+    <FrameLayout
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content">
 
-        <ImageView
-            android:id="@+id/folderMini1"
-            android:layout_width="18dp"
+        <GridLayout
+            android:id="@+id/folderPreviewGrid"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="@drawable/bg_folder_tile"
+            android:columnCount="2"
+            android:padding="5dp"
+            android:rowCount="2">
+
+            <ImageView
+                android:id="@+id/folderMini1"
+                android:layout_width="17dp"
+                android:layout_height="17dp"
+                android:layout_margin="1dp"
+                android:contentDescription="App 1"
+                android:scaleType="fitCenter" />
+
+            <ImageView
+                android:id="@+id/folderMini2"
+                android:layout_width="17dp"
+                android:layout_height="17dp"
+                android:layout_margin="1dp"
+                android:contentDescription="App 2"
+                android:scaleType="fitCenter" />
+
+            <ImageView
+                android:id="@+id/folderMini3"
+                android:layout_width="17dp"
+                android:layout_height="17dp"
+                android:layout_margin="1dp"
+                android:contentDescription="App 3"
+                android:scaleType="fitCenter" />
+
+            <ImageView
+                android:id="@+id/folderMini4"
+                android:layout_width="17dp"
+                android:layout_height="17dp"
+                android:layout_margin="1dp"
+                android:contentDescription="App 4"
+                android:scaleType="fitCenter" />
+        </GridLayout>
+
+        <TextView
+            android:id="@+id/folderNotifBadge"
+            android:layout_width="wrap_content"
             android:layout_height="18dp"
-            android:layout_margin="1dp"
-            android:contentDescription="App 1"
-            android:scaleType="fitCenter" />
-
-        <ImageView
-            android:id="@+id/folderMini2"
-            android:layout_width="18dp"
-            android:layout_height="18dp"
-            android:layout_margin="1dp"
-            android:contentDescription="App 2"
-            android:scaleType="fitCenter" />
-
-        <ImageView
-            android:id="@+id/folderMini3"
-            android:layout_width="18dp"
-            android:layout_height="18dp"
-            android:layout_margin="1dp"
-            android:contentDescription="App 3"
-            android:scaleType="fitCenter" />
-
-        <ImageView
-            android:id="@+id/folderMini4"
-            android:layout_width="18dp"
-            android:layout_height="18dp"
-            android:layout_margin="1dp"
-            android:contentDescription="App 4"
-            android:scaleType="fitCenter" />
-    </GridLayout>
+            android:layout_gravity="top|end"
+            android:background="@drawable/bg_badge_green"
+            android:gravity="center"
+            android:minWidth="18dp"
+            android:paddingHorizontal="4dp"
+            android:textColor="@android:color/white"
+            android:textSize="9.5sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+    </FrameLayout>
 
     <TextView
         android:id="@+id/folderLabel"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="5dp"
+        android:layout_marginTop="4dp"
         android:ellipsize="end"
         android:gravity="center"
         android:maxLines="1"
@@ -61,7 +80,7 @@
         android:shadowColor="#B3000000"
         android:shadowDx="0"
         android:shadowDy="1"
-        android:shadowRadius="3"
+        android:shadowRadius="2"
         android:text="Folder"
         android:textColor="@android:color/white"
         android:textSize="11sp" />

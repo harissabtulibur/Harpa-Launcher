@@ -64,7 +64,7 @@ object PermissionHelper {
             PermissionStatusItem(
                 id = "default_home",
                 title = "Set Default Launcher",
-                description = "Jadikan Haris Launcher sebagai layar utama perangkat.",
+                description = "Jadikan Harpa Launcher sebagai layar utama perangkat.",
                 isGranted = isDefaultLauncher(context),
                 intent = Intent(Settings.ACTION_HOME_SETTINGS)
             ),
@@ -85,13 +85,13 @@ object PermissionHelper {
             PermissionStatusItem(
                 id = "device_admin",
                 title = "Device Admin (Lock Screen)",
-                description = "Diperlukan agar Nova Action Lock Screen & Double Tap dapat mengunci layar.",
+                description = "Diperlukan agar aksi Lock Screen & Double Tap dapat mengunci layar.",
                 isGranted = hasDeviceAdmin(context),
                 intent = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {
                     putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, adminComponent)
                     putExtra(
                         DevicePolicyManager.EXTRA_ADD_EXPLANATION,
-                        "Izinkan Haris Launcher mengunci layar saat aksi Lock Screen dipilih."
+                        "Izinkan Harpa Launcher mengunci layar saat aksi Lock Screen dipilih."
                     )
                 }
             ),

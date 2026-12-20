@@ -331,8 +331,18 @@ class ContactSearchRepository(
             }
         }
 
-        fun parseCommandPrefix(rawText: String): Pair<String, String>? {
+        fun parseCommandPrefix(
+            rawText: String,
+            customKeywords: List<com.harissabtulibur.harislauncher.data.CustomSearchKeyword> = emptyList()
+        ): Pair<String, String>? {
             val lower = rawText.lowercase(Locale.ROOT)
+            // Custom user-defined keywords take priority (e.g. "chatgpt ")
+            for (ck in customKeywords) {
+                val kw = ck.keyword.trim().lowercase(Locale.ROOT)
+                if (kw.isNotBlank() && lower.startsWith("$kw ")) {
+                    return "custom:$kw" to rawText.substring(kw.length + 1)
+                }
+            }
             val prefixes = listOf(
                 "youtube " to "youtube",
                 "yt " to "youtube",
@@ -356,6 +366,47 @@ class ContactSearchRepository(
                 }
             }
             return null
+        }
+
+        fun openCustomKeywordAction(
+            context: Context,
+            keyword: com.harissabtulibur.harislauncher.data.CustomSearchKeyword,
+            query: String
+        ) {
+            val trimmed = query.trim()
+            val tpl = keyword.searchUrlTemplate.trim()
+            if (tpl.isNotEmpty() && trimmed.isNotEmpty()) {
+                val url = if (tpl.contains("{q}")) {
+                    tpl.replace("{q}", Uri.encode(trimmed))
+                } else {
+                    tpl + Uri.encode(trimmed)
+                }
+                val appUriIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                    setPackage(keyword.packageName)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                if (runCatching { context.startActivity(appUriIntent) }.isSuccess) return
+                val webIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                if (runCatching { context.startActivity(webIntent) }.isSuccess) return
+            }
+            if (trimmed.isNotEmpty()) {
+                val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    setPackage(keyword.packageName)
+                    putExtra(Intent.EXTRA_TEXT, trimmed)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                if (runCatching { context.startActivity(sendIntent) }.isSuccess) return
+            }
+            val launch = context.packageManager.getLaunchIntentForPackage(keyword.packageName)
+            if (launch != null) {
+                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                runCatching { context.startActivity(launch) }
+            } else {
+                Toast.makeText(context, "Aplikasi ${keyword.label} tidak ditemukan", Toast.LENGTH_SHORT).show()
+            }
         }
 
         fun parseYouTubeQuery(rawQuery: String): String? {

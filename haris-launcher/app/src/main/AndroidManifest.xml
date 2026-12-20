@@ -103,7 +103,7 @@
                 android:resource="@xml/file_paths" />
         </provider>
 
-        <!-- Device Admin Receiver for Lock Screen Nova Action -->
+        <!-- Device Admin Receiver for Lock Screen Quick Action -->
         <receiver
             android:name=".system.LauncherDeviceAdminReceiver"
             android:exported="true"

@@ -1,8 +1,11 @@
 package com.harissabtulibur.harislauncher.ui.settings
 
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.view.LayoutInflater
+import android.view.View
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
@@ -18,6 +21,7 @@ import com.harissabtulibur.harislauncher.HarisLauncherApp
 import com.harissabtulibur.harislauncher.MainActivity
 import com.harissabtulibur.harislauncher.R
 import com.harissabtulibur.harislauncher.data.AppRepository
+import com.harissabtulibur.harislauncher.data.CustomSearchKeyword
 import com.harissabtulibur.harislauncher.data.LauncherPreferences
 import com.harissabtulibur.harislauncher.data.LauncherSettings
 import com.harissabtulibur.harislauncher.data.indexer.FileIndexer
@@ -35,15 +39,30 @@ class LauncherSettingsActivity : AppCompatActivity() {
     private lateinit var appRepository: AppRepository
 
     private var settings = LauncherSettings()
+    private var openReleasesAfterExport = false
 
     private val exportLauncher = registerForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
-        if (uri == null) return@registerForActivityResult
+        if (uri == null) {
+            openReleasesAfterExport = false
+            return@registerForActivityResult
+        }
         val result = exportImportManager.writeSettingsToUri(uri, settings)
         result.onSuccess {
-            Toast.makeText(this, "Settings berhasil di-export ke ${AppConstants.BACKUP_FILE_NAME}", Toast.LENGTH_LONG).show()
+            Toast.makeText(
+                this,
+                "Backup berhasil disimpan (${AppConstants.BACKUP_FILE_NAME})",
+                Toast.LENGTH_LONG
+            ).show()
+            if (openReleasesAfterExport) {
+                openReleasesAfterExport = false
+                runCatching {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(AppConstants.GITHUB_RELEASES_URL)))
+                }
+            }
         }.onFailure { err ->
+            openReleasesAfterExport = false
             Toast.makeText(this, "Gagal export: ${err.message}", Toast.LENGTH_LONG).show()
         }
     }
@@ -56,7 +75,11 @@ class LauncherSettingsActivity : AppCompatActivity() {
         result.onSuccess { imported ->
             lifecycleScope.launch {
                 preferences.saveSettings(imported)
-                Toast.makeText(this@LauncherSettingsActivity, "Settings berhasil di-import", Toast.LENGTH_LONG).show()
+                Toast.makeText(
+                    this@LauncherSettingsActivity,
+                    "Backup layout & pengaturan berhasil di-import!",
+                    Toast.LENGTH_LONG
+                ).show()
                 restartLauncher()
             }
         }.onFailure { err ->
@@ -98,9 +121,14 @@ class LauncherSettingsActivity : AppCompatActivity() {
     private fun bindUI() {
         binding.valDesktopGrid.text = settings.desktopGrid
         binding.switchSnapToGrid.isChecked = settings.snapToGrid
+        binding.switchClockDraggable.isChecked = settings.homeClockDraggable
+        binding.valClockPos.text =
+            if (settings.homeClockOffsetX == 0 && settings.homeClockOffsetY == 0) "Default"
+            else "Custom (${settings.homeClockOffsetX}, ${settings.homeClockOffsetY})"
         binding.seekIconSize.progress = (settings.iconSize - 80).coerceIn(0, 60)
         binding.valIconSize.text = "${settings.iconSize}%"
         binding.switchShowLabels.isChecked = settings.showLabels
+        binding.switchNotifBadges.isChecked = settings.notificationBadgesEnabled
         binding.switchWallpaperScrolling.isChecked = settings.wallpaperScrolling
         binding.switchAddNewApps.isChecked = settings.addNewAppsToHome
 
@@ -111,6 +139,7 @@ class LauncherSettingsActivity : AppCompatActivity() {
         binding.valHiddenApps.text = "${settings.hiddenApps.size} tersembunyi"
 
         binding.switchDockEnabled.isChecked = settings.dockEnabled
+        binding.switchDockDraggable.isChecked = settings.dockDraggable
         binding.valDockPages.text = "${settings.dockPages} halaman"
         binding.valDockIcons.text = "${settings.dockIcons} ikon"
         binding.valDockBg.text = settings.dockBackground.replaceFirstChar { it.uppercase() }
@@ -122,8 +151,14 @@ class LauncherSettingsActivity : AppCompatActivity() {
         binding.valSearchBarPosition.text = if (settings.searchBarPosition == "bottom") "Bawah" else "Atas"
         binding.switchCustomStatusBar.isChecked = settings.showCustomStatusBar
         binding.valMyAppsGrid.text = "${settings.myAppsGridColumns} kolom"
+        binding.valMyAppsPosition.text = when (settings.myAppsPopupPosition) {
+            "lower" -> "Agak Bawah"
+            "center" -> "Tengah"
+            else -> "Bawah"
+        }
         binding.valClockSize.text = "${settings.homeClockSizeSp} sp"
         binding.valDateSize.text = "${settings.homeDateSizeSp} sp"
+        binding.valCustomKeywords.text = "${settings.customSearchKeywords.size} kata"
 
         binding.valSwipeUp.text = settings.gestureSwipeUp.replace("_", " ")
         binding.valSwipeDown.text = settings.gestureSwipeDown.replace("_", " ")
@@ -146,6 +181,13 @@ class LauncherSettingsActivity : AppCompatActivity() {
         binding.switchSnapToGrid.setOnCheckedChangeListener { _, checked ->
             save { it.copy(snapToGrid = checked) }
         }
+        binding.switchClockDraggable.setOnCheckedChangeListener { _, checked ->
+            save { it.copy(homeClockDraggable = checked) }
+        }
+        binding.rowResetClockPos.setOnClickListener {
+            save { it.copy(homeClockOffsetX = 0, homeClockOffsetY = 0) }
+            Toast.makeText(this, "Posisi jam & tanggal dikembalikan ke default.", Toast.LENGTH_SHORT).show()
+        }
         binding.seekIconSize.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                 val value = 80 + progress
@@ -158,6 +200,7 @@ class LauncherSettingsActivity : AppCompatActivity() {
             }
         })
         binding.switchShowLabels.setOnCheckedChangeListener { _, checked -> save { it.copy(showLabels = checked) } }
+        binding.switchNotifBadges.setOnCheckedChangeListener { _, checked -> save { it.copy(notificationBadgesEnabled = checked) } }
         binding.switchWallpaperScrolling.setOnCheckedChangeListener { _, checked -> save { it.copy(wallpaperScrolling = checked) } }
         binding.switchAddNewApps.setOnCheckedChangeListener { _, checked -> save { it.copy(addNewAppsToHome = checked) } }
 
@@ -178,6 +221,7 @@ class LauncherSettingsActivity : AppCompatActivity() {
 
         // Dock
         binding.switchDockEnabled.setOnCheckedChangeListener { _, checked -> save { it.copy(dockEnabled = checked) } }
+        binding.switchDockDraggable.setOnCheckedChangeListener { _, checked -> save { it.copy(dockDraggable = checked) } }
         binding.rowDockPages.setOnClickListener {
             showChoiceDialog("Dock Pages", arrayOf("1", "2", "3")) { chosen ->
                 save { it.copy(dockPages = chosen.toInt()) }
@@ -211,7 +255,7 @@ class LauncherSettingsActivity : AppCompatActivity() {
             }
         }
         binding.rowSearchStyle.setOnClickListener {
-            showChoiceDialog("Search Bar Style", arrayOf("nova", "pixel")) { chosen ->
+            showChoiceDialog("Search Bar Style", arrayOf("pill", "pixel")) { chosen ->
                 save { it.copy(searchBarStyle = chosen) }
             }
         }
@@ -224,9 +268,26 @@ class LauncherSettingsActivity : AppCompatActivity() {
             save { it.copy(showCustomStatusBar = checked) }
         }
         binding.rowMyAppsGrid.setOnClickListener {
-            showChoiceDialog("My Apps Grid (Floating Popup)", arrayOf("3", "4", "5")) { chosen ->
+            showChoiceDialog("My Apps Grid", arrayOf("3", "4", "5")) { chosen ->
                 save { it.copy(myAppsGridColumns = chosen.toInt()) }
             }
+        }
+        binding.rowMyAppsPosition.setOnClickListener {
+            val labels = arrayOf("Bawah (Jangkauan Jempol)", "Agak Bawah", "Tengah")
+            val values = arrayOf("bottom", "lower", "center")
+            AlertDialog.Builder(this)
+                .setTitle("Posisi Popup My Apps")
+                .setItems(labels) { _, idx ->
+                    val v = values[idx]
+                    val off = when (v) {
+                        "lower" -> 110
+                        "bottom" -> 24
+                        else -> 0
+                    }
+                    save { it.copy(myAppsPopupPosition = v, myAppsBottomOffsetDp = off) }
+                }
+                .setNegativeButton("Batal", null)
+                .show()
         }
         binding.rowClockSize.setOnClickListener {
             showChoiceDialog("Ukuran Jam Home", arrayOf("22", "28", "36", "44", "52", "60")) { chosen ->
@@ -238,6 +299,9 @@ class LauncherSettingsActivity : AppCompatActivity() {
                 save { it.copy(homeDateSizeSp = chosen.toInt()) }
             }
         }
+
+        // Custom Keyword -> Icon
+        binding.rowCustomKeywords.setOnClickListener { showCustomKeywordsDialog() }
 
         // Gestures
         binding.rowSwipeUp.setOnClickListener {
@@ -279,17 +343,36 @@ class LauncherSettingsActivity : AppCompatActivity() {
             }
         }
 
-        // Export / Import / Reset
+        // Backup, Update & Reset
         binding.btnExportSettings.setOnClickListener {
+            openReleasesAfterExport = false
             exportLauncher.launch(AppConstants.BACKUP_FILE_NAME)
         }
         binding.btnImportSettings.setOnClickListener {
             importLauncher.launch("application/json")
         }
+        binding.btnCheckUpdateSettings.setOnClickListener {
+            AlertDialog.Builder(this)
+                .setTitle("Cek Update ${AppConstants.APP_NAME}")
+                .setMessage(
+                    "Versi saat ini: v${AppConstants.VERSION_NAME} (${AppConstants.VERSION_CODE}).\n\nWajib Export backup pengaturan & layout terlebih dahulu sebelum update / install ulang versi baru agar posisi ikon, folder, dock, jam, dan kata kustom tetap sama."
+                )
+                .setPositiveButton("Export & Cek Update") { _, _ ->
+                    openReleasesAfterExport = true
+                    exportLauncher.launch(AppConstants.BACKUP_FILE_NAME)
+                }
+                .setNeutralButton("Sudah Export, Buka Rilis") { _, _ ->
+                    runCatching {
+                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(AppConstants.GITHUB_RELEASES_URL)))
+                    }
+                }
+                .setNegativeButton("Batal", null)
+                .show()
+        }
         binding.btnResetDefaults.setOnClickListener {
             AlertDialog.Builder(this)
                 .setTitle("Reset ke Default")
-                .setMessage("Kembalikan semua pengaturan Haris Launcher ke bawaan awal?")
+                .setMessage("Kembalikan semua pengaturan ${AppConstants.APP_NAME} ke bawaan awal?")
                 .setPositiveButton("Reset") { _, _ ->
                     lifecycleScope.launch {
                         preferences.resetToDefaults()
@@ -305,6 +388,111 @@ class LauncherSettingsActivity : AppCompatActivity() {
         // About
         binding.rowAbout.setOnClickListener {
             startActivity(Intent(this, AboutActivity::class.java))
+        }
+    }
+
+    private fun showCustomKeywordsDialog() {
+        lifecycleScope.launch {
+            val installedApps = appRepository.loadInstalledApps(iconTheme = settings.iconTheme)
+            val view = layoutInflater.inflate(R.layout.dialog_custom_keywords, null)
+            val listContainer = view.findViewById<LinearLayout>(R.id.customKeywordsListContainer)
+            val inputKw = view.findViewById<EditText>(R.id.inputCustomKeyword)
+            val btnPickApp = view.findViewById<TextView>(R.id.btnPickCustomKeywordApp)
+            val inputUrl = view.findViewById<EditText>(R.id.inputCustomUrlTemplate)
+            val btnAdd = view.findViewById<View>(R.id.btnAddCustomKeyword)
+            val btnClose = view.findViewById<View>(R.id.btnCloseCustomKeywords)
+
+            var pickedPkg = ""
+            var pickedLabel = ""
+
+            val dialog = AlertDialog.Builder(this@LauncherSettingsActivity)
+                .setView(view)
+                .create()
+
+            fun renderList() {
+                listContainer.removeAllViews()
+                if (settings.customSearchKeywords.isEmpty()) {
+                    val empty = TextView(this@LauncherSettingsActivity).apply {
+                        text = "Belum ada kata kustom. Contoh: ketik 'chatgpt' lalu pilih aplikasi ChatGPT."
+                        textSize = 12f
+                        setPadding(0, 8, 0, 8)
+                    }
+                    listContainer.addView(empty)
+                    return
+                }
+                settings.customSearchKeywords.forEach { ck ->
+                    val row = LinearLayout(this@LauncherSettingsActivity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        setPadding(0, 10, 0, 10)
+                    }
+                    val tv = TextView(this@LauncherSettingsActivity).apply {
+                        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                        text = "${ck.keyword} → ${ck.label} (${ck.packageName})"
+                        textSize = 13f
+                    }
+                    val del = TextView(this@LauncherSettingsActivity).apply {
+                        text = "Hapus"
+                        textSize = 12f
+                        setPadding(16, 4, 4, 4)
+                        setTextColor(0xFFDC2626.toInt())
+                        setOnClickListener {
+                            save { it.copy(customSearchKeywords = it.customSearchKeywords.filterNot { item -> item.keyword == ck.keyword }) }
+                            renderList()
+                        }
+                    }
+                    row.addView(tv)
+                    row.addView(del)
+                    listContainer.addView(row)
+                }
+            }
+
+            btnPickApp.setOnClickListener {
+                val names = installedApps.map { "${it.label} (${it.packageName})" }.toTypedArray()
+                AlertDialog.Builder(this@LauncherSettingsActivity)
+                    .setTitle("Pilih Aplikasi")
+                    .setItems(names) { _, idx ->
+                        val chosen = installedApps[idx]
+                        pickedPkg = chosen.packageName
+                        pickedLabel = chosen.label
+                        btnPickApp.text = "Aplikasi: ${chosen.label}"
+                        if (inputKw.text.isNullOrBlank()) {
+                            inputKw.setText(chosen.label.lowercase().replace(" ", ""))
+                        }
+                    }
+                    .setNegativeButton("Batal", null)
+                    .show()
+            }
+
+            btnAdd.setOnClickListener {
+                val kw = inputKw.text?.toString()?.trim()?.lowercase().orEmpty()
+                if (kw.isBlank() || pickedPkg.isBlank()) {
+                    Toast.makeText(this@LauncherSettingsActivity, "Isi kata pemicu dan pilih aplikasi dulu.", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                val newEntry = CustomSearchKeyword(
+                    keyword = kw,
+                    packageName = pickedPkg,
+                    label = pickedLabel.ifBlank { kw },
+                    searchUrlTemplate = inputUrl.text?.toString()?.trim().orEmpty()
+                )
+                save { current ->
+                    current.copy(
+                        customSearchKeywords = current.customSearchKeywords.filterNot { it.keyword == kw } + newEntry
+                    )
+                }
+                inputKw.setText("")
+                inputUrl.setText("")
+                pickedPkg = ""
+                pickedLabel = ""
+                btnPickApp.text = "Pilih Aplikasi..."
+                renderList()
+                Toast.makeText(this@LauncherSettingsActivity, "Kata '$kw ' siap dipakai di Search Bar!", Toast.LENGTH_SHORT).show()
+            }
+
+            btnClose.setOnClickListener { dialog.dismiss() }
+
+            renderList()
+            dialog.show()
         }
     }
 

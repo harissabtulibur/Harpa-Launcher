@@ -16,7 +16,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 private val Context.launcherDataStore: DataStore<Preferences> by preferencesDataStore(
-    name = "haris_launcher_settings"
+    name = "harpa_launcher_settings"
 )
 
 class LauncherPreferences(private val context: Context) {
@@ -32,13 +32,20 @@ class LauncherPreferences(private val context: Context) {
         val SHOW_CUSTOM_STATUS_BAR = booleanPreferencesKey("show_custom_status_bar")
         val HOME_CLOCK_SIZE_SP = intPreferencesKey("home_clock_size_sp")
         val HOME_DATE_SIZE_SP = intPreferencesKey("home_date_size_sp")
+        val HOME_CLOCK_DRAGGABLE = booleanPreferencesKey("home_clock_draggable")
+        val HOME_CLOCK_OFFSET_X = intPreferencesKey("home_clock_offset_x")
+        val HOME_CLOCK_OFFSET_Y = intPreferencesKey("home_clock_offset_y")
         val MY_APPS_GRID_COLUMNS = intPreferencesKey("my_apps_grid_columns")
+        val MY_APPS_POPUP_POSITION = stringPreferencesKey("my_apps_popup_position")
+        val MY_APPS_BOTTOM_OFFSET_DP = intPreferencesKey("my_apps_bottom_offset_dp")
+        val NOTIFICATION_BADGES_ENABLED = booleanPreferencesKey("notification_badges_enabled")
         val DRAWER_STYLE = stringPreferencesKey("drawer_style")
         val DRAWER_GRID = intPreferencesKey("drawer_grid")
         val DRAWER_SEARCH_BAR = booleanPreferencesKey("drawer_search_bar")
         val DRAWER_TAB_BAR = booleanPreferencesKey("drawer_tab_bar")
         val HIDDEN_APPS = stringSetPreferencesKey("hidden_apps")
         val DOCK_ENABLED = booleanPreferencesKey("dock_enabled")
+        val DOCK_DRAGGABLE = booleanPreferencesKey("dock_draggable")
         val DOCK_PAGES = intPreferencesKey("dock_pages")
         val DOCK_ICONS = intPreferencesKey("dock_icons")
         val DOCK_BACKGROUND = stringPreferencesKey("dock_background")
@@ -58,11 +65,15 @@ class LauncherPreferences(private val context: Context) {
         val DOCK_APPS = stringPreferencesKey("dock_apps")
         val FOLDERS_JSON = stringPreferencesKey("folders_json")
         val HUD_QUICK_APPS = stringPreferencesKey("hud_quick_apps")
+        val CUSTOM_KEYWORDS_JSON = stringPreferencesKey("custom_keywords_json")
         val LAUNCH_COUNTS_JSON = stringPreferencesKey("launch_counts_json")
         val ONBOARDING_PERMISSIONS_SHOWN = booleanPreferencesKey("onboarding_permissions_shown")
+        val AUTO_INDEXED_MEDIA = booleanPreferencesKey("auto_indexed_media")
+        val AUTO_INDEXED_CONTACTS = booleanPreferencesKey("auto_indexed_contacts")
     }
 
     val settingsFlow: Flow<LauncherSettings> = context.launcherDataStore.data.map { prefs ->
+        val rawSearchStyle = prefs[Keys.SEARCH_BAR_STYLE] ?: "pill"
         LauncherSettings(
             desktopGrid = prefs[Keys.DESKTOP_GRID] ?: "5x5",
             snapToGrid = prefs[Keys.SNAP_TO_GRID] ?: true,
@@ -74,20 +85,27 @@ class LauncherPreferences(private val context: Context) {
             showCustomStatusBar = prefs[Keys.SHOW_CUSTOM_STATUS_BAR] ?: true,
             homeClockSizeSp = (prefs[Keys.HOME_CLOCK_SIZE_SP] ?: 28).coerceIn(18, 64),
             homeDateSizeSp = (prefs[Keys.HOME_DATE_SIZE_SP] ?: 12).coerceIn(10, 26),
+            homeClockDraggable = prefs[Keys.HOME_CLOCK_DRAGGABLE] ?: true,
+            homeClockOffsetX = prefs[Keys.HOME_CLOCK_OFFSET_X] ?: 0,
+            homeClockOffsetY = prefs[Keys.HOME_CLOCK_OFFSET_Y] ?: 0,
             myAppsGridColumns = (prefs[Keys.MY_APPS_GRID_COLUMNS] ?: 4).coerceIn(3, 5),
+            myAppsPopupPosition = prefs[Keys.MY_APPS_POPUP_POSITION] ?: "bottom",
+            myAppsBottomOffsetDp = (prefs[Keys.MY_APPS_BOTTOM_OFFSET_DP] ?: 24).coerceIn(0, 260),
+            notificationBadgesEnabled = prefs[Keys.NOTIFICATION_BADGES_ENABLED] ?: true,
             drawerStyle = prefs[Keys.DRAWER_STYLE] ?: "vertical",
             drawerGrid = (prefs[Keys.DRAWER_GRID] ?: 5).coerceIn(4, 6),
             drawerSearchBar = prefs[Keys.DRAWER_SEARCH_BAR] ?: true,
             drawerTabBar = prefs[Keys.DRAWER_TAB_BAR] ?: true,
             hiddenApps = prefs[Keys.HIDDEN_APPS] ?: emptySet(),
             dockEnabled = prefs[Keys.DOCK_ENABLED] ?: true,
+            dockDraggable = prefs[Keys.DOCK_DRAGGABLE] ?: true,
             dockPages = (prefs[Keys.DOCK_PAGES] ?: 1).coerceIn(1, 3),
             dockIcons = (prefs[Keys.DOCK_ICONS] ?: 5).coerceIn(1, 7),
             dockBackground = prefs[Keys.DOCK_BACKGROUND] ?: "rounded",
             iconTheme = prefs[Keys.ICON_THEME] ?: "rounded",
             darkMode = prefs[Keys.DARK_MODE] ?: "auto",
             drawerBackground = prefs[Keys.DRAWER_BACKGROUND] ?: "blur",
-            searchBarStyle = prefs[Keys.SEARCH_BAR_STYLE] ?: "nova",
+            searchBarStyle = if (rawSearchStyle == "pixel") "pixel" else "pill",
             gestureSwipeUp = prefs[Keys.GESTURE_SWIPE_UP] ?: "app_drawer",
             gestureSwipeDown = prefs[Keys.GESTURE_SWIPE_DOWN] ?: "notifications",
             gestureDoubleTap = prefs[Keys.GESTURE_DOUBLE_TAP] ?: "lock_screen",
@@ -100,6 +118,7 @@ class LauncherPreferences(private val context: Context) {
             dockApps = decodeList(prefs[Keys.DOCK_APPS]).take(7),
             folders = decodeFolders(prefs[Keys.FOLDERS_JSON]),
             hudQuickApps = decodeList(prefs[Keys.HUD_QUICK_APPS]),
+            customSearchKeywords = decodeCustomKeywords(prefs[Keys.CUSTOM_KEYWORDS_JSON]),
             launchCounts = decodeCounts(prefs[Keys.LAUNCH_COUNTS_JSON])
         )
     }
@@ -123,20 +142,27 @@ class LauncherPreferences(private val context: Context) {
             prefs[Keys.SHOW_CUSTOM_STATUS_BAR] = settings.showCustomStatusBar
             prefs[Keys.HOME_CLOCK_SIZE_SP] = settings.homeClockSizeSp.coerceIn(18, 64)
             prefs[Keys.HOME_DATE_SIZE_SP] = settings.homeDateSizeSp.coerceIn(10, 26)
+            prefs[Keys.HOME_CLOCK_DRAGGABLE] = settings.homeClockDraggable
+            prefs[Keys.HOME_CLOCK_OFFSET_X] = settings.homeClockOffsetX
+            prefs[Keys.HOME_CLOCK_OFFSET_Y] = settings.homeClockOffsetY
             prefs[Keys.MY_APPS_GRID_COLUMNS] = settings.myAppsGridColumns.coerceIn(3, 5)
+            prefs[Keys.MY_APPS_POPUP_POSITION] = settings.myAppsPopupPosition
+            prefs[Keys.MY_APPS_BOTTOM_OFFSET_DP] = settings.myAppsBottomOffsetDp.coerceIn(0, 260)
+            prefs[Keys.NOTIFICATION_BADGES_ENABLED] = settings.notificationBadgesEnabled
             prefs[Keys.DRAWER_STYLE] = settings.drawerStyle
             prefs[Keys.DRAWER_GRID] = settings.drawerGrid.coerceIn(4, 6)
             prefs[Keys.DRAWER_SEARCH_BAR] = settings.drawerSearchBar
             prefs[Keys.DRAWER_TAB_BAR] = settings.drawerTabBar
             prefs[Keys.HIDDEN_APPS] = settings.hiddenApps
             prefs[Keys.DOCK_ENABLED] = settings.dockEnabled
+            prefs[Keys.DOCK_DRAGGABLE] = settings.dockDraggable
             prefs[Keys.DOCK_PAGES] = settings.dockPages.coerceIn(1, 3)
             prefs[Keys.DOCK_ICONS] = settings.dockIcons.coerceIn(1, 7)
             prefs[Keys.DOCK_BACKGROUND] = settings.dockBackground
             prefs[Keys.ICON_THEME] = settings.iconTheme
             prefs[Keys.DARK_MODE] = settings.darkMode
             prefs[Keys.DRAWER_BACKGROUND] = settings.drawerBackground
-            prefs[Keys.SEARCH_BAR_STYLE] = settings.searchBarStyle
+            prefs[Keys.SEARCH_BAR_STYLE] = if (settings.searchBarStyle == "pixel") "pixel" else "pill"
             prefs[Keys.GESTURE_SWIPE_UP] = settings.gestureSwipeUp
             prefs[Keys.GESTURE_SWIPE_DOWN] = settings.gestureSwipeDown
             prefs[Keys.GESTURE_DOUBLE_TAP] = settings.gestureDoubleTap
@@ -149,6 +175,7 @@ class LauncherPreferences(private val context: Context) {
             prefs[Keys.DOCK_APPS] = encodeList(settings.dockApps.take(7))
             prefs[Keys.FOLDERS_JSON] = encodeFolders(settings.folders)
             prefs[Keys.HUD_QUICK_APPS] = encodeList(settings.hudQuickApps)
+            prefs[Keys.CUSTOM_KEYWORDS_JSON] = encodeCustomKeywords(settings.customSearchKeywords)
             prefs[Keys.LAUNCH_COUNTS_JSON] = encodeCounts(settings.launchCounts)
         }
     }
@@ -221,8 +248,31 @@ class LauncherPreferences(private val context: Context) {
         updateSettings { it.copy(homeDateSizeSp = sizeSp.coerceIn(10, 26)) }
     }
 
+    suspend fun setHomeClockOffset(offsetXPx: Int, offsetYPx: Int) {
+        context.launcherDataStore.edit { prefs ->
+            prefs[Keys.HOME_CLOCK_OFFSET_X] = offsetXPx
+            prefs[Keys.HOME_CLOCK_OFFSET_Y] = offsetYPx
+        }
+    }
+
     suspend fun setMyAppsGridColumns(columns: Int) {
         updateSettings { it.copy(myAppsGridColumns = columns.coerceIn(3, 5)) }
+    }
+
+    suspend fun setMyAppsPopupPosition(pos: String) {
+        val valid = if (pos in setOf("bottom", "lower", "center")) pos else "bottom"
+        val offset = when (valid) {
+            "bottom" -> 24
+            "lower" -> 110
+            else -> 0
+        }
+        updateSettings { it.copy(myAppsPopupPosition = valid, myAppsBottomOffsetDp = offset) }
+    }
+
+    suspend fun setDockApps(packageNames: List<String>) {
+        context.launcherDataStore.edit { prefs ->
+            prefs[Keys.DOCK_APPS] = encodeList(packageNames.take(MAX_DOCK_ICONS))
+        }
     }
 
     suspend fun toggleDockApp(packageName: String, maxSlots: Int = MAX_DOCK_ICONS) {
@@ -253,6 +303,25 @@ class LauncherPreferences(private val context: Context) {
         }
     }
 
+    suspend fun addCustomKeyword(item: CustomSearchKeyword) {
+        val normalized = item.keyword.trim().lowercase()
+        if (normalized.isBlank() || item.packageName.isBlank()) return
+        updateSettings { current ->
+            val filtered = current.customSearchKeywords.filterNot { it.keyword.equals(normalized, true) }
+            current.copy(
+                customSearchKeywords = filtered + item.copy(keyword = normalized)
+            )
+        }
+    }
+
+    suspend fun removeCustomKeyword(keyword: String) {
+        updateSettings { current ->
+            current.copy(
+                customSearchKeywords = current.customSearchKeywords.filterNot { it.keyword.equals(keyword, true) }
+            )
+        }
+    }
+
     suspend fun moveItemToSlot(itemKey: String, targetSlot: Int) {
         if (itemKey.isBlank() || targetSlot < 0) return
         updateSettings { current ->
@@ -268,10 +337,10 @@ class LauncherPreferences(private val context: Context) {
     }
 
     suspend fun incrementLaunchCount(packageName: String) {
-        updateSettings { current ->
-            val next = current.launchCounts.toMutableMap()
-            next[packageName] = (next[packageName] ?: 0) + 1
-            current.copy(launchCounts = next)
+        context.launcherDataStore.edit { prefs ->
+            val counts = decodeCounts(prefs[Keys.LAUNCH_COUNTS_JSON]).toMutableMap()
+            counts[packageName] = (counts[packageName] ?: 0) + 1
+            prefs[Keys.LAUNCH_COUNTS_JSON] = encodeCounts(counts)
         }
     }
 
@@ -399,14 +468,25 @@ class LauncherPreferences(private val context: Context) {
         saveSettings(LauncherSettings())
     }
 
-    suspend fun isOnboardingPermissionsShown(): Boolean {
-        return context.launcherDataStore.data.first()[Keys.ONBOARDING_PERMISSIONS_SHOWN] ?: false
-    }
+    suspend fun isOnboardingPermissionsShown(): Boolean =
+        context.launcherDataStore.data.first()[Keys.ONBOARDING_PERMISSIONS_SHOWN] ?: false
 
     suspend fun markOnboardingPermissionsShown() {
-        context.launcherDataStore.edit { prefs ->
-            prefs[Keys.ONBOARDING_PERMISSIONS_SHOWN] = true
-        }
+        context.launcherDataStore.edit { it[Keys.ONBOARDING_PERMISSIONS_SHOWN] = true }
+    }
+
+    suspend fun isAutoIndexedMedia(): Boolean =
+        context.launcherDataStore.data.first()[Keys.AUTO_INDEXED_MEDIA] ?: false
+
+    suspend fun markAutoIndexedMedia() {
+        context.launcherDataStore.edit { it[Keys.AUTO_INDEXED_MEDIA] = true }
+    }
+
+    suspend fun isAutoIndexedContacts(): Boolean =
+        context.launcherDataStore.data.first()[Keys.AUTO_INDEXED_CONTACTS] ?: false
+
+    suspend fun markAutoIndexedContacts() {
+        context.launcherDataStore.edit { it[Keys.AUTO_INDEXED_CONTACTS] = true }
     }
 
     private fun encodeList(items: List<String>): String =
@@ -491,6 +571,38 @@ class LauncherPreferences(private val context: Context) {
                     label = obj.optString("label", cls.substringAfterLast(".")),
                     packageName = pkg,
                     activityName = cls
+                )
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun encodeCustomKeywords(items: List<CustomSearchKeyword>): String {
+        val arr = JSONArray()
+        items.forEach { item ->
+            arr.put(JSONObject().apply {
+                put("keyword", item.keyword)
+                put("pkg", item.packageName)
+                put("label", item.label)
+                put("url", item.searchUrlTemplate)
+            })
+        }
+        return arr.toString()
+    }
+
+    private fun decodeCustomKeywords(raw: String?): List<CustomSearchKeyword> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).mapNotNull { i ->
+                val obj = arr.optJSONObject(i) ?: return@mapNotNull null
+                val kw = obj.optString("keyword").trim().lowercase()
+                val pkg = obj.optString("pkg").trim()
+                if (kw.isBlank() || pkg.isBlank()) null
+                else CustomSearchKeyword(
+                    keyword = kw,
+                    packageName = pkg,
+                    label = obj.optString("label", kw),
+                    searchUrlTemplate = obj.optString("url", "")
                 )
             }
         }.getOrDefault(emptyList())

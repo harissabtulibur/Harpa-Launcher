@@ -101,6 +101,13 @@ object PermissionHelper {
                 description = "Mendukung pembacaan badge notifikasi dan kontrol panel notifikasi.",
                 isGranted = hasNotificationAccess(context),
                 intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+            ),
+            PermissionStatusItem(
+                id = "sd_otg_storage",
+                title = "Izin SD Card & USB OTG",
+                description = "Mengizinkan pencarian file menyeluruh di penyimpanan internal, SD Card, dan flashdisk OTG.",
+                isGranted = hasAllFilesAccess(),
+                intent = allFilesIntent
             )
         )
     }

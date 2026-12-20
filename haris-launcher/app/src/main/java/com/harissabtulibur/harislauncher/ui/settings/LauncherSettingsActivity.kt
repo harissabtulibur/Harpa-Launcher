@@ -1,5 +1,6 @@
 package com.harissabtulibur.harislauncher.ui.settings
 
+import android.app.Dialog
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -10,6 +11,7 @@ import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -24,10 +26,12 @@ import com.harissabtulibur.harislauncher.data.AppRepository
 import com.harissabtulibur.harislauncher.data.CustomSearchKeyword
 import com.harissabtulibur.harislauncher.data.LauncherPreferences
 import com.harissabtulibur.harislauncher.data.LauncherSettings
+import com.harissabtulibur.harislauncher.data.contacts.ContactSearchRepository
 import com.harissabtulibur.harislauncher.data.indexer.FileIndexer
 import com.harissabtulibur.harislauncher.data.settings.SettingsExportImportManager
 import com.harissabtulibur.harislauncher.databinding.ActivitySettingsBinding
 import com.harissabtulibur.harislauncher.system.PermissionHelper
+import com.harissabtulibur.harislauncher.ui.help.HelpActivity
 import kotlinx.coroutines.launch
 
 class LauncherSettingsActivity : AppCompatActivity() {
@@ -40,6 +44,8 @@ class LauncherSettingsActivity : AppCompatActivity() {
 
     private var settings = LauncherSettings()
     private var openReleasesAfterExport = false
+    private var activeSection: String? = null
+    private var loadingDialog: Dialog? = null
 
     private val exportLauncher = registerForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
@@ -102,20 +108,88 @@ class LauncherSettingsActivity : AppCompatActivity() {
         exportImportManager = SettingsExportImportManager(this)
         appRepository = AppRepository(this)
 
-        binding.settingsToolbar.setNavigationOnClickListener { finish() }
+        binding.settingsToolbar.setNavigationOnClickListener { handleBackPress() }
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() = handleBackPress()
+        })
 
         lifecycleScope.launch {
             settings = preferences.getSettings()
+            bindCategoryTiles()
             bindUI()
             bindHandlers()
             renderPermissions()
             refreshIndexCount()
+            refreshStorageVolumes()
+            showCategoryGrid()
         }
     }
 
     override fun onResume() {
         super.onResume()
         renderPermissions()
+        refreshStorageVolumes()
+    }
+
+    override fun onDestroy() {
+        hideLoadingPopup()
+        super.onDestroy()
+    }
+
+    private fun handleBackPress() {
+        if (activeSection != null) {
+            showCategoryGrid()
+        } else {
+            finish()
+        }
+    }
+
+    private fun bindCategoryTiles() {
+        binding.tileDesktop.setOnClickListener { openSection("desktop", "Desktop & Jam") }
+        binding.tileDrawer.setOnClickListener { openSection("drawer", "App Drawer") }
+        binding.tileDock.setOnClickListener { openSection("dock", "Dock & Tampilan") }
+        binding.tileSearch.setOnClickListener { openSection("search", "Search & Ikon") }
+        binding.tileFiles.setOnClickListener {
+            refreshStorageVolumes()
+            refreshIndexCount()
+            openSection("files", "File & SD/OTG")
+        }
+        binding.tilePerformance.setOnClickListener { openSection("performance", "Performa & Loading") }
+        binding.tileGesturesPerms.setOnClickListener {
+            renderPermissions()
+            openSection("gestures", "Gestur & Izin")
+        }
+        binding.tileBackup.setOnClickListener { openSection("backup", "Backup & Update") }
+        binding.tileHelp.setOnClickListener {
+            startActivity(Intent(this, HelpActivity::class.java))
+        }
+        binding.tileAbout.setOnClickListener {
+            startActivity(Intent(this, AboutActivity::class.java))
+        }
+    }
+
+    private fun showCategoryGrid() {
+        activeSection = null
+        binding.settingsToolbar.title = "Pengaturan Harpa Launcher"
+        binding.settingsCategoryGrid.visibility = View.VISIBLE
+        binding.settingsDetailScroll.visibility = View.GONE
+    }
+
+    private fun openSection(key: String, title: String) {
+        activeSection = key
+        binding.settingsToolbar.title = title
+        binding.settingsCategoryGrid.visibility = View.GONE
+        binding.settingsDetailScroll.visibility = View.VISIBLE
+        binding.settingsDetailScroll.scrollTo(0, 0)
+
+        binding.sectionDesktop.visibility = if (key == "desktop") View.VISIBLE else View.GONE
+        binding.sectionDrawer.visibility = if (key == "drawer") View.VISIBLE else View.GONE
+        binding.sectionDock.visibility = if (key == "dock") View.VISIBLE else View.GONE
+        binding.sectionSearch.visibility = if (key == "search") View.VISIBLE else View.GONE
+        binding.sectionFiles.visibility = if (key == "files") View.VISIBLE else View.GONE
+        binding.sectionPerformance.visibility = if (key == "performance") View.VISIBLE else View.GONE
+        binding.sectionGesturesPerms.visibility = if (key == "gestures") View.VISIBLE else View.GONE
+        binding.sectionBackup.visibility = if (key == "backup") View.VISIBLE else View.GONE
     }
 
     private fun bindUI() {
@@ -135,6 +209,7 @@ class LauncherSettingsActivity : AppCompatActivity() {
         binding.valDrawerStyle.text = settings.drawerStyle.replaceFirstChar { it.uppercase() }
         binding.valDrawerGrid.text = "${settings.drawerGrid} kolom"
         binding.switchDrawerSearch.isChecked = settings.drawerSearchBar
+        binding.valDrawerSearchPosition.text = if (settings.drawerSearchBarPosition == "bottom") "Bawah" else "Atas"
         binding.switchDrawerTabs.isChecked = settings.drawerTabBar
         binding.valHiddenApps.text = "${settings.hiddenApps.size} tersembunyi"
 
@@ -158,7 +233,16 @@ class LauncherSettingsActivity : AppCompatActivity() {
         }
         binding.valClockSize.text = "${settings.homeClockSizeSp} sp"
         binding.valDateSize.text = "${settings.homeDateSizeSp} sp"
+
+        val activePresetCount = ContactSearchRepository.PRESET_KEYWORDS.count { it.key !in settings.disabledBuiltInKeywords }
+        val extraCount = settings.enabledKeywordPackages.size
+        binding.valKeywordChecklist.text = "$activePresetCount preset · $extraCount app"
         binding.valCustomKeywords.text = "${settings.customSearchKeywords.size} kata"
+
+        binding.valPerformanceMode.text =
+            if (settings.performanceMode == "light") "Hemat RAM" else "Normal"
+        binding.valLoadingMode.text =
+            if (settings.loadingIndicatorMode == "popup") "Popup Floating" else "Loading Bar"
 
         binding.valSwipeUp.text = settings.gestureSwipeUp.replace("_", " ")
         binding.valSwipeDown.text = settings.gestureSwipeDown.replace("_", " ")
@@ -172,7 +256,7 @@ class LauncherSettingsActivity : AppCompatActivity() {
     }
 
     private fun bindHandlers() {
-        // Desktop
+        // Desktop & Jam
         binding.rowDesktopGrid.setOnClickListener {
             showChoiceDialog("Desktop Grid", arrayOf("4x4", "4x5", "5x5", "5x6", "6x5", "6x6")) { chosen ->
                 save { it.copy(desktopGrid = chosen) }
@@ -184,14 +268,23 @@ class LauncherSettingsActivity : AppCompatActivity() {
         binding.switchClockDraggable.setOnCheckedChangeListener { _, checked ->
             save { it.copy(homeClockDraggable = checked) }
         }
+        binding.rowClockSize.setOnClickListener {
+            showChoiceDialog("Ukuran Jam Home", arrayOf("22", "28", "36", "44", "52", "60")) { chosen ->
+                save { it.copy(homeClockSizeSp = chosen.toInt()) }
+            }
+        }
+        binding.rowDateSize.setOnClickListener {
+            showChoiceDialog("Ukuran Tanggal Home", arrayOf("10", "12", "14", "16", "18", "22")) { chosen ->
+                save { it.copy(homeDateSizeSp = chosen.toInt()) }
+            }
+        }
         binding.rowResetClockPos.setOnClickListener {
             save { it.copy(homeClockOffsetX = 0, homeClockOffsetY = 0) }
             Toast.makeText(this, "Posisi jam & tanggal dikembalikan ke default.", Toast.LENGTH_SHORT).show()
         }
         binding.seekIconSize.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                val value = 80 + progress
-                binding.valIconSize.text = "$value%"
+                binding.valIconSize.text = "${80 + progress}%"
             }
             override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
             override fun onStopTrackingTouch(seekBar: SeekBar?) {
@@ -215,11 +308,27 @@ class LauncherSettingsActivity : AppCompatActivity() {
                 save { it.copy(drawerGrid = chosen.toInt()) }
             }
         }
+        binding.rowDrawerBg.setOnClickListener {
+            showChoiceDialog("Drawer Background", arrayOf("putih", "hitam", "blur", "transparan")) { chosen ->
+                save { it.copy(drawerBackground = chosen) }
+            }
+        }
         binding.switchDrawerSearch.setOnCheckedChangeListener { _, checked -> save { it.copy(drawerSearchBar = checked) } }
+        binding.rowDrawerSearchPosition.setOnClickListener {
+            val labels = arrayOf("Atas", "Bawah (Dekat Jempol)")
+            val values = arrayOf("top", "bottom")
+            AlertDialog.Builder(this)
+                .setTitle("Posisi Search Bar App Drawer")
+                .setItems(labels) { _, idx ->
+                    save { it.copy(drawerSearchBarPosition = values[idx]) }
+                }
+                .setNegativeButton("Batal", null)
+                .show()
+        }
         binding.switchDrawerTabs.setOnCheckedChangeListener { _, checked -> save { it.copy(drawerTabBar = checked) } }
         binding.rowHideApps.setOnClickListener { showHideAppsDialog() }
 
-        // Dock
+        // Dock & Tampilan
         binding.switchDockEnabled.setOnCheckedChangeListener { _, checked -> save { it.copy(dockEnabled = checked) } }
         binding.switchDockDraggable.setOnCheckedChangeListener { _, checked -> save { it.copy(dockDraggable = checked) } }
         binding.rowDockPages.setOnClickListener {
@@ -237,8 +346,6 @@ class LauncherSettingsActivity : AppCompatActivity() {
                 save { it.copy(dockBackground = chosen) }
             }
         }
-
-        // Look & Feel
         binding.rowIconTheme.setOnClickListener {
             showChoiceDialog("Icon Theme", arrayOf("system", "rounded", "squircle")) { chosen ->
                 save { it.copy(iconTheme = chosen) }
@@ -247,21 +354,6 @@ class LauncherSettingsActivity : AppCompatActivity() {
         binding.rowDarkMode.setOnClickListener {
             showChoiceDialog("Dark Mode", arrayOf("auto", "always_dark", "always_light")) { chosen ->
                 save { it.copy(darkMode = chosen) }
-            }
-        }
-        binding.rowDrawerBg.setOnClickListener {
-            showChoiceDialog("Drawer Background", arrayOf("putih", "hitam", "blur", "transparan")) { chosen ->
-                save { it.copy(drawerBackground = chosen) }
-            }
-        }
-        binding.rowSearchStyle.setOnClickListener {
-            showChoiceDialog("Search Bar Style", arrayOf("pill", "pixel")) { chosen ->
-                save { it.copy(searchBarStyle = chosen) }
-            }
-        }
-        binding.rowSearchBarPosition.setOnClickListener {
-            showChoiceDialog("Posisi Search Bar", arrayOf("top", "bottom")) { chosen ->
-                save { it.copy(searchBarPosition = chosen) }
             }
         }
         binding.switchCustomStatusBar.setOnCheckedChangeListener { _, checked ->
@@ -289,19 +381,50 @@ class LauncherSettingsActivity : AppCompatActivity() {
                 .setNegativeButton("Batal", null)
                 .show()
         }
-        binding.rowClockSize.setOnClickListener {
-            showChoiceDialog("Ukuran Jam Home", arrayOf("22", "28", "36", "44", "52", "60")) { chosen ->
-                save { it.copy(homeClockSizeSp = chosen.toInt()) }
-            }
-        }
-        binding.rowDateSize.setOnClickListener {
-            showChoiceDialog("Ukuran Tanggal Home", arrayOf("10", "12", "14", "16", "18", "22")) { chosen ->
-                save { it.copy(homeDateSizeSp = chosen.toInt()) }
-            }
-        }
 
-        // Custom Keyword -> Icon
+        // Search & Keyword -> Icon
+        binding.rowSearchStyle.setOnClickListener {
+            showChoiceDialog("Search Bar Style", arrayOf("pill", "pixel")) { chosen ->
+                save { it.copy(searchBarStyle = chosen) }
+            }
+        }
+        binding.rowSearchBarPosition.setOnClickListener {
+            showChoiceDialog("Posisi Search Bar Home", arrayOf("top", "bottom")) { chosen ->
+                save { it.copy(searchBarPosition = chosen) }
+            }
+        }
+        binding.rowKeywordChecklist.setOnClickListener { showKeywordChecklistDialog() }
         binding.rowCustomKeywords.setOnClickListener { showCustomKeywordsDialog() }
+
+        // Performance & Loading Mode
+        binding.rowPerformanceMode.setOnClickListener {
+            val labels = arrayOf(
+                "Normal (Tetap di RAM, lebih cepat)",
+                "Hemat RAM (Ringan + popup loading saat refresh)"
+            )
+            val values = arrayOf("normal", "light")
+            AlertDialog.Builder(this)
+                .setTitle("Mode Performa & Pemulihan RAM")
+                .setItems(labels) { _, idx ->
+                    save { it.copy(performanceMode = values[idx]) }
+                }
+                .setNegativeButton("Batal", null)
+                .show()
+        }
+        binding.rowLoadingMode.setOnClickListener {
+            val labels = arrayOf(
+                "Loading Bar (Garis tipis di bawah bar)",
+                "Popup Floating (Jendela loading di tengah)"
+            )
+            val values = arrayOf("bar", "popup")
+            AlertDialog.Builder(this)
+                .setTitle("Tampilan Loading Proses")
+                .setItems(labels) { _, idx ->
+                    save { it.copy(loadingIndicatorMode = values[idx]) }
+                }
+                .setNegativeButton("Batal", null)
+                .show()
+        }
 
         // Gestures
         binding.rowSwipeUp.setOnClickListener {
@@ -325,13 +448,16 @@ class LauncherSettingsActivity : AppCompatActivity() {
             }
         }
 
-        // File Search
+        // File Search & SD/OTG
         binding.switchFileSearch.setOnCheckedChangeListener { _, checked -> save { it.copy(fileSearchEnabled = checked) } }
         binding.rowIndexedFolders.setOnClickListener { showFolderMultiChoiceDialog() }
         binding.btnRebuildIndex.setOnClickListener {
             lifecycleScope.launch {
+                showLoadingPopup("Memindai Penyimpanan", "Mengindeks memori internal, SD Card & USB OTG...")
                 val count = fileIndexer.rebuildIndex(settings.indexedFolders)
+                hideLoadingPopup()
                 binding.valIndexCount.text = "$count file terindeks"
+                refreshStorageVolumes()
                 Toast.makeText(this@LauncherSettingsActivity, "Index dibangun ulang: $count file", Toast.LENGTH_SHORT).show()
             }
         }
@@ -385,9 +511,70 @@ class LauncherSettingsActivity : AppCompatActivity() {
                 .show()
         }
 
-        // About
         binding.rowAbout.setOnClickListener {
             startActivity(Intent(this, AboutActivity::class.java))
+        }
+    }
+
+    private fun showKeywordChecklistDialog() {
+        lifecycleScope.launch {
+            showLoadingPopup("Memuat Aplikasi", "Membaca daftar aplikasi terinstall...")
+            val installedApps = appRepository.loadInstalledApps(iconTheme = settings.iconTheme)
+            hideLoadingPopup()
+
+            val installedPkgs = installedApps.map { it.packageName }.toSet()
+            val presets = ContactSearchRepository.PRESET_KEYWORDS
+            val extraApps = installedApps.filterNot { app ->
+                presets.any { it.packageName == app.packageName }
+            }
+
+            val labels = mutableListOf<String>()
+            val checked = mutableListOf<Boolean>()
+            val isPresetRow = mutableListOf<Boolean>()
+            val ids = mutableListOf<String>()
+
+            presets.forEach { preset ->
+                val installedMark = if (preset.packageName in installedPkgs) "✓ Terinstall" else "Web"
+                labels.add("${preset.label} (${preset.aliases.joinToString("/")}) · $installedMark")
+                checked.add(preset.key !in settings.disabledBuiltInKeywords)
+                isPresetRow.add(true)
+                ids.add(preset.key)
+            }
+
+            extraApps.forEach { app ->
+                val kw = app.label.lowercase().replace(" ", "")
+                labels.add("${app.label} (ketik: $kw )")
+                checked.add(app.packageName in settings.enabledKeywordPackages)
+                isPresetRow.add(false)
+                ids.add(app.packageName)
+            }
+
+            val checkedArr = checked.toBooleanArray()
+            AlertDialog.Builder(this@LauncherSettingsActivity)
+                .setTitle("Centang Aplikasi Teks → Ikon")
+                .setMultiChoiceItems(labels.toTypedArray(), checkedArr) { _, which, isChecked ->
+                    checkedArr[which] = isChecked
+                }
+                .setPositiveButton("Simpan") { _, _ ->
+                    val newDisabled = mutableSetOf<String>()
+                    val newEnabledPkgs = mutableSetOf<String>()
+                    for (i in ids.indices) {
+                        if (isPresetRow[i]) {
+                            if (!checkedArr[i]) newDisabled.add(ids[i])
+                        } else {
+                            if (checkedArr[i]) newEnabledPkgs.add(ids[i])
+                        }
+                    }
+                    save {
+                        it.copy(
+                            disabledBuiltInKeywords = newDisabled,
+                            enabledKeywordPackages = newEnabledPkgs
+                        )
+                    }
+                    Toast.makeText(this@LauncherSettingsActivity, "Checklist kata → ikon disimpan.", Toast.LENGTH_SHORT).show()
+                }
+                .setNegativeButton("Batal", null)
+                .show()
         }
     }
 
@@ -496,6 +683,25 @@ class LauncherSettingsActivity : AppCompatActivity() {
         }
     }
 
+    private fun refreshStorageVolumes() {
+        val volumes = FileIndexer.getConnectedStorageVolumes(this)
+        if (volumes.isEmpty()) {
+            binding.valStorageVolumes.text = "Internal Storage"
+            return
+        }
+        val lines = volumes.map { vol ->
+            val kind = if (vol.isRemovable) "SD Card / OTG" else "Internal"
+            val status = if (vol.isMounted) "Terhubung" else "Tidak terpasang"
+            "• ${vol.label} ($kind) — $status"
+        }
+        val permHint = if (PermissionHelper.hasAllFilesAccess()) {
+            "Izin All Files aktif (scan menyeluruh)."
+        } else {
+            "Izin All Files belum aktif — aktifkan di Gestur & Izin agar SD Card/OTG terbaca penuh."
+        }
+        binding.valStorageVolumes.text = (lines + permHint).joinToString("\n")
+    }
+
     private fun renderPermissions() {
         val container: LinearLayout = binding.permissionsContainer
         container.removeAllViews()
@@ -567,6 +773,25 @@ class LauncherSettingsActivity : AppCompatActivity() {
             .setItems(options) { _, index -> onSelected(options[index]) }
             .setNegativeButton("Batal", null)
             .show()
+    }
+
+    private fun showLoadingPopup(title: String, message: String) {
+        hideLoadingPopup()
+        val view = layoutInflater.inflate(R.layout.dialog_loading, null)
+        view.findViewById<TextView>(R.id.loadingPopupTitle).text = title
+        view.findViewById<TextView>(R.id.loadingPopupMessage).text = message
+        val dlg = AlertDialog.Builder(this)
+            .setView(view)
+            .setCancelable(false)
+            .create()
+        dlg.window?.setWindowAnimations(0)
+        dlg.show()
+        loadingDialog = dlg
+    }
+
+    private fun hideLoadingPopup() {
+        runCatching { loadingDialog?.dismiss() }
+        loadingDialog = null
     }
 
     private fun refreshIndexCount() {

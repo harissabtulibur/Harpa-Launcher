@@ -331,38 +331,55 @@ class ContactSearchRepository(
             }
         }
 
+        val PRESET_KEYWORDS: List<com.harissabtulibur.harislauncher.data.KeywordPresetInfo> = listOf(
+            com.harissabtulibur.harislauncher.data.KeywordPresetInfo("youtube", listOf("youtube", "yt"), "YouTube", "com.google.android.youtube", "youtube deddy corbuzier", "Buka & cari video langsung di YouTube"),
+            com.harissabtulibur.harislauncher.data.KeywordPresetInfo("gmail", listOf("gmail", "email", "mail"), "Gmail", "com.google.android.gm", "gmail tagihan", "Cari email aktif atau kirim email di Gmail"),
+            com.harissabtulibur.harislauncher.data.KeywordPresetInfo("chatgpt", listOf("chatgpt", "gpt"), "ChatGPT", "com.openai.chatgpt", "chatgpt resep rendang", "Buka ChatGPT & kirim prompt langsung"),
+            com.harissabtulibur.harislauncher.data.KeywordPresetInfo("whatsapp", listOf("whatsapp", "wa"), "WhatsApp", "com.whatsapp", "wa ibu", "Cari kontak terdaftar & riwayat chat WhatsApp"),
+            com.harissabtulibur.harislauncher.data.KeywordPresetInfo("chrome", listOf("chrome"), "Chrome", "com.android.chrome", "chrome berita hari ini", "Buka URL atau pencarian di Chrome"),
+            com.harissabtulibur.harislauncher.data.KeywordPresetInfo("google", listOf("google"), "Google", "com.google.android.googlequicksearchbox", "google cuaca jakarta", "Cari informasi langsung di Google"),
+            com.harissabtulibur.harislauncher.data.KeywordPresetInfo("shopee", listOf("shopee"), "Shopee", "com.shopee.id", "shopee keyboard mechanical", "Cari produk langsung di Shopee"),
+            com.harissabtulibur.harislauncher.data.KeywordPresetInfo("tokopedia", listOf("tokopedia", "tokped"), "Tokopedia", "com.tokopedia.tkpd", "tokped ssd nvme", "Cari produk langsung di Tokopedia"),
+            com.harissabtulibur.harislauncher.data.KeywordPresetInfo("maps", listOf("maps"), "Google Maps", "com.google.android.apps.maps", "maps spbu terdekat", "Cari lokasi & rute di Maps"),
+            com.harissabtulibur.harislauncher.data.KeywordPresetInfo("spotify", listOf("spotify"), "Spotify", "com.spotify.music", "spotify tulus", "Cari lagu & artis di Spotify"),
+            com.harissabtulibur.harislauncher.data.KeywordPresetInfo("playstore", listOf("playstore"), "Play Store", "com.android.vending", "playstore kalkulator", "Cari aplikasi di Google Play Store"),
+            com.harissabtulibur.harislauncher.data.KeywordPresetInfo("tiktok", listOf("tiktok", "tt"), "TikTok", "com.zhiliaoapp.musically", "tiktok resep kopi", "Cari video di TikTok"),
+            com.harissabtulibur.harislauncher.data.KeywordPresetInfo("instagram", listOf("instagram", "ig"), "Instagram", "com.instagram.android", "ig nasa", "Cari profil/tagar di Instagram"),
+            com.harissabtulibur.harislauncher.data.KeywordPresetInfo("telegram", listOf("telegram", "tg"), "Telegram", "org.telegram.messenger", "telegram android dev", "Buka pencarian/pesan di Telegram"),
+            com.harissabtulibur.harislauncher.data.KeywordPresetInfo("github", listOf("github", "gh"), "GitHub", "com.github.android", "github harpa-launcher", "Cari repositori di GitHub"),
+            com.harissabtulibur.harislauncher.data.KeywordPresetInfo("lazada", listOf("lazada"), "Lazada", "com.lazada.android", "lazada headset", "Cari produk di Lazada"),
+            com.harissabtulibur.harislauncher.data.KeywordPresetInfo("blibli", listOf("blibli"), "Blibli", "blibli.mobile.commerce", "blibli laptop", "Cari produk di Blibli")
+        )
+
         fun parseCommandPrefix(
             rawText: String,
-            customKeywords: List<com.harissabtulibur.harislauncher.data.CustomSearchKeyword> = emptyList()
+            customKeywords: List<com.harissabtulibur.harislauncher.data.CustomSearchKeyword> = emptyList(),
+            disabledBuiltIn: Set<String> = emptySet(),
+            extraAppKeywords: List<com.harissabtulibur.harislauncher.data.CustomSearchKeyword> = emptyList()
         ): Pair<String, String>? {
             val lower = rawText.lowercase(Locale.ROOT)
-            // Custom user-defined keywords take priority (e.g. "chatgpt ")
+            // Custom user-defined keywords take highest priority
             for (ck in customKeywords) {
                 val kw = ck.keyword.trim().lowercase(Locale.ROOT)
                 if (kw.isNotBlank() && lower.startsWith("$kw ")) {
                     return "custom:$kw" to rawText.substring(kw.length + 1)
                 }
             }
-            val prefixes = listOf(
-                "youtube " to "youtube",
-                "yt " to "youtube",
-                "chrome " to "chrome",
-                "whatsapp " to "whatsapp",
-                "wa " to "whatsapp",
-                "google " to "google",
-                "shopee " to "shopee",
-                "tokopedia " to "tokopedia",
-                "tokped " to "tokopedia",
-                "gmail " to "gmail",
-                "email " to "gmail",
-                "mail " to "gmail",
-                "maps " to "maps",
-                "spotify " to "spotify",
-                "playstore " to "playstore"
-            )
-            for ((prefix, target) in prefixes) {
-                if (lower.startsWith(prefix)) {
-                    return target to rawText.substring(prefix.length)
+            // Built-in preset keywords (filtered by disabledBuiltIn)
+            for (preset in PRESET_KEYWORDS) {
+                if (preset.key in disabledBuiltIn) continue
+                for (alias in preset.aliases) {
+                    val p = "$alias "
+                    if (lower.startsWith(p)) {
+                        return preset.key to rawText.substring(p.length)
+                    }
+                }
+            }
+            // Installed apps checked in Settings keyword checklist
+            for (appKw in extraAppKeywords) {
+                val kw = appKw.keyword.trim().lowercase(Locale.ROOT)
+                if (kw.isNotBlank() && lower.startsWith("$kw ")) {
+                    return "custom:$kw" to rawText.substring(kw.length + 1)
                 }
             }
             return null
@@ -610,6 +627,110 @@ class ContactSearchRepository(
                 } else {
                     Toast.makeText(context, "Aplikasi Gmail tidak ditemukan", Toast.LENGTH_SHORT).show()
                 }
+            }
+        }
+
+        private fun openAppOrWebUrl(context: Context, packageName: String, url: String) {
+            val appIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                setPackage(packageName)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (runCatching { context.startActivity(appIntent) }.isFailure) {
+                val webIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                if (runCatching { context.startActivity(webIntent) }.isFailure) {
+                    val launch = context.packageManager.getLaunchIntentForPackage(packageName)
+                    if (launch != null) {
+                        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        runCatching { context.startActivity(launch) }
+                    }
+                }
+            }
+        }
+
+        fun openChatGptSearch(context: Context, query: String) {
+            val trimmed = query.trim()
+            if (trimmed.isNotEmpty()) {
+                val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    setPackage("com.openai.chatgpt")
+                    putExtra(Intent.EXTRA_TEXT, trimmed)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                if (runCatching { context.startActivity(sendIntent) }.isSuccess) return
+                openAppOrWebUrl(context, "com.openai.chatgpt", "https://chatgpt.com/?q=" + Uri.encode(trimmed))
+            } else {
+                val launch = context.packageManager.getLaunchIntentForPackage("com.openai.chatgpt")
+                if (launch != null) {
+                    launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    runCatching { context.startActivity(launch) }
+                } else {
+                    openAppOrWebUrl(context, "com.openai.chatgpt", "https://chatgpt.com/")
+                }
+            }
+        }
+
+        fun openTikTokSearch(context: Context, query: String) {
+            openAppOrWebUrl(context, "com.zhiliaoapp.musically", "https://www.tiktok.com/search?q=" + Uri.encode(query))
+        }
+
+        fun openInstagramSearch(context: Context, query: String) {
+            val clean = query.trim().removePrefix("@").removePrefix("#")
+            openAppOrWebUrl(context, "com.instagram.android", "https://www.instagram.com/explore/tags/" + Uri.encode(clean) + "/")
+        }
+
+        fun openTelegramSearch(context: Context, query: String) {
+            val trimmed = query.trim()
+            if (trimmed.isNotEmpty()) {
+                val send = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    setPackage("org.telegram.messenger")
+                    putExtra(Intent.EXTRA_TEXT, trimmed)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                if (runCatching { context.startActivity(send) }.isSuccess) return
+            }
+            val launch = context.packageManager.getLaunchIntentForPackage("org.telegram.messenger")
+            if (launch != null) {
+                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                runCatching { context.startActivity(launch) }
+            } else {
+                Toast.makeText(context, "Aplikasi Telegram tidak ditemukan", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        fun openGitHubSearch(context: Context, query: String) {
+            openAppOrWebUrl(context, "com.github.android", "https://github.com/search?q=" + Uri.encode(query))
+        }
+
+        fun openLazadaSearch(context: Context, query: String) {
+            openAppOrWebUrl(context, "com.lazada.android", "https://www.lazada.co.id/catalog/?q=" + Uri.encode(query))
+        }
+
+        fun openBlibliSearch(context: Context, query: String) {
+            openAppOrWebUrl(context, "blibli.mobile.commerce", "https://www.blibli.com/cari/" + Uri.encode(query))
+        }
+
+        fun openPresetKeywordAction(context: Context, targetKey: String, query: String) {
+            when (targetKey) {
+                "youtube" -> openYouTubeSearch(context, query)
+                "gmail" -> openGmailAction(context, query)
+                "chatgpt" -> openChatGptSearch(context, query)
+                "whatsapp" -> openWhatsAppChat(context, query)
+                "chrome" -> openChromeSearch(context, query)
+                "google" -> openGoogleSearch(context, query)
+                "shopee" -> openShopeeSearch(context, query)
+                "tokopedia" -> openTokopediaSearch(context, query)
+                "maps" -> openMapsSearch(context, query)
+                "spotify" -> openSpotifySearch(context, query)
+                "playstore" -> openPlayStoreSearch(context, query)
+                "tiktok" -> openTikTokSearch(context, query)
+                "instagram" -> openInstagramSearch(context, query)
+                "telegram" -> openTelegramSearch(context, query)
+                "github" -> openGitHubSearch(context, query)
+                "lazada" -> openLazadaSearch(context, query)
+                "blibli" -> openBlibliSearch(context, query)
+                else -> openGoogleSearch(context, query)
             }
         }
     }

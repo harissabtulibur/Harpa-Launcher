@@ -69,7 +69,12 @@ class SettingsExportImportManager(private val context: Context) {
             put("drawerStyle", settings.drawerStyle)
             put("drawerGrid", settings.drawerGrid)
             put("drawerSearchBar", settings.drawerSearchBar)
+            put("drawerSearchBarPosition", settings.drawerSearchBarPosition)
             put("drawerTabBar", settings.drawerTabBar)
+            put("loadingIndicatorMode", settings.loadingIndicatorMode)
+            put("performanceMode", settings.performanceMode)
+            put("disabledBuiltInKeywords", JSONArray(settings.disabledBuiltInKeywords.toList()))
+            put("enabledKeywordPackages", JSONArray(settings.enabledKeywordPackages.toList()))
             put("hiddenApps", JSONArray(settings.hiddenApps.toList()))
             put("dockEnabled", settings.dockEnabled)
             put("dockDraggable", settings.dockDraggable)
@@ -184,7 +189,7 @@ class SettingsExportImportManager(private val context: Context) {
             wallpaperScrolling = json.optBoolean("wallpaperScrolling", true),
             addNewAppsToHome = json.optBoolean("addNewAppsToHome", false),
             searchBarPosition = if (json.optString("searchBarPosition") == "bottom") "bottom" else "top",
-            showCustomStatusBar = json.optBoolean("showCustomStatusBar", true),
+            showCustomStatusBar = json.optBoolean("showCustomStatusBar", false),
             homeClockSizeSp = json.optInt("homeClockSizeSp", 28).coerceIn(18, 64),
             homeDateSizeSp = json.optInt("homeDateSizeSp", 12).coerceIn(10, 26),
             homeClockDraggable = json.optBoolean("homeClockDraggable", true),
@@ -197,7 +202,12 @@ class SettingsExportImportManager(private val context: Context) {
             drawerStyle = json.optString("drawerStyle", "vertical"),
             drawerGrid = json.optInt("drawerGrid", 5).coerceIn(4, 6),
             drawerSearchBar = json.optBoolean("drawerSearchBar", true),
+            drawerSearchBarPosition = if (json.optString("drawerSearchBarPosition") == "bottom") "bottom" else "top",
             drawerTabBar = json.optBoolean("drawerTabBar", true),
+            loadingIndicatorMode = if (json.optString("loadingIndicatorMode") == "popup") "popup" else "bar",
+            performanceMode = if (json.optString("performanceMode") == "light") "light" else "normal",
+            disabledBuiltInKeywords = json.optStringArray("disabledBuiltInKeywords").toSet(),
+            enabledKeywordPackages = json.optStringArray("enabledKeywordPackages").toSet(),
             hiddenApps = json.optStringArray("hiddenApps").toSet(),
             dockEnabled = json.optBoolean("dockEnabled", true),
             dockDraggable = json.optBoolean("dockDraggable", true),

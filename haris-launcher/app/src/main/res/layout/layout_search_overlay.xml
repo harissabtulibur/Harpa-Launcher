@@ -54,14 +54,24 @@
 
         <ImageView
             android:id="@+id/searchClearButton"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:layout_width="38dp"
+            android:layout_height="38dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="Hapus"
-            android:padding="9dp"
+            android:padding="8dp"
             android:src="@drawable/ic_close"
             android:visibility="gone"
             app:tint="@color/text_secondary" />
+
+        <ImageView
+            android:id="@+id/searchHelpButton"
+            android:layout_width="38dp"
+            android:layout_height="38dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="Bantuan"
+            android:padding="8dp"
+            android:src="@drawable/ic_help"
+            app:tint="@color/accent_blue" />
     </LinearLayout>
 
     <!-- Loading Progress Bar under Search Bar -->
@@ -78,6 +88,7 @@
 
     <!-- Horizontal Filter Chips -->
     <HorizontalScrollView
+        android:id="@+id/searchFilterScroll"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="4dp"

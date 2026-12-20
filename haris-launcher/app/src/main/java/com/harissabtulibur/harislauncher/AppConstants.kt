@@ -6,8 +6,8 @@ object AppConstants {
     const val VERSION_CODE = 1
     const val AUTHOR = "harissabtulibur"
     const val COPYRIGHT = "© 2026 harissabtulibur"
-    const val GITHUB_URL = "https://github.com/harissabtulibur/haris-launcher"
-    const val GITHUB_RELEASES_URL = "https://github.com/harissabtulibur/haris-launcher/releases"
+    const val GITHUB_URL = "https://github.com/harissabtulibur/Harpa-Launcher"
+    const val GITHUB_RELEASES_URL = "https://github.com/harissabtulibur/Harpa-Launcher/releases"
     const val DESCRIPTION =
         "Launcher Android ringan, cepat, dan hemat RAM dengan pencarian terpadu File Search, System Setting Activity, Installed App Activity, serta backup/restore layout lengkap."
     const val BACKUP_FILE_NAME = "harpa-launcher-backup.json"

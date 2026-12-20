@@ -202,7 +202,12 @@ export interface LauncherConfig {
   drawerStyle: 'vertical' | 'horizontal' | 'list';
   drawerGrid: 4 | 5 | 6;
   drawerSearchBar: boolean;
+  drawerSearchBarPosition: 'top' | 'bottom';
   drawerTabBar: boolean;
+  loadingIndicatorMode: 'bar' | 'popup';
+  performanceMode: 'normal' | 'light';
+  disabledBuiltInKeywords: string[];
+  enabledKeywordPackages: string[];
   hiddenApps: string[];
   dockEnabled: boolean;
   dockPages: 1 | 2 | 3;
@@ -232,6 +237,35 @@ export const INITIAL_UNREAD_BADGES: Record<string, number> = {
   'com.github.android': 3,
 };
 
+export const PRESET_KEYWORDS = [
+  { key: 'youtube', aliases: ['youtube', 'yt'], label: 'YouTube', example: 'youtube deddy corbuzier', desc: 'Cari video langsung di YouTube' },
+  { key: 'gmail', aliases: ['gmail', 'email', 'mail'], label: 'Gmail', example: 'gmail tagihan', desc: 'Cari email aktif di Gmail' },
+  { key: 'chatgpt', aliases: ['chatgpt', 'gpt'], label: 'ChatGPT', example: 'chatgpt resep rendang', desc: 'Buka ChatGPT & kirim prompt langsung' },
+  { key: 'whatsapp', aliases: ['whatsapp', 'wa'], label: 'WhatsApp', example: 'wa ibu', desc: 'Cari kontak terdaftar & chat WhatsApp' },
+  { key: 'chrome', aliases: ['chrome'], label: 'Chrome', example: 'chrome berita terbaru', desc: 'Buka URL atau pencarian di Chrome' },
+  { key: 'google', aliases: ['google'], label: 'Google', example: 'google cuaca jakarta', desc: 'Cari informasi langsung di Google' },
+  { key: 'shopee', aliases: ['shopee'], label: 'Shopee', example: 'shopee keyboard', desc: 'Cari produk langsung di Shopee' },
+  { key: 'tokopedia', aliases: ['tokopedia', 'tokped'], label: 'Tokopedia', example: 'tokped ssd nvme', desc: 'Cari produk langsung di Tokopedia' },
+  { key: 'maps', aliases: ['maps'], label: 'Maps', example: 'maps spbu terdekat', desc: 'Cari lokasi & rute di Maps' },
+  { key: 'spotify', aliases: ['spotify'], label: 'Spotify', example: 'spotify tulus', desc: 'Cari lagu di Spotify' },
+  { key: 'playstore', aliases: ['playstore'], label: 'Play Store', example: 'playstore kalkulator', desc: 'Cari aplikasi di Play Store' },
+  { key: 'tiktok', aliases: ['tiktok', 'tt'], label: 'TikTok', example: 'tiktok resep kopi', desc: 'Cari video di TikTok' },
+  { key: 'instagram', aliases: ['instagram', 'ig'], label: 'Instagram', example: 'ig nasa', desc: 'Cari tagar/profil di Instagram' },
+  { key: 'telegram', aliases: ['telegram', 'tg'], label: 'Telegram', example: 'telegram android', desc: 'Buka pencarian di Telegram' },
+  { key: 'github', aliases: ['github', 'gh'], label: 'GitHub', example: 'github harpa-launcher', desc: 'Cari repository di GitHub' },
+];
+
+export const HELP_ACTIVITIES_GUIDE = [
+  { title: 'Ekstra Redup', cls: '.Settings$ReduceBrightColorsSettingsActivity', desc: 'Menurunkan kecerahan layar lebih gelap dari batas minimum untuk ruangan gelap.' },
+  { title: 'Penghemat Data', cls: '.Settings$DataSaverSummaryActivity', desc: 'Membatasi penggunaan data latar belakang agar kuota lebih hemat.' },
+  { title: 'Ukuran Layar', cls: '.display.ScreenZoomActivity', desc: 'Mengatur skala DPI ikon, teks, dan antarmuka sistem.' },
+  { title: 'WebView DevTools', cls: '.devui.MainActivity', desc: 'Memeriksa versi, flag eksperimen, dan log Android System WebView.' },
+  { title: 'Opsi Developer', cls: '.DevelopmentSettingsDashboardActivity', desc: 'USB Debugging, skala animasi, batas proses latar belakang, dll.' },
+  { title: 'Penggunaan Data', cls: '.Settings$DataUsageSummaryActivity', desc: 'Statistik pemakaian kuota seluler dan Wi-Fi per aplikasi.' },
+  { title: 'Akses Notifikasi', cls: '.Settings$NotificationAccessSettingsActivity', desc: 'Mengaktifkan izin untuk Badge Hijau & indeks chat WhatsApp.' },
+  { title: 'Akses Semua File', cls: '.Settings$ManageAppAllFilesAccessActivity', desc: 'Izin penuh memindai memori internal, SD Card, dan USB OTG.' },
+];
+
 export const DEFAULT_LAUNCHER_CONFIG: LauncherConfig = {
   version: 2,
   desktopGrid: '5x5',
@@ -241,14 +275,19 @@ export const DEFAULT_LAUNCHER_CONFIG: LauncherConfig = {
   wallpaperScrolling: true,
   addNewAppsToHome: false,
   searchBarPosition: 'top',
-  showCustomStatusBar: true,
+  showCustomStatusBar: false,
   homeClockDraggable: true,
   homeClockOffsetX: 0,
   homeClockOffsetY: 0,
   drawerStyle: 'vertical',
   drawerGrid: 5,
   drawerSearchBar: true,
+  drawerSearchBarPosition: 'top',
   drawerTabBar: true,
+  loadingIndicatorMode: 'bar',
+  performanceMode: 'normal',
+  disabledBuiltInKeywords: [],
+  enabledKeywordPackages: ['com.github.android'],
   hiddenApps: [],
   dockEnabled: true,
   dockPages: 1,

@@ -42,7 +42,12 @@ class LauncherPreferences(private val context: Context) {
         val DRAWER_STYLE = stringPreferencesKey("drawer_style")
         val DRAWER_GRID = intPreferencesKey("drawer_grid")
         val DRAWER_SEARCH_BAR = booleanPreferencesKey("drawer_search_bar")
+        val DRAWER_SEARCH_BAR_POSITION = stringPreferencesKey("drawer_search_bar_position")
         val DRAWER_TAB_BAR = booleanPreferencesKey("drawer_tab_bar")
+        val LOADING_INDICATOR_MODE = stringPreferencesKey("loading_indicator_mode")
+        val PERFORMANCE_MODE = stringPreferencesKey("performance_mode")
+        val DISABLED_BUILTIN_KEYWORDS = stringSetPreferencesKey("disabled_builtin_keywords")
+        val ENABLED_KEYWORD_PACKAGES = stringSetPreferencesKey("enabled_keyword_packages")
         val HIDDEN_APPS = stringSetPreferencesKey("hidden_apps")
         val DOCK_ENABLED = booleanPreferencesKey("dock_enabled")
         val DOCK_DRAGGABLE = booleanPreferencesKey("dock_draggable")
@@ -82,7 +87,7 @@ class LauncherPreferences(private val context: Context) {
             wallpaperScrolling = prefs[Keys.WALLPAPER_SCROLLING] ?: true,
             addNewAppsToHome = prefs[Keys.ADD_NEW_APPS_TO_HOME] ?: false,
             searchBarPosition = prefs[Keys.SEARCH_BAR_POSITION] ?: "top",
-            showCustomStatusBar = prefs[Keys.SHOW_CUSTOM_STATUS_BAR] ?: true,
+            showCustomStatusBar = prefs[Keys.SHOW_CUSTOM_STATUS_BAR] ?: false,
             homeClockSizeSp = (prefs[Keys.HOME_CLOCK_SIZE_SP] ?: 28).coerceIn(18, 64),
             homeDateSizeSp = (prefs[Keys.HOME_DATE_SIZE_SP] ?: 12).coerceIn(10, 26),
             homeClockDraggable = prefs[Keys.HOME_CLOCK_DRAGGABLE] ?: true,
@@ -95,7 +100,12 @@ class LauncherPreferences(private val context: Context) {
             drawerStyle = prefs[Keys.DRAWER_STYLE] ?: "vertical",
             drawerGrid = (prefs[Keys.DRAWER_GRID] ?: 5).coerceIn(4, 6),
             drawerSearchBar = prefs[Keys.DRAWER_SEARCH_BAR] ?: true,
+            drawerSearchBarPosition = if (prefs[Keys.DRAWER_SEARCH_BAR_POSITION] == "bottom") "bottom" else "top",
             drawerTabBar = prefs[Keys.DRAWER_TAB_BAR] ?: true,
+            loadingIndicatorMode = if (prefs[Keys.LOADING_INDICATOR_MODE] == "popup") "popup" else "bar",
+            performanceMode = if (prefs[Keys.PERFORMANCE_MODE] == "light") "light" else "normal",
+            disabledBuiltInKeywords = prefs[Keys.DISABLED_BUILTIN_KEYWORDS] ?: emptySet(),
+            enabledKeywordPackages = prefs[Keys.ENABLED_KEYWORD_PACKAGES] ?: emptySet(),
             hiddenApps = prefs[Keys.HIDDEN_APPS] ?: emptySet(),
             dockEnabled = prefs[Keys.DOCK_ENABLED] ?: true,
             dockDraggable = prefs[Keys.DOCK_DRAGGABLE] ?: true,
@@ -152,7 +162,12 @@ class LauncherPreferences(private val context: Context) {
             prefs[Keys.DRAWER_STYLE] = settings.drawerStyle
             prefs[Keys.DRAWER_GRID] = settings.drawerGrid.coerceIn(4, 6)
             prefs[Keys.DRAWER_SEARCH_BAR] = settings.drawerSearchBar
+            prefs[Keys.DRAWER_SEARCH_BAR_POSITION] = if (settings.drawerSearchBarPosition == "bottom") "bottom" else "top"
             prefs[Keys.DRAWER_TAB_BAR] = settings.drawerTabBar
+            prefs[Keys.LOADING_INDICATOR_MODE] = if (settings.loadingIndicatorMode == "popup") "popup" else "bar"
+            prefs[Keys.PERFORMANCE_MODE] = if (settings.performanceMode == "light") "light" else "normal"
+            prefs[Keys.DISABLED_BUILTIN_KEYWORDS] = settings.disabledBuiltInKeywords
+            prefs[Keys.ENABLED_KEYWORD_PACKAGES] = settings.enabledKeywordPackages
             prefs[Keys.HIDDEN_APPS] = settings.hiddenApps
             prefs[Keys.DOCK_ENABLED] = settings.dockEnabled
             prefs[Keys.DOCK_DRAGGABLE] = settings.dockDraggable
@@ -320,6 +335,29 @@ class LauncherPreferences(private val context: Context) {
                 customSearchKeywords = current.customSearchKeywords.filterNot { it.keyword.equals(keyword, true) }
             )
         }
+    }
+
+    suspend fun setDrawerSearchBarPosition(position: String) {
+        val valid = if (position == "bottom") "bottom" else "top"
+        updateSettings { it.copy(drawerSearchBarPosition = valid) }
+    }
+
+    suspend fun setLoadingIndicatorMode(mode: String) {
+        val valid = if (mode == "popup") "popup" else "bar"
+        updateSettings { it.copy(loadingIndicatorMode = valid) }
+    }
+
+    suspend fun setPerformanceMode(mode: String) {
+        val valid = if (mode == "light") "light" else "normal"
+        updateSettings { it.copy(performanceMode = valid) }
+    }
+
+    suspend fun setDisabledBuiltInKeywords(keys: Set<String>) {
+        updateSettings { it.copy(disabledBuiltInKeywords = keys) }
+    }
+
+    suspend fun setEnabledKeywordPackages(packages: Set<String>) {
+        updateSettings { it.copy(enabledKeywordPackages = packages) }
     }
 
     suspend fun moveItemToSlot(itemKey: String, targetSlot: Int) {

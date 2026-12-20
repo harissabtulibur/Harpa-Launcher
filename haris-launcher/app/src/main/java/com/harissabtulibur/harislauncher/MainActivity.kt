@@ -2,13 +2,18 @@ package com.harissabtulibur.harislauncher
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.Dialog
 import android.app.WallpaperManager
+import android.content.ComponentCallbacks2
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.provider.AlarmClock
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.GestureDetector
@@ -75,6 +80,7 @@ import com.harissabtulibur.harislauncher.ui.desktop.DesktopPagerAdapter
 import com.harissabtulibur.harislauncher.ui.desktop.DockAdapter
 import com.harissabtulibur.harislauncher.ui.drawer.AppDrawerAdapter
 import com.harissabtulibur.harislauncher.ui.drawer.WidgetsAdapter
+import com.harissabtulibur.harislauncher.ui.help.HelpActivity
 import com.harissabtulibur.harislauncher.ui.search.SearchAdapter
 import com.harissabtulibur.harislauncher.ui.settings.LauncherSettingsActivity
 import com.harissabtulibur.harislauncher.util.FileActionsHelper
@@ -116,6 +122,11 @@ class MainActivity : AppCompatActivity() {
     private var searchJob: Job? = null
     private var activeSearchCommand: String? = null
     private var isUpdatingSearchInput = false
+    private var lastSearchHasRealResults = false
+    private var isDraggingClock = false
+    private var isRecoveringFromBlank = false
+    private var activeDialog: Dialog? = null
+    private var loadingDialog: Dialog? = null
 
     private lateinit var gestureDetector: GestureDetector
     private lateinit var scaleGestureDetector: ScaleGestureDetector
@@ -177,6 +188,14 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch { activityRepository.ensureIndexedInBackground() }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_HOME)) {
+            resetToHomeScreen()
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         updateHomeClock()
@@ -184,6 +203,23 @@ class MainActivity : AppCompatActivity() {
         autoIndexOnFirstPermissionGrant()
         if (currentSettings.fileSearchEnabled) {
             fileIndexer.registerObserver(currentSettings.indexedFolders)
+        }
+        recoverFromBlankIfNeeded()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            recoverFromBlankIfNeeded()
+        }
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            if (currentSettings.performanceMode == "light") {
+                allWidgets = emptyList()
+            }
         }
     }
 
@@ -193,10 +229,98 @@ class MainActivity : AppCompatActivity() {
         fileIndexer.unregisterObserver()
     }
 
+    override fun onDestroy() {
+        hideLoadingPopup()
+        dismissActiveDialogs()
+        super.onDestroy()
+    }
+
+    private fun resetToHomeScreen() {
+        dismissActiveDialogs()
+        hideLoadingPopup()
+        if (isRadialHudOpen) closeRadialHud()
+        if (isSearchOpen) closeUnifiedSearch()
+        if (isDrawerOpen) closeDrawer()
+        hideKeyboard(binding.root)
+        binding.desktopTouchOverlay.visibility = View.VISIBLE
+        binding.desktopTouchOverlay.alpha = 1f
+        if (binding.desktopViewPager.currentItem != 0) {
+            binding.desktopViewPager.setCurrentItem(0, false)
+        }
+        recoverFromBlankIfNeeded()
+    }
+
+    private fun recoverFromBlankIfNeeded() {
+        if (isRecoveringFromBlank) return
+        val pagerEmpty = binding.desktopViewPager.adapter == null || desktopAdapter.itemCount == 0
+        val dockEmpty = currentSettings.dockEnabled &&
+            (binding.dockRecyclerView.adapter == null ||
+                (currentSettings.dockApps.isNotEmpty() && dockAdapter.itemCount == 0))
+        val appsEmpty = allInstalledApps.isEmpty()
+
+        if (pagerEmpty || dockEmpty || appsEmpty) {
+            isRecoveringFromBlank = true
+            if (binding.desktopViewPager.adapter == null) {
+                binding.desktopViewPager.adapter = desktopAdapter
+            }
+            if (binding.dockRecyclerView.adapter == null) {
+                binding.dockRecyclerView.adapter = dockAdapter
+            }
+            if (currentSettings.performanceMode == "light" || currentSettings.loadingIndicatorMode == "popup") {
+                showLoadingPopup("Memulihkan Layar Utama", "Memuat ulang ikon Home & Dock...")
+            }
+            lifecycleScope.launch {
+                try {
+                    val loaded = runCatching {
+                        appRepository.loadInstalledApps(
+                            hiddenPackages = currentSettings.hiddenApps,
+                            homePackages = currentSettings.homeApps.toSet(),
+                            iconTheme = currentSettings.iconTheme
+                        )
+                    }.getOrDefault(emptyList()).map { app ->
+                        app.copy(launchCount = currentSettings.launchCounts[app.packageName] ?: 0)
+                    }
+                    allInstalledApps = loaded
+                    rebuildDesktopAndDock()
+                } finally {
+                    hideLoadingPopup()
+                    isRecoveringFromBlank = false
+                }
+            }
+        }
+    }
+
+    private fun dismissActiveDialogs() {
+        runCatching { activeDialog?.dismiss() }
+        activeDialog = null
+    }
+
+    private fun showLoadingPopup(title: String, message: String) {
+        if (isFinishing || isDestroyed) return
+        hideLoadingPopup()
+        val view = layoutInflater.inflate(R.layout.dialog_loading, null)
+        view.findViewById<TextView>(R.id.loadingPopupTitle).text = title
+        view.findViewById<TextView>(R.id.loadingPopupMessage).text = message
+        val dlg = AlertDialog.Builder(this)
+            .setView(view)
+            .setCancelable(false)
+            .create()
+        dlg.window?.setWindowAnimations(0)
+        runCatching { dlg.show() }
+        loadingDialog = dlg
+    }
+
+    private fun hideLoadingPopup() {
+        runCatching { loadingDialog?.dismiss() }
+        loadingDialog = null
+    }
+
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         if (isRadialHudOpen) {
-            // Forward ongoing touch stream straight to RadialHudView for seamless hold -> slide -> release!
             return binding.radialHudView.handleForwardedTouch(ev.rawX, ev.rawY, ev.actionMasked)
+        }
+        if (isDraggingClock) {
+            return super.dispatchTouchEvent(ev)
         }
         if (isDrawerOpen && !isSearchOpen) {
             handleDrawerSwipeDownToClose(ev)
@@ -373,25 +497,15 @@ class MainActivity : AppCompatActivity() {
             },
             onSmartIntentClick = { smart ->
                 closeUnifiedSearch()
-                if (smart.targetType.startsWith("custom:")) {
+                if (smart.targetType == "help") {
+                    startActivity(Intent(this, HelpActivity::class.java))
+                } else if (smart.targetType.startsWith("custom:")) {
                     val kw = smart.targetType.removePrefix("custom:")
-                    val found = currentSettings.customSearchKeywords.find { it.keyword.equals(kw, true) }
+                    val found = findCustomOrEnabledKeyword(kw)
                         ?: CustomSearchKeyword(kw, smart.customPackage, kw, smart.customUrlTemplate)
                     ContactSearchRepository.openCustomKeywordAction(this, found, smart.query)
                 } else {
-                    when (smart.targetType) {
-                        "youtube" -> ContactSearchRepository.openYouTubeSearch(this, smart.query)
-                        "chrome" -> ContactSearchRepository.openChromeSearch(this, smart.query)
-                        "whatsapp" -> ContactSearchRepository.openWhatsAppChat(this, smart.query)
-                        "google" -> ContactSearchRepository.openGoogleSearch(this, smart.query)
-                        "shopee" -> ContactSearchRepository.openShopeeSearch(this, smart.query)
-                        "tokopedia" -> ContactSearchRepository.openTokopediaSearch(this, smart.query)
-                        "gmail" -> ContactSearchRepository.openGmailAction(this, smart.query)
-                        "maps" -> ContactSearchRepository.openMapsSearch(this, smart.query)
-                        "spotify" -> ContactSearchRepository.openSpotifySearch(this, smart.query)
-                        "playstore" -> ContactSearchRepository.openPlayStoreSearch(this, smart.query)
-                        else -> ContactSearchRepository.openGoogleSearch(this, smart.query)
-                    }
+                    ContactSearchRepository.openPresetKeywordAction(this, smart.targetType, smart.query)
                 }
             },
             onAppClick = { app -> showLaunchModeDialog(app) },
@@ -492,9 +606,16 @@ class MainActivity : AppCompatActivity() {
         var startTransY = 0f
         var moved = false
         val touchSlop = dp(10)
+        val holdHandler = Handler(Looper.getMainLooper())
+        val holdRunnable = Runnable {
+            if (currentSettings.homeClockDraggable) {
+                isDraggingClock = true
+                binding.homeClockContainer.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                binding.homeClockContainer.parent?.requestDisallowInterceptTouchEvent(true)
+            }
+        }
 
-        val listener = View.OnTouchListener { _, event ->
-            if (!currentSettings.homeClockDraggable) return@OnTouchListener false
+        val listener = View.OnTouchListener { v, event ->
             val container = binding.homeClockContainer
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
@@ -503,30 +624,52 @@ class MainActivity : AppCompatActivity() {
                     startTransX = container.translationX
                     startTransY = container.translationY
                     moved = false
-                    false
+                    isDraggingClock = false
+                    if (currentSettings.homeClockDraggable) {
+                        holdHandler.removeCallbacks(holdRunnable)
+                        holdHandler.postDelayed(holdRunnable, 260L)
+                    }
+                    true
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val dx = event.rawX - downRawX
                     val dy = event.rawY - downRawY
-                    if (!moved && (kotlin.math.abs(dx) > touchSlop || kotlin.math.abs(dy) > touchSlop)) {
+                    if (isDraggingClock || (currentSettings.homeClockDraggable &&
+                            (kotlin.math.abs(dx) > touchSlop || kotlin.math.abs(dy) > touchSlop))) {
+                        if (!isDraggingClock) {
+                            holdHandler.removeCallbacks(holdRunnable)
+                            isDraggingClock = true
+                        }
                         moved = true
-                    }
-                    if (moved) {
+                        container.parent?.requestDisallowInterceptTouchEvent(true)
                         val maxX = (binding.desktopTouchOverlay.width - container.width).coerceAtLeast(0).toFloat()
                         val maxY = (binding.desktopTouchOverlay.height - dp(120)).coerceAtLeast(0).toFloat()
                         container.translationX = (startTransX + dx).coerceIn(-dp(12).toFloat(), maxX)
                         container.translationY = (startTransY + dy).coerceIn(-dp(6).toFloat(), maxY)
-                        true
-                    } else false
+                    }
+                    true
                 }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    if (moved) {
+                MotionEvent.ACTION_UP -> {
+                    holdHandler.removeCallbacks(holdRunnable)
+                    container.parent?.requestDisallowInterceptTouchEvent(false)
+                    if (isDraggingClock || moved) {
                         val finalX = container.translationX.toInt()
                         val finalY = container.translationY.toInt()
                         lifecycleScope.launch { preferences.setHomeClockOffset(finalX, finalY) }
+                        isDraggingClock = false
                         moved = false
-                        true
-                    } else false
+                    } else {
+                        v.performClick()
+                        openAndroidClockApp()
+                    }
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    holdHandler.removeCallbacks(holdRunnable)
+                    container.parent?.requestDisallowInterceptTouchEvent(false)
+                    isDraggingClock = false
+                    moved = false
+                    true
                 }
                 else -> false
             }
@@ -536,27 +679,51 @@ class MainActivity : AppCompatActivity() {
         binding.homeClockDate.setOnTouchListener(listener)
     }
 
+    private fun openAndroidClockApp() {
+        val candidates = listOf(
+            Intent(AlarmClock.ACTION_SHOW_ALARMS),
+            Intent(AlarmClock.ACTION_SHOW_TIMERS),
+            packageManager.getLaunchIntentForPackage("com.google.android.deskclock"),
+            packageManager.getLaunchIntentForPackage("com.android.deskclock"),
+            packageManager.getLaunchIntentForPackage("com.sec.android.app.clockpackage"),
+            packageManager.getLaunchIntentForPackage("com.miui.clock")
+        )
+        for (intent in candidates) {
+            if (intent == null) continue
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (runCatching { startActivity(intent) }.isSuccess) return
+        }
+        Toast.makeText(this, "Aplikasi Jam tidak ditemukan.", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun buildEnabledAppKeywords(): List<CustomSearchKeyword> {
+        if (currentSettings.enabledKeywordPackages.isEmpty()) return emptyList()
+        return allInstalledApps
+            .filter { it.packageName in currentSettings.enabledKeywordPackages }
+            .map { app ->
+                CustomSearchKeyword(
+                    keyword = app.label.lowercase(Locale.ROOT).replace(" ", ""),
+                    packageName = app.packageName,
+                    label = app.label
+                )
+            }
+    }
+
+    private fun findCustomOrEnabledKeyword(kw: String): CustomSearchKeyword? {
+        return currentSettings.customSearchKeywords.find { it.keyword.equals(kw, true) }
+            ?: buildEnabledAppKeywords().find { it.keyword.equals(kw, true) }
+    }
+
     private fun setupSearchBarAndFilters() {
         binding.homeSearchBar.setOnClickListener { openUnifiedSearch() }
-        binding.homeSearchMic.setOnClickListener {
-            openUnifiedSearch()
-            Toast.makeText(this, "Ketik: youtube ..., chrome ..., wa ..., google ..., shopee ..., tokped ...", Toast.LENGTH_SHORT).show()
-        }
         binding.homeSettingsButton.setOnClickListener {
             startActivity(Intent(this, LauncherSettingsActivity::class.java))
         }
-        binding.homeClockTime.setOnLongClickListener {
-            it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-            showClockResizeDialog(isTime = true)
-            true
-        }
-        binding.homeClockDate.setOnLongClickListener {
-            it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-            showClockResizeDialog(isTime = false)
-            true
-        }
 
         binding.searchOverlay.searchBackButton.setOnClickListener { closeUnifiedSearch() }
+        binding.searchOverlay.searchHelpButton.setOnClickListener {
+            startActivity(Intent(this, HelpActivity::class.java))
+        }
         binding.searchOverlay.searchClearButton.setOnClickListener {
             setSearchPrefixCommand(null)
             binding.searchOverlay.searchInput.setText("")
@@ -581,15 +748,51 @@ class MainActivity : AppCompatActivity() {
             chipGroup.addView(chip)
         }
 
+        // Horizontal swipe on Search Results switches filter tabs
+        val searchSwipeDetector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onFling(
+                e1: MotionEvent?,
+                e2: MotionEvent,
+                velocityX: Float,
+                velocityY: Float
+            ): Boolean {
+                if (e1 == null) return false
+                val diffX = e2.x - e1.x
+                val diffY = e2.y - e1.y
+                if (kotlin.math.abs(diffX) > kotlin.math.abs(diffY) * 1.3f && kotlin.math.abs(diffX) > dp(60)) {
+                    val entries = SearchFilter.entries
+                    val curIdx = entries.indexOf(activeFilter).coerceAtLeast(0)
+                    val nextIdx = if (diffX < 0) (curIdx + 1).coerceAtMost(entries.lastIndex)
+                    else (curIdx - 1).coerceAtLeast(0)
+                    if (nextIdx != curIdx) {
+                        selectSearchFilter(entries[nextIdx])
+                        return true
+                    }
+                }
+                return false
+            }
+        })
+        binding.searchOverlay.searchResultsRecyclerView.addOnItemTouchListener(
+            object : RecyclerView.SimpleOnItemTouchListener() {
+                override fun onInterceptTouchEvent(rv: RecyclerView, e: MotionEvent): Boolean {
+                    return searchSwipeDetector.onTouchEvent(e)
+                }
+            }
+        )
+
         binding.searchOverlay.searchInput.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                 if (isUpdatingSearchInput) return
                 val raw = s?.toString().orEmpty()
 
-                // Auto-convert built-in & custom app keywords (e.g. "youtube ", "chatgpt ") into inline icon chips!
                 if (activeSearchCommand == null) {
-                    val parsed = ContactSearchRepository.parseCommandPrefix(raw, currentSettings.customSearchKeywords)
+                    val parsed = ContactSearchRepository.parseCommandPrefix(
+                        rawText = raw,
+                        customKeywords = currentSettings.customSearchKeywords,
+                        disabledBuiltIn = currentSettings.disabledBuiltInKeywords,
+                        extraAppKeywords = buildEnabledAppKeywords()
+                    )
                     if (parsed != null) {
                         val (cmd, rest) = parsed
                         isUpdatingSearchInput = true
@@ -636,18 +839,33 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun selectSearchFilter(filter: SearchFilter) {
+        activeFilter = filter
+        val chipGroup = binding.searchOverlay.searchFilterChips
+        val idx = SearchFilter.entries.indexOf(filter)
+        val chip = chipGroup.getChildAt(idx) as? Chip
+        if (chip != null) {
+            chip.isChecked = true
+            binding.searchOverlay.searchFilterScroll.post {
+                val targetX = (chip.left - dp(24)).coerceAtLeast(0)
+                binding.searchOverlay.searchFilterScroll.smoothScrollTo(targetX, 0)
+            }
+        }
+        performUnifiedSearch(binding.searchOverlay.searchInput.text?.toString().orEmpty())
+    }
+
     private fun setSearchPrefixCommand(cmd: String?) {
         activeSearchCommand = cmd
         val chip = binding.searchOverlay.searchPrefixIconChip
         val input = binding.searchOverlay.searchInput
         if (cmd == null) {
             chip.visibility = View.GONE
-            input.hint = "Cari app, activity, kontak, youtube ..., wa ..., shopee ..."
+            input.hint = "Cari app, activity, kontak, youtube ..., chatgpt ..."
             return
         }
         if (cmd.startsWith("custom:")) {
             val kw = cmd.removePrefix("custom:")
-            val entry = currentSettings.customSearchKeywords.find { it.keyword.equals(kw, true) }
+            val entry = findCustomOrEnabledKeyword(kw)
             val customIcon = entry?.let { ck ->
                 allInstalledApps.find { it.packageName == ck.packageName }?.icon
                     ?: runCatching {
@@ -662,35 +880,31 @@ class MainActivity : AppCompatActivity() {
             input.hint = "Cari / kirim ke ${entry?.label ?: kw}..."
             return
         }
-        val iconRes = when (cmd) {
-            "youtube" -> R.drawable.ic_youtube
-            "chrome" -> R.drawable.ic_chrome
-            "whatsapp" -> R.drawable.ic_whatsapp
-            "google" -> R.drawable.ic_google
-            "shopee" -> R.drawable.ic_shopee
-            "tokopedia" -> R.drawable.ic_tokopedia
-            "gmail" -> R.drawable.ic_mail
-            "maps" -> R.drawable.ic_layers
-            "spotify" -> R.drawable.ic_file_audio
-            "playstore" -> R.drawable.ic_apps
-            else -> R.drawable.ic_search
+        val preset = ContactSearchRepository.PRESET_KEYWORDS.find { it.key == cmd }
+        val appIcon = preset?.let { p ->
+            allInstalledApps.find { it.packageName == p.packageName }?.icon
+                ?: runCatching { packageManager.getApplicationIcon(p.packageName) }.getOrNull()
         }
-        val hintText = when (cmd) {
-            "youtube" -> "Cari video di YouTube..."
-            "chrome" -> "Cari / buka URL di Chrome..."
-            "whatsapp" -> "Cari kontak terdaftar di WhatsApp..."
-            "google" -> "Cari di Google..."
-            "shopee" -> "Cari produk di Shopee..."
-            "tokopedia" -> "Cari produk di Tokopedia..."
-            "gmail" -> "Cari email di Gmail..."
-            "maps" -> "Cari lokasi di Maps..."
-            "spotify" -> "Cari lagu di Spotify..."
-            "playstore" -> "Cari aplikasi di Play Store..."
-            else -> "Cari di Google..."
+        if (appIcon != null) {
+            chip.setImageDrawable(appIcon)
+        } else {
+            val iconRes = when (cmd) {
+                "youtube" -> R.drawable.ic_youtube
+                "chrome" -> R.drawable.ic_chrome
+                "whatsapp" -> R.drawable.ic_whatsapp
+                "google" -> R.drawable.ic_google
+                "shopee" -> R.drawable.ic_shopee
+                "tokopedia" -> R.drawable.ic_tokopedia
+                "gmail" -> R.drawable.ic_mail
+                "maps" -> R.drawable.ic_layers
+                "spotify" -> R.drawable.ic_file_audio
+                "playstore" -> R.drawable.ic_apps
+                else -> R.drawable.ic_search
+            }
+            chip.setImageResource(iconRes)
         }
-        chip.setImageResource(iconRes)
         chip.visibility = View.VISIBLE
-        input.hint = hintText
+        input.hint = preset?.let { "Cari di ${it.label}..." } ?: "Cari di Google..."
     }
 
     private fun handleSearchSubmit(rawQuery: String) {
@@ -700,7 +914,7 @@ class MainActivity : AppCompatActivity() {
             closeUnifiedSearch()
             if (cmd.startsWith("custom:")) {
                 val kw = cmd.removePrefix("custom:")
-                val found = currentSettings.customSearchKeywords.find { it.keyword.equals(kw, true) }
+                val found = findCustomOrEnabledKeyword(kw)
                 if (found != null) {
                     ContactSearchRepository.openCustomKeywordAction(this, found, query)
                 } else {
@@ -708,40 +922,24 @@ class MainActivity : AppCompatActivity() {
                 }
                 return
             }
-            when (cmd) {
-                "youtube" -> ContactSearchRepository.openYouTubeSearch(this, query)
-                "chrome" -> ContactSearchRepository.openChromeSearch(this, query)
-                "whatsapp" -> ContactSearchRepository.openWhatsAppChat(this, query)
-                "google" -> ContactSearchRepository.openGoogleSearch(this, query)
-                "shopee" -> ContactSearchRepository.openShopeeSearch(this, query)
-                "tokopedia" -> ContactSearchRepository.openTokopediaSearch(this, query)
-                "gmail" -> ContactSearchRepository.openGmailAction(this, query)
-                "maps" -> ContactSearchRepository.openMapsSearch(this, query)
-                "spotify" -> ContactSearchRepository.openSpotifySearch(this, query)
-                "playstore" -> ContactSearchRepository.openPlayStoreSearch(this, query)
-                else -> ContactSearchRepository.openGoogleSearch(this, query)
-            }
+            ContactSearchRepository.openPresetKeywordAction(this, cmd, query)
             return
         }
-        if (query.isEmpty()) return
-        val ytQuery = ContactSearchRepository.parseYouTubeQuery(query)
-        if (ytQuery != null) {
+        if (query.isEmpty()) {
+            hideKeyboard(binding.searchOverlay.searchInput)
+            return
+        }
+        if (query.equals("help", ignoreCase = true) || query.equals("bantuan", ignoreCase = true)) {
             closeUnifiedSearch()
-            ContactSearchRepository.openYouTubeSearch(this, ytQuery)
+            startActivity(Intent(this, HelpActivity::class.java))
             return
         }
-        val waQuery = ContactSearchRepository.parseWhatsAppQuery(query)
-        if (waQuery != null) {
-            closeUnifiedSearch()
-            ContactSearchRepository.openWhatsAppChat(this, waQuery)
+        // If there are already matching local results, ONLY hide keyboard (do NOT open Chrome!)
+        if (lastSearchHasRealResults) {
+            hideKeyboard(binding.searchOverlay.searchInput)
             return
         }
-        val gmailQuery = ContactSearchRepository.parseGmailQuery(query)
-        if (gmailQuery != null) {
-            closeUnifiedSearch()
-            ContactSearchRepository.openGmailAction(this, gmailQuery)
-            return
-        }
+        // Zero results -> fallback to Chrome / Google search
         val url = "https://www.google.com/search?q=" + Uri.encode(query)
         runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
         closeUnifiedSearch()
@@ -1216,6 +1414,24 @@ class MainActivity : AppCompatActivity() {
 
         binding.drawerLayout.drawerSearchContainer.visibility =
             if (settings.drawerSearchBar) View.VISIBLE else View.GONE
+        val targetDrawerSlot = if (settings.drawerSearchBarPosition == "bottom") {
+            binding.drawerLayout.drawerSearchSlotBottom
+        } else {
+            binding.drawerLayout.drawerSearchSlotTop
+        }
+        val otherDrawerSlot = if (settings.drawerSearchBarPosition == "bottom") {
+            binding.drawerLayout.drawerSearchSlotTop
+        } else {
+            binding.drawerLayout.drawerSearchSlotBottom
+        }
+        if (binding.drawerLayout.drawerSearchContainer.parent !== targetDrawerSlot) {
+            (binding.drawerLayout.drawerSearchContainer.parent as? ViewGroup)
+                ?.removeView(binding.drawerLayout.drawerSearchContainer)
+            targetDrawerSlot.addView(binding.drawerLayout.drawerSearchContainer)
+        }
+        targetDrawerSlot.visibility = if (settings.drawerSearchBar) View.VISIBLE else View.GONE
+        otherDrawerSlot.visibility = View.GONE
+
         binding.drawerLayout.drawerTabsContainer.visibility =
             if (settings.drawerTabBar) View.VISIBLE else View.GONE
 
@@ -1301,17 +1517,31 @@ class MainActivity : AppCompatActivity() {
         binding.searchOverlay.searchProgressBar.visibility = View.VISIBLE
         searchJob = lifecycleScope.launch {
             try {
-                delay(100L)
+                // Proper debounce so progress bar reflects real search work instead of flickering
+                delay(180L)
                 val query = rawQuery.trim()
                 val results = mutableListOf<SearchResultItem>()
 
-                // If user has an active app command chip (built-in or custom like [ChatGPT Icon])
+                // Offer Help Page directly when typing "help" or "bantuan"
+                if (cmd == null && (query.contains("help", true) || query.contains("bantuan", true) || query.contains("panduan", true))) {
+                    results.add(
+                        SearchResultItem.SmartIntent(
+                            id = "smart_help",
+                            title = "Buka Panduan & Bantuan Harpa Launcher",
+                            subtitle = "Daftar perintah kata kunci, Activity Launcher, dan tips fitur",
+                            targetType = "help",
+                            query = query
+                        )
+                    )
+                }
+
+                // Active app command chip (built-in preset, checklist app, or custom URL keyword)
                 if (cmd != null) {
                     val effectiveQuery = query
                     if (effectiveQuery.isNotEmpty()) {
                         if (cmd.startsWith("custom:")) {
                             val kw = cmd.removePrefix("custom:")
-                            val entry = currentSettings.customSearchKeywords.find { it.keyword.equals(kw, true) }
+                            val entry = findCustomOrEnabledKeyword(kw)
                             if (entry != null) {
                                 results.add(
                                     SearchResultItem.SmartIntent(
@@ -1326,19 +1556,9 @@ class MainActivity : AppCompatActivity() {
                                 )
                             }
                         } else {
-                            val smartLabel = when (cmd) {
-                                "youtube" -> "Cari di YouTube: $effectiveQuery"
-                                "chrome" -> "Cari di Chrome: $effectiveQuery"
-                                "whatsapp" -> "Chat WhatsApp: $effectiveQuery"
-                                "google" -> "Cari di Google: $effectiveQuery"
-                                "shopee" -> "Cari di Shopee: $effectiveQuery"
-                                "tokopedia" -> "Cari di Tokopedia: $effectiveQuery"
-                                "gmail" -> "Cari di Gmail: $effectiveQuery"
-                                "maps" -> "Cari lokasi di Maps: $effectiveQuery"
-                                "spotify" -> "Cari lagu di Spotify: $effectiveQuery"
-                                "playstore" -> "Cari di Play Store: $effectiveQuery"
-                                else -> "Cari di Google: $effectiveQuery"
-                            }
+                            val preset = ContactSearchRepository.PRESET_KEYWORDS.find { it.key == cmd }
+                            val smartLabel = preset?.let { "Cari di ${it.label}: $effectiveQuery" }
+                                ?: "Cari di Google: $effectiveQuery"
                             results.add(
                                 SearchResultItem.SmartIntent(
                                     id = "cmd_$cmd",
@@ -1363,6 +1583,7 @@ class MainActivity : AppCompatActivity() {
                             waContacts.forEach { results.add(SearchResultItem.Contact(it)) }
                         }
                     }
+                    lastSearchHasRealResults = results.any { it !is SearchResultItem.Header && it !is SearchResultItem.WebFallback }
                     searchAdapter.submitList(results)
                     return@launch
                 }
@@ -1505,7 +1726,8 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 // 7. Web Fallback
-                val hasRealResults = results.any { it !is SearchResultItem.Header }
+                val hasRealResults = results.any { it !is SearchResultItem.Header && it !is SearchResultItem.WebFallback }
+                lastSearchHasRealResults = hasRealResults
                 if (!hasRealResults && query.isNotEmpty()) {
                     results.add(SearchResultItem.WebFallback(query))
                 }
@@ -1514,6 +1736,7 @@ class MainActivity : AppCompatActivity() {
             } catch (ce: CancellationException) {
                 throw ce
             } catch (_: Throwable) {
+                lastSearchHasRealResults = false
                 if (rawQuery.isNotBlank()) {
                     searchAdapter.submitList(listOf(SearchResultItem.WebFallback(rawQuery.trim())))
                 } else {

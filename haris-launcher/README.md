@@ -45,8 +45,8 @@ Filter Chip: `[Semua] [Apps] [Files] [Images] [Video] [Docs] [Audio] [Settings] 
 Pastikan sudah memasang **JDK 17** dan **Android SDK Platform 34**.
 
 ```bash
-git clone https://github.com/harissabtulibur/haris-launcher.git
-cd haris-launcher
+git clone https://github.com/harissabtulibur/Harpa-Launcher.git
+cd Harpa-Launcher
 chmod +x gradlew
 ./gradlew assembleDebug
 ```

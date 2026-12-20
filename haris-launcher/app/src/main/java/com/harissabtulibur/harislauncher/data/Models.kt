@@ -49,6 +49,15 @@ data class CustomSearchKeyword(
     val searchUrlTemplate: String = ""
 )
 
+data class KeywordPresetInfo(
+    val key: String,
+    val aliases: List<String>,
+    val label: String,
+    val packageName: String,
+    val exampleQuery: String,
+    val description: String
+)
+
 sealed class DesktopItem {
     data class EmptySlot(val slotIndex: Int) : DesktopItem()
     data class SingleApp(val app: AppInfo) : DesktopItem()
@@ -168,7 +177,7 @@ data class LauncherSettings(
     val wallpaperScrolling: Boolean = true,
     val addNewAppsToHome: Boolean = false,
     val searchBarPosition: String = "top",
-    val showCustomStatusBar: Boolean = true,
+    val showCustomStatusBar: Boolean = false,
     val homeClockSizeSp: Int = 28,
     val homeDateSizeSp: Int = 12,
     val homeClockDraggable: Boolean = true,
@@ -181,7 +190,12 @@ data class LauncherSettings(
     val drawerStyle: String = "vertical",
     val drawerGrid: Int = 5,
     val drawerSearchBar: Boolean = true,
+    val drawerSearchBarPosition: String = "top",
     val drawerTabBar: Boolean = true,
+    val loadingIndicatorMode: String = "bar",
+    val performanceMode: String = "normal",
+    val disabledBuiltInKeywords: Set<String> = emptySet(),
+    val enabledKeywordPackages: Set<String> = emptySet(),
     val hiddenApps: Set<String> = emptySet(),
     val dockEnabled: Boolean = true,
     val dockDraggable: Boolean = true,

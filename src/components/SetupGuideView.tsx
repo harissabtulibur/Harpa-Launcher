@@ -13,7 +13,7 @@ const COMMANDS = [
 git add .
 git commit -m "Initial commit: Harpa Launcher v1.0.0"
 git branch -M main
-git remote add origin https://github.com/harissabtulibur/haris-launcher.git
+git remote add origin https://github.com/harissabtulibur/Harpa-Launcher.git
 git push -u origin main`,
   },
   {
@@ -132,7 +132,7 @@ export function SetupGuideView({ onDownloadZip }: SetupGuideViewProps) {
               Unduh Project ZIP
             </button>
             <a
-              href="https://github.com/harissabtulibur/haris-launcher/actions"
+              href="https://github.com/harissabtulibur/Harpa-Launcher/actions"
               target="_blank"
               rel="noreferrer"
               className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium rounded-lg border border-[#E5E7EB] dark:border-[#1E293B] text-[#111827] dark:text-[#F1F5F9] hover:bg-[#F6F7F9] dark:hover:bg-[#1E293B] transition-colors"

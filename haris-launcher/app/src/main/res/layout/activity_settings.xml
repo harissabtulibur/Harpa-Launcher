@@ -16,10 +16,221 @@
         app:title="Pengaturan Harpa Launcher"
         app:titleTextColor="@color/text_primary" />
 
-    <ScrollView
+    <!-- Windows-Style Category Grid Hub (No long scrolling needed!) -->
+    <LinearLayout
+        android:id="@+id/settingsCategoryGrid"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:overScrollMode="never">
+        android:orientation="vertical"
+        android:padding="14dp">
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="10dp"
+            android:text="Pilih kategori pengaturan"
+            android:textColor="@color/text_secondary"
+            android:textSize="12.5sp" />
+
+        <!-- Row 1 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:orientation="horizontal">
+
+            <LinearLayout
+                android:id="@+id/tileDesktop"
+                style="@style/SettingsRowVertical"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginEnd="6dp"
+                android:layout_marginBottom="8dp"
+                android:layout_weight="1"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center">
+                <ImageView android:layout_width="28dp" android:layout_height="28dp" android:src="@drawable/ic_apps" app:tint="@color/accent_blue" android:contentDescription="Desktop" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:text="Desktop &amp; Jam" android:textColor="@color/text_primary" android:textSize="13.5sp" android:textStyle="bold" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Grid, ikon, ukuran jam" android:textColor="@color/text_secondary" android:textSize="11sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/tileDrawer"
+                style="@style/SettingsRowVertical"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginStart="6dp"
+                android:layout_marginBottom="8dp"
+                android:layout_weight="1"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center">
+                <ImageView android:layout_width="28dp" android:layout_height="28dp" android:src="@drawable/ic_layers" app:tint="@color/accent_blue" android:contentDescription="Drawer" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:text="App Drawer" android:textColor="@color/text_primary" android:textSize="13.5sp" android:textStyle="bold" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Gaya, grid, posisi search" android:textColor="@color/text_secondary" android:textSize="11sp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Row 2 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:orientation="horizontal">
+
+            <LinearLayout
+                android:id="@+id/tileDock"
+                style="@style/SettingsRowVertical"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginEnd="6dp"
+                android:layout_marginBottom="8dp"
+                android:layout_weight="1"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center">
+                <ImageView android:layout_width="28dp" android:layout_height="28dp" android:src="@drawable/ic_settings_gear" app:tint="@color/accent_blue" android:contentDescription="Dock" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:text="Dock &amp; Tampilan" android:textColor="@color/text_primary" android:textSize="13.5sp" android:textStyle="bold" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Dock, tema, status bar" android:textColor="@color/text_secondary" android:textSize="11sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/tileSearch"
+                style="@style/SettingsRowVertical"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginStart="6dp"
+                android:layout_marginBottom="8dp"
+                android:layout_weight="1"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center">
+                <ImageView android:layout_width="28dp" android:layout_height="28dp" android:src="@drawable/ic_search" app:tint="@color/accent_blue" android:contentDescription="Search" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:text="Search &amp; Ikon" android:textColor="@color/text_primary" android:textSize="13.5sp" android:textStyle="bold" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Kata ke ikon &amp; checklist" android:textColor="@color/text_secondary" android:textSize="11sp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Row 3 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:orientation="horizontal">
+
+            <LinearLayout
+                android:id="@+id/tileFiles"
+                style="@style/SettingsRowVertical"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginEnd="6dp"
+                android:layout_marginBottom="8dp"
+                android:layout_weight="1"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center">
+                <ImageView android:layout_width="28dp" android:layout_height="28dp" android:src="@drawable/ic_file_doc" app:tint="@color/accent_blue" android:contentDescription="Files" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:text="File &amp; SD/OTG" android:textColor="@color/text_primary" android:textSize="13.5sp" android:textStyle="bold" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Internal, SD Card, OTG" android:textColor="@color/text_secondary" android:textSize="11sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/tilePerformance"
+                style="@style/SettingsRowVertical"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginStart="6dp"
+                android:layout_marginBottom="8dp"
+                android:layout_weight="1"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center">
+                <ImageView android:layout_width="28dp" android:layout_height="28dp" android:src="@drawable/ic_battery" app:tint="@color/accent_blue" android:contentDescription="Performa" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:text="Performa &amp; Loading" android:textColor="@color/text_primary" android:textSize="13.5sp" android:textStyle="bold" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Mode RAM &amp; popup loading" android:textColor="@color/text_secondary" android:textSize="11sp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Row 4 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:orientation="horizontal">
+
+            <LinearLayout
+                android:id="@+id/tileGesturesPerms"
+                style="@style/SettingsRowVertical"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginEnd="6dp"
+                android:layout_marginBottom="8dp"
+                android:layout_weight="1"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center">
+                <ImageView android:layout_width="28dp" android:layout_height="28dp" android:src="@drawable/ic_tune" app:tint="@color/accent_blue" android:contentDescription="Gestur" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:text="Gestur &amp; Izin" android:textColor="@color/text_primary" android:textSize="13.5sp" android:textStyle="bold" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Swipe, tap, izin akses" android:textColor="@color/text_secondary" android:textSize="11sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/tileBackup"
+                style="@style/SettingsRowVertical"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginStart="6dp"
+                android:layout_marginBottom="8dp"
+                android:layout_weight="1"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center">
+                <ImageView android:layout_width="28dp" android:layout_height="28dp" android:src="@drawable/ic_settings_gear" app:tint="@color/accent_blue" android:contentDescription="Backup" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:text="Backup &amp; Update" android:textColor="@color/text_primary" android:textSize="13.5sp" android:textStyle="bold" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Export, import, cek rilis" android:textColor="@color/text_secondary" android:textSize="11sp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Row 5: Help + About -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="72dp"
+            android:orientation="horizontal">
+
+            <LinearLayout
+                android:id="@+id/tileHelp"
+                style="@style/SettingsRow"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginEnd="6dp"
+                android:layout_weight="1"
+                android:gravity="center">
+                <ImageView android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/ic_help" app:tint="@color/accent_blue" android:contentDescription="Bantuan" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:text="Panduan" android:textColor="@color/text_primary" android:textSize="13.5sp" android:textStyle="bold" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/tileAbout"
+                style="@style/SettingsRow"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginStart="6dp"
+                android:layout_weight="1"
+                android:gravity="center">
+                <ImageView android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/ic_notifications" app:tint="@color/accent_blue" android:contentDescription="Tentang" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:text="Tentang" android:textColor="@color/text_primary" android:textSize="13.5sp" android:textStyle="bold" />
+            </LinearLayout>
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- Category Detail Container -->
+    <ScrollView
+        android:id="@+id/settingsDetailScroll"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:overScrollMode="never"
+        android:visibility="gone">
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -27,308 +238,416 @@
             android:orientation="vertical"
             android:padding="16dp">
 
-            <!-- DESKTOP -->
-            <TextView style="@style/SettingsSectionHeader" android:text="Desktop" />
+            <!-- SECTION: DESKTOP & JAM -->
+            <LinearLayout
+                android:id="@+id/sectionDesktop"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone">
 
-            <LinearLayout android:id="@+id/rowDesktopGrid" style="@style/SettingsRow">
-                <TextView style="@style/SettingsRowTitle" android:text="Desktop Grid" />
-                <TextView android:id="@+id/valDesktopGrid" style="@style/SettingsRowValue" android:text="5x5" />
-            </LinearLayout>
+                <TextView style="@style/SettingsSectionHeader" android:text="Desktop &amp; Jam" />
 
-            <LinearLayout style="@style/SettingsRow">
-                <TextView style="@style/SettingsRowTitle" android:text="Snap to Grid (Rapi per kotak)" />
-                <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/switchSnapToGrid" android:layout_width="wrap_content" android:layout_height="wrap_content" />
-            </LinearLayout>
-
-            <LinearLayout style="@style/SettingsRow">
-                <TextView style="@style/SettingsRowTitle" android:text="Jam &amp; Tanggal Bisa Digeser (Draggable)" />
-                <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/switchClockDraggable" android:layout_width="wrap_content" android:layout_height="wrap_content" />
-            </LinearLayout>
-
-            <LinearLayout android:id="@+id/rowResetClockPos" style="@style/SettingsRow">
-                <TextView style="@style/SettingsRowTitle" android:text="Reset Posisi Jam &amp; Tanggal" />
-                <TextView android:id="@+id/valClockPos" style="@style/SettingsRowValue" android:text="Default" />
-            </LinearLayout>
-
-            <LinearLayout style="@style/SettingsRowVertical">
-                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
-                    <TextView style="@style/SettingsRowTitle" android:text="Icon Size" />
-                    <TextView android:id="@+id/valIconSize" style="@style/SettingsRowValue" android:text="100%" />
+                <LinearLayout android:id="@+id/rowDesktopGrid" style="@style/SettingsRow">
+                    <TextView style="@style/SettingsRowTitle" android:text="Desktop Grid" />
+                    <TextView android:id="@+id/valDesktopGrid" style="@style/SettingsRowValue" android:text="5x5" />
                 </LinearLayout>
-                <SeekBar
-                    android:id="@+id/seekIconSize"
+
+                <LinearLayout style="@style/SettingsRow">
+                    <TextView style="@style/SettingsRowTitle" android:text="Snap to Grid (Rapi per kotak)" />
+                    <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/switchSnapToGrid" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                </LinearLayout>
+
+                <LinearLayout style="@style/SettingsRow">
+                    <TextView style="@style/SettingsRowTitle" android:text="Jam &amp; Tanggal Tahan untuk Geser" />
+                    <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/switchClockDraggable" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                </LinearLayout>
+
+                <LinearLayout android:id="@+id/rowClockSize" style="@style/SettingsRow">
+                    <TextView style="@style/SettingsRowTitle" android:text="Ukuran Jam Home" />
+                    <TextView android:id="@+id/valClockSize" style="@style/SettingsRowValue" android:text="28 sp" />
+                </LinearLayout>
+
+                <LinearLayout android:id="@+id/rowDateSize" style="@style/SettingsRow">
+                    <TextView style="@style/SettingsRowTitle" android:text="Ukuran Tanggal Home" />
+                    <TextView android:id="@+id/valDateSize" style="@style/SettingsRowValue" android:text="12 sp" />
+                </LinearLayout>
+
+                <LinearLayout android:id="@+id/rowResetClockPos" style="@style/SettingsRow">
+                    <TextView style="@style/SettingsRowTitle" android:text="Reset Posisi Jam &amp; Tanggal" />
+                    <TextView android:id="@+id/valClockPos" style="@style/SettingsRowValue" android:text="Default" />
+                </LinearLayout>
+
+                <LinearLayout style="@style/SettingsRowVertical">
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+                        <TextView style="@style/SettingsRowTitle" android:text="Icon Size" />
+                        <TextView android:id="@+id/valIconSize" style="@style/SettingsRowValue" android:text="100%" />
+                    </LinearLayout>
+                    <SeekBar
+                        android:id="@+id/seekIconSize"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:max="60"
+                        android:progress="20" />
+                </LinearLayout>
+
+                <LinearLayout style="@style/SettingsRow">
+                    <TextView style="@style/SettingsRowTitle" android:text="Tampilkan Label Ikon" />
+                    <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/switchShowLabels" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                </LinearLayout>
+
+                <LinearLayout style="@style/SettingsRow">
+                    <TextView style="@style/SettingsRowTitle" android:text="Badge Notifikasi (Lingkaran Hijau + Angka)" />
+                    <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/switchNotifBadges" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                </LinearLayout>
+
+                <LinearLayout style="@style/SettingsRow">
+                    <TextView style="@style/SettingsRowTitle" android:text="Wallpaper Scrolling" />
+                    <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/switchWallpaperScrolling" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                </LinearLayout>
+
+                <LinearLayout style="@style/SettingsRow">
+                    <TextView style="@style/SettingsRowTitle" android:text="Tambah Ikon Aplikasi Baru ke Home" />
+                    <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/switchAddNewApps" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- SECTION: APP DRAWER -->
+            <LinearLayout
+                android:id="@+id/sectionDrawer"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <TextView style="@style/SettingsSectionHeader" android:text="App Drawer" />
+
+                <LinearLayout android:id="@+id/rowDrawerStyle" style="@style/SettingsRow">
+                    <TextView style="@style/SettingsRowTitle" android:text="Drawer Style" />
+                    <TextView android:id="@+id/valDrawerStyle" style="@style/SettingsRowValue" android:text="Vertical" />
+                </LinearLayout>
+
+                <LinearLayout android:id="@+id/rowDrawerGrid" style="@style/SettingsRow">
+                    <TextView style="@style/SettingsRowTitle" android:text="Drawer Grid" />
+                    <TextView android:id="@+id/valDrawerGrid" style="@style/SettingsRowValue" android:text="5 kolom" />
+                </LinearLayout>
+
+                <LinearLayout android:id="@+id/rowDrawerBg" style="@style/SettingsRow">
+                    <TextView style="@style/SettingsRowTitle" android:text="Drawer Background" />
+                    <TextView android:id="@+id/valDrawerBg" style="@style/SettingsRowValue" android:text="Blur" />
+                </LinearLayout>
+
+                <LinearLayout style="@style/SettingsRow">
+                    <TextView style="@style/SettingsRowTitle" android:text="Search Bar di Drawer" />
+                    <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/switchDrawerSearch" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                </LinearLayout>
+
+                <LinearLayout android:id="@+id/rowDrawerSearchPosition" style="@style/SettingsRow">
+                    <TextView style="@style/SettingsRowTitle" android:text="Posisi Search Bar App Drawer" />
+                    <TextView android:id="@+id/valDrawerSearchPosition" style="@style/SettingsRowValue" android:text="Atas" />
+                </LinearLayout>
+
+                <LinearLayout style="@style/SettingsRow">
+                    <TextView style="@style/SettingsRowTitle" android:text="Tab Bar [APPS / WIDGETS / SEARCH]" />
+                    <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/switchDrawerTabs" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                </LinearLayout>
+
+                <LinearLayout android:id="@+id/rowHideApps" style="@style/SettingsRow">
+                    <TextView style="@style/SettingsRowTitle" android:text="Hide Apps (Sembunyikan Aplikasi)" />
+                    <TextView android:id="@+id/valHiddenApps" style="@style/SettingsRowValue" android:text="0 tersembunyi" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- SECTION: DOCK & TAMPILAN -->
+            <LinearLayout
+                android:id="@+id/sectionDock"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <TextView style="@style/SettingsSectionHeader" android:text="Dock &amp; Tampilan" />
+
+                <LinearLayout style="@style/SettingsRow">
+                    <TextView style="@style/SettingsRowTitle" android:text="Aktifkan Dock" />
+                    <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/switchDockEnabled" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                </LinearLayout>
+
+                <LinearLayout style="@style/SettingsRow">
+                    <TextView style="@style/SettingsRowTitle" android:text="Ikon Dock Bisa Digeser (Draggable)" />
+                    <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/switchDockDraggable" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                </LinearLayout>
+
+                <LinearLayout android:id="@+id/rowDockPages" style="@style/SettingsRow">
+                    <TextView style="@style/SettingsRowTitle" android:text="Dock Pages" />
+                    <TextView android:id="@+id/valDockPages" style="@style/SettingsRowValue" android:text="1 halaman" />
+                </LinearLayout>
+
+                <LinearLayout android:id="@+id/rowDockIcons" style="@style/SettingsRow">
+                    <TextView style="@style/SettingsRowTitle" android:text="Dock Icons" />
+                    <TextView android:id="@+id/valDockIcons" style="@style/SettingsRowValue" android:text="5 ikon" />
+                </LinearLayout>
+
+                <LinearLayout android:id="@+id/rowDockBg" style="@style/SettingsRow">
+                    <TextView style="@style/SettingsRowTitle" android:text="Dock Background" />
+                    <TextView android:id="@+id/valDockBg" style="@style/SettingsRowValue" android:text="Rounded" />
+                </LinearLayout>
+
+                <LinearLayout android:id="@+id/rowIconTheme" style="@style/SettingsRow">
+                    <TextView style="@style/SettingsRowTitle" android:text="Icon Theme" />
+                    <TextView android:id="@+id/valIconTheme" style="@style/SettingsRowValue" android:text="Rounded" />
+                </LinearLayout>
+
+                <LinearLayout android:id="@+id/rowDarkMode" style="@style/SettingsRow">
+                    <TextView style="@style/SettingsRowTitle" android:text="Dark Mode" />
+                    <TextView android:id="@+id/valDarkMode" style="@style/SettingsRowValue" android:text="Auto" />
+                </LinearLayout>
+
+                <LinearLayout style="@style/SettingsRow">
+                    <TextView style="@style/SettingsRowTitle" android:text="Notifikasi Bar Kustom (Auto OFF awal)" />
+                    <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/switchCustomStatusBar" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                </LinearLayout>
+
+                <LinearLayout android:id="@+id/rowMyAppsGrid" style="@style/SettingsRow">
+                    <TextView style="@style/SettingsRowTitle" android:text="My Apps Grid" />
+                    <TextView android:id="@+id/valMyAppsGrid" style="@style/SettingsRowValue" android:text="4 kolom" />
+                </LinearLayout>
+
+                <LinearLayout android:id="@+id/rowMyAppsPosition" style="@style/SettingsRow">
+                    <TextView style="@style/SettingsRowTitle" android:text="Posisi Popup My Apps (Jangkauan Jempol)" />
+                    <TextView android:id="@+id/valMyAppsPosition" style="@style/SettingsRowValue" android:text="Bawah" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- SECTION: SEARCH & IKON -->
+            <LinearLayout
+                android:id="@+id/sectionSearch"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <TextView style="@style/SettingsSectionHeader" android:text="Search Bar &amp; Teks → Ikon" />
+
+                <LinearLayout android:id="@+id/rowSearchStyle" style="@style/SettingsRow">
+                    <TextView style="@style/SettingsRowTitle" android:text="Search Bar Style" />
+                    <TextView android:id="@+id/valSearchStyle" style="@style/SettingsRowValue" android:text="Pill" />
+                </LinearLayout>
+
+                <LinearLayout android:id="@+id/rowSearchBarPosition" style="@style/SettingsRow">
+                    <TextView style="@style/SettingsRowTitle" android:text="Posisi Search Bar Home" />
+                    <TextView android:id="@+id/valSearchBarPosition" style="@style/SettingsRowValue" android:text="Atas" />
+                </LinearLayout>
+
+                <LinearLayout android:id="@+id/rowKeywordChecklist" style="@style/SettingsRow">
+                    <TextView style="@style/SettingsRowTitle" android:text="Checklist Aplikasi Teks → Ikon" />
+                    <TextView android:id="@+id/valKeywordChecklist" style="@style/SettingsRowValue" android:text="Preset + Terinstall" />
+                </LinearLayout>
+
+                <LinearLayout android:id="@+id/rowCustomKeywords" style="@style/SettingsRow">
+                    <TextView style="@style/SettingsRowTitle" android:text="Kata → Ikon Kustom (Template URL)" />
+                    <TextView android:id="@+id/valCustomKeywords" style="@style/SettingsRowValue" android:text="0 kata" />
+                </LinearLayout>
+
+                <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:max="60"
-                    android:progress="20" />
+                    android:layout_marginTop="8dp"
+                    android:text="Preset bawaan: youtube, gmail, chatgpt, wa, chrome, google, shopee, tokopedia, maps, spotify, playstore, tiktok, instagram, telegram, github, lazada, blibli. Centang aplikasi terinstall lain untuk menjadikannya perintah otomatis."
+                    android:textColor="@color/text_secondary"
+                    android:textSize="12sp" />
             </LinearLayout>
 
-            <LinearLayout style="@style/SettingsRow">
-                <TextView style="@style/SettingsRowTitle" android:text="Tampilkan Label Ikon" />
-                <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/switchShowLabels" android:layout_width="wrap_content" android:layout_height="wrap_content" />
-            </LinearLayout>
-
-            <LinearLayout style="@style/SettingsRow">
-                <TextView style="@style/SettingsRowTitle" android:text="Badge Notifikasi (Lingkaran Hijau + Angka)" />
-                <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/switchNotifBadges" android:layout_width="wrap_content" android:layout_height="wrap_content" />
-            </LinearLayout>
-
-            <LinearLayout style="@style/SettingsRow">
-                <TextView style="@style/SettingsRowTitle" android:text="Wallpaper Scrolling" />
-                <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/switchWallpaperScrolling" android:layout_width="wrap_content" android:layout_height="wrap_content" />
-            </LinearLayout>
-
-            <LinearLayout style="@style/SettingsRow">
-                <TextView style="@style/SettingsRowTitle" android:text="Tambah Ikon Aplikasi Baru ke Home" />
-                <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/switchAddNewApps" android:layout_width="wrap_content" android:layout_height="wrap_content" />
-            </LinearLayout>
-
-            <!-- APP DRAWER -->
-            <TextView style="@style/SettingsSectionHeader" android:text="App Drawer" />
-
-            <LinearLayout android:id="@+id/rowDrawerStyle" style="@style/SettingsRow">
-                <TextView style="@style/SettingsRowTitle" android:text="Drawer Style" />
-                <TextView android:id="@+id/valDrawerStyle" style="@style/SettingsRowValue" android:text="Vertical" />
-            </LinearLayout>
-
-            <LinearLayout android:id="@+id/rowDrawerGrid" style="@style/SettingsRow">
-                <TextView style="@style/SettingsRowTitle" android:text="Drawer Grid" />
-                <TextView android:id="@+id/valDrawerGrid" style="@style/SettingsRowValue" android:text="5 kolom" />
-            </LinearLayout>
-
-            <LinearLayout style="@style/SettingsRow">
-                <TextView style="@style/SettingsRowTitle" android:text="Search Bar di Drawer" />
-                <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/switchDrawerSearch" android:layout_width="wrap_content" android:layout_height="wrap_content" />
-            </LinearLayout>
-
-            <LinearLayout style="@style/SettingsRow">
-                <TextView style="@style/SettingsRowTitle" android:text="Tab Bar [APPS / WIDGETS / SEARCH]" />
-                <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/switchDrawerTabs" android:layout_width="wrap_content" android:layout_height="wrap_content" />
-            </LinearLayout>
-
-            <LinearLayout android:id="@+id/rowHideApps" style="@style/SettingsRow">
-                <TextView style="@style/SettingsRowTitle" android:text="Hide Apps (Sembunyikan Aplikasi)" />
-                <TextView android:id="@+id/valHiddenApps" style="@style/SettingsRowValue" android:text="0 tersembunyi" />
-            </LinearLayout>
-
-            <!-- DOCK -->
-            <TextView style="@style/SettingsSectionHeader" android:text="Dock" />
-
-            <LinearLayout style="@style/SettingsRow">
-                <TextView style="@style/SettingsRowTitle" android:text="Aktifkan Dock" />
-                <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/switchDockEnabled" android:layout_width="wrap_content" android:layout_height="wrap_content" />
-            </LinearLayout>
-
-            <LinearLayout style="@style/SettingsRow">
-                <TextView style="@style/SettingsRowTitle" android:text="Ikon Dock Bisa Digeser (Draggable)" />
-                <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/switchDockDraggable" android:layout_width="wrap_content" android:layout_height="wrap_content" />
-            </LinearLayout>
-
-            <LinearLayout android:id="@+id/rowDockPages" style="@style/SettingsRow">
-                <TextView style="@style/SettingsRowTitle" android:text="Dock Pages" />
-                <TextView android:id="@+id/valDockPages" style="@style/SettingsRowValue" android:text="1 halaman" />
-            </LinearLayout>
-
-            <LinearLayout android:id="@+id/rowDockIcons" style="@style/SettingsRow">
-                <TextView style="@style/SettingsRowTitle" android:text="Dock Icons" />
-                <TextView android:id="@+id/valDockIcons" style="@style/SettingsRowValue" android:text="5 ikon" />
-            </LinearLayout>
-
-            <LinearLayout android:id="@+id/rowDockBg" style="@style/SettingsRow">
-                <TextView style="@style/SettingsRowTitle" android:text="Dock Background" />
-                <TextView android:id="@+id/valDockBg" style="@style/SettingsRowValue" android:text="Rounded" />
-            </LinearLayout>
-
-            <!-- LOOK & FEEL -->
-            <TextView style="@style/SettingsSectionHeader" android:text="Look &amp; Feel" />
-
-            <LinearLayout android:id="@+id/rowIconTheme" style="@style/SettingsRow">
-                <TextView style="@style/SettingsRowTitle" android:text="Icon Theme" />
-                <TextView android:id="@+id/valIconTheme" style="@style/SettingsRowValue" android:text="Rounded" />
-            </LinearLayout>
-
-            <LinearLayout android:id="@+id/rowDarkMode" style="@style/SettingsRow">
-                <TextView style="@style/SettingsRowTitle" android:text="Dark Mode" />
-                <TextView android:id="@+id/valDarkMode" style="@style/SettingsRowValue" android:text="Auto" />
-            </LinearLayout>
-
-            <LinearLayout android:id="@+id/rowDrawerBg" style="@style/SettingsRow">
-                <TextView style="@style/SettingsRowTitle" android:text="Drawer Background" />
-                <TextView android:id="@+id/valDrawerBg" style="@style/SettingsRowValue" android:text="Blur" />
-            </LinearLayout>
-
-            <LinearLayout android:id="@+id/rowSearchStyle" style="@style/SettingsRow">
-                <TextView style="@style/SettingsRowTitle" android:text="Search Bar Style" />
-                <TextView android:id="@+id/valSearchStyle" style="@style/SettingsRowValue" android:text="Pill" />
-            </LinearLayout>
-
-            <LinearLayout android:id="@+id/rowSearchBarPosition" style="@style/SettingsRow">
-                <TextView style="@style/SettingsRowTitle" android:text="Posisi Search Bar" />
-                <TextView android:id="@+id/valSearchBarPosition" style="@style/SettingsRowValue" android:text="Atas" />
-            </LinearLayout>
-
-            <LinearLayout style="@style/SettingsRow">
-                <TextView style="@style/SettingsRowTitle" android:text="Status Bar Kustom (Baterai, Speed, Notif)" />
-                <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/switchCustomStatusBar" android:layout_width="wrap_content" android:layout_height="wrap_content" />
-            </LinearLayout>
-
-            <LinearLayout android:id="@+id/rowMyAppsGrid" style="@style/SettingsRow">
-                <TextView style="@style/SettingsRowTitle" android:text="My Apps Grid" />
-                <TextView android:id="@+id/valMyAppsGrid" style="@style/SettingsRowValue" android:text="4 kolom" />
-            </LinearLayout>
-
-            <LinearLayout android:id="@+id/rowMyAppsPosition" style="@style/SettingsRow">
-                <TextView style="@style/SettingsRowTitle" android:text="Posisi Popup My Apps (Jangkauan Jempol)" />
-                <TextView android:id="@+id/valMyAppsPosition" style="@style/SettingsRowValue" android:text="Bawah" />
-            </LinearLayout>
-
-            <LinearLayout android:id="@+id/rowClockSize" style="@style/SettingsRow">
-                <TextView style="@style/SettingsRowTitle" android:text="Ukuran Jam Home" />
-                <TextView android:id="@+id/valClockSize" style="@style/SettingsRowValue" android:text="28 sp" />
-            </LinearLayout>
-
-            <LinearLayout android:id="@+id/rowDateSize" style="@style/SettingsRow">
-                <TextView style="@style/SettingsRowTitle" android:text="Ukuran Tanggal Home" />
-                <TextView android:id="@+id/valDateSize" style="@style/SettingsRowValue" android:text="12 sp" />
-            </LinearLayout>
-
-            <!-- SEARCH & CUSTOM KEYWORDS -->
-            <TextView style="@style/SettingsSectionHeader" android:text="Pencarian &amp; Kata → Ikon" />
-
-            <LinearLayout android:id="@+id/rowCustomKeywords" style="@style/SettingsRow">
-                <TextView style="@style/SettingsRowTitle" android:text="Kata → Ikon Kustom (misal: chatgpt)" />
-                <TextView android:id="@+id/valCustomKeywords" style="@style/SettingsRowValue" android:text="0 kata" />
-            </LinearLayout>
-
-            <!-- GESTURES -->
-            <TextView style="@style/SettingsSectionHeader" android:text="Gestures &amp; Input" />
-
-            <LinearLayout android:id="@+id/rowSwipeUp" style="@style/SettingsRow">
-                <TextView style="@style/SettingsRowTitle" android:text="Swipe Up" />
-                <TextView android:id="@+id/valSwipeUp" style="@style/SettingsRowValue" android:text="app drawer" />
-            </LinearLayout>
-
-            <LinearLayout android:id="@+id/rowSwipeDown" style="@style/SettingsRow">
-                <TextView style="@style/SettingsRowTitle" android:text="Swipe Down" />
-                <TextView android:id="@+id/valSwipeDown" style="@style/SettingsRowValue" android:text="notifications" />
-            </LinearLayout>
-
-            <LinearLayout android:id="@+id/rowDoubleTap" style="@style/SettingsRow">
-                <TextView style="@style/SettingsRowTitle" android:text="Double Tap" />
-                <TextView android:id="@+id/valDoubleTap" style="@style/SettingsRowValue" android:text="lock screen" />
-            </LinearLayout>
-
-            <LinearLayout android:id="@+id/rowPinch" style="@style/SettingsRow">
-                <TextView style="@style/SettingsRowTitle" android:text="Pinch" />
-                <TextView android:id="@+id/valPinch" style="@style/SettingsRowValue" android:text="overview" />
-            </LinearLayout>
-
-            <!-- FILE SEARCH -->
-            <TextView style="@style/SettingsSectionHeader" android:text="File Search" />
-
-            <LinearLayout style="@style/SettingsRow">
-                <TextView style="@style/SettingsRowTitle" android:text="Aktifkan File Search" />
-                <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/switchFileSearch" android:layout_width="wrap_content" android:layout_height="wrap_content" />
-            </LinearLayout>
-
-            <LinearLayout android:id="@+id/rowIndexedFolders" style="@style/SettingsRow">
-                <TextView style="@style/SettingsRowTitle" android:text="Folder yang di-Index" />
-                <TextView android:id="@+id/valIndexedFolders" style="@style/SettingsRowValue" android:text="Semua" />
-            </LinearLayout>
-
-            <LinearLayout style="@style/SettingsRow">
-                <TextView style="@style/SettingsRowTitle" android:text="Status Database Room" />
-                <TextView android:id="@+id/valIndexCount" style="@style/SettingsRowValue" android:text="0 file terindeks" />
-            </LinearLayout>
-
+            <!-- SECTION: FILE & SD/OTG -->
             <LinearLayout
+                android:id="@+id/sectionFiles"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:orientation="horizontal">
+                android:orientation="vertical"
+                android:visibility="gone">
 
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnRebuildIndex"
-                    style="@style/Widget.Material3.Button.TonalButton"
-                    android:layout_width="0dp"
+                <TextView style="@style/SettingsSectionHeader" android:text="File Search, SD Card &amp; USB OTG" />
+
+                <LinearLayout style="@style/SettingsRow">
+                    <TextView style="@style/SettingsRowTitle" android:text="Aktifkan File Search" />
+                    <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/switchFileSearch" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                </LinearLayout>
+
+                <LinearLayout android:id="@+id/rowIndexedFolders" style="@style/SettingsRow">
+                    <TextView style="@style/SettingsRowTitle" android:text="Folder yang di-Index" />
+                    <TextView android:id="@+id/valIndexedFolders" style="@style/SettingsRowValue" android:text="Semua" />
+                </LinearLayout>
+
+                <LinearLayout style="@style/SettingsRowVertical">
+                    <TextView style="@style/SettingsRowTitle" android:text="Penyimpanan Terdeteksi (Internal / SD Card / OTG)" />
+                    <TextView
+                        android:id="@+id/valStorageVolumes"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="Memeriksa penyimpanan..."
+                        android:textColor="@color/text_secondary"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <LinearLayout style="@style/SettingsRow">
+                    <TextView style="@style/SettingsRowTitle" android:text="Status Database Room" />
+                    <TextView android:id="@+id/valIndexCount" style="@style/SettingsRowValue" android:text="0 file terindeks" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginEnd="8dp"
-                    android:layout_weight="1"
-                    android:text="Rebuild Index" />
+                    android:layout_marginTop="8dp"
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnRebuildIndex"
+                        style="@style/Widget.Material3.Button.TonalButton"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="8dp"
+                        android:layout_weight="1"
+                        android:text="Rebuild Index" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnClearIndex"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="Clear Index" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- SECTION: PERFORMA & LOADING -->
+            <LinearLayout
+                android:id="@+id/sectionPerformance"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <TextView style="@style/SettingsSectionHeader" android:text="Performa RAM &amp; Indikator Loading" />
+
+                <LinearLayout android:id="@+id/rowPerformanceMode" style="@style/SettingsRow">
+                    <TextView style="@style/SettingsRowTitle" android:text="Mode Performa &amp; Pemulihan RAM" />
+                    <TextView android:id="@+id/valPerformanceMode" style="@style/SettingsRowValue" android:text="Normal" />
+                </LinearLayout>
+
+                <LinearLayout android:id="@+id/rowLoadingMode" style="@style/SettingsRow">
+                    <TextView style="@style/SettingsRowTitle" android:text="Tampilan Loading Proses" />
+                    <TextView android:id="@+id/valLoadingMode" style="@style/SettingsRowValue" android:text="Loading Bar" />
+                </LinearLayout>
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="• Normal: Menjaga Home &amp; Dock tetap siap di RAM agar cepat kembali setelah Close All.\n• Hemat RAM: Mengurangi beban memori; jika sistem membersihkan RAM dan Dock/Home sempat kosong, tampilkan popup loading sementara hingga kembali normal.\n• Indikator Loading: Pilih garis tipis (Loading Bar) atau Popup Floating untuk proses yang tidak instan."
+                    android:textColor="@color/text_secondary"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <!-- SECTION: GESTUR & IZIN -->
+            <LinearLayout
+                android:id="@+id/sectionGesturesPerms"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <TextView style="@style/SettingsSectionHeader" android:text="Gestures &amp; Input" />
+
+                <LinearLayout android:id="@+id/rowSwipeUp" style="@style/SettingsRow">
+                    <TextView style="@style/SettingsRowTitle" android:text="Swipe Up" />
+                    <TextView android:id="@+id/valSwipeUp" style="@style/SettingsRowValue" android:text="app drawer" />
+                </LinearLayout>
+
+                <LinearLayout android:id="@+id/rowSwipeDown" style="@style/SettingsRow">
+                    <TextView style="@style/SettingsRowTitle" android:text="Swipe Down" />
+                    <TextView android:id="@+id/valSwipeDown" style="@style/SettingsRowValue" android:text="notifications" />
+                </LinearLayout>
+
+                <LinearLayout android:id="@+id/rowDoubleTap" style="@style/SettingsRow">
+                    <TextView style="@style/SettingsRowTitle" android:text="Double Tap" />
+                    <TextView android:id="@+id/valDoubleTap" style="@style/SettingsRowValue" android:text="lock screen" />
+                </LinearLayout>
+
+                <LinearLayout android:id="@+id/rowPinch" style="@style/SettingsRow">
+                    <TextView style="@style/SettingsRowTitle" android:text="Pinch" />
+                    <TextView android:id="@+id/valPinch" style="@style/SettingsRowValue" android:text="overview" />
+                </LinearLayout>
+
+                <TextView style="@style/SettingsSectionHeader" android:text="Izin Sistem (termasuk SD Card &amp; OTG)" />
+
+                <LinearLayout
+                    android:id="@+id/permissionsContainer"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
+            </LinearLayout>
+
+            <!-- SECTION: BACKUP & UPDATE -->
+            <LinearLayout
+                android:id="@+id/sectionBackup"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <TextView style="@style/SettingsSectionHeader" android:text="Backup, Restore &amp; Update" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="8dp"
+                    android:text="Sebelum update/install ulang versi baru, wajib Export terlebih dahulu lalu Import kembali setelah selesai install agar layout &amp; pengaturan tetap sama."
+                    android:textColor="@color/text_secondary"
+                    android:textSize="12sp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnExportSettings"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="8dp"
+                        android:layout_weight="1"
+                        android:text="Export Backup" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnImportSettings"
+                        style="@style/Widget.Material3.Button.TonalButton"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="Import Backup" />
+                </LinearLayout>
 
                 <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnClearIndex"
+                    android:id="@+id/btnCheckUpdateSettings"
+                    style="@style/Widget.Material3.Button.TonalButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="Cek Update (Wajib Export Dulu)" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnResetDefaults"
                     style="@style/Widget.Material3.Button.OutlinedButton"
-                    android:layout_width="0dp"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="Clear Index" />
-            </LinearLayout>
+                    android:layout_marginTop="8dp"
+                    android:text="Reset ke Default" />
 
-            <!-- PERMISSIONS -->
-            <TextView style="@style/SettingsSectionHeader" android:text="Permissions" />
-
-            <LinearLayout
-                android:id="@+id/permissionsContainer"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical" />
-
-            <!-- BACKUP & UPDATE -->
-            <TextView style="@style/SettingsSectionHeader" android:text="Backup, Restore &amp; Update" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginBottom="8dp"
-                android:text="Sebelum update/install ulang versi baru, wajib Export terlebih dahulu lalu Import kembali setelah selesai install agar layout &amp; pengaturan tetap sama."
-                android:textColor="@color/text_secondary"
-                android:textSize="12sp" />
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal">
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnExportSettings"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginEnd="8dp"
-                    android:layout_weight="1"
-                    android:text="Export Backup" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnImportSettings"
-                    style="@style/Widget.Material3.Button.TonalButton"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="Import Backup" />
-            </LinearLayout>
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnCheckUpdateSettings"
-                style="@style/Widget.Material3.Button.TonalButton"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:text="Cek Update (Wajib Export Dulu)" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnResetDefaults"
-                style="@style/Widget.Material3.Button.OutlinedButton"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:text="Reset ke Default" />
-
-            <!-- ABOUT -->
-            <TextView style="@style/SettingsSectionHeader" android:text="Tentang" />
-
-            <LinearLayout android:id="@+id/rowAbout" style="@style/SettingsRow">
-                <TextView style="@style/SettingsRowTitle" android:text="Tentang Aplikasi" />
-                <TextView android:id="@+id/valAboutSummary" style="@style/SettingsRowValue" android:text="Harpa Launcher v1.0.0 (1)" />
+                <LinearLayout android:id="@+id/rowAbout" style="@style/SettingsRow" android:layout_marginTop="12dp">
+                    <TextView style="@style/SettingsRowTitle" android:text="Tentang Aplikasi" />
+                    <TextView android:id="@+id/valAboutSummary" style="@style/SettingsRowValue" android:text="Harpa Launcher v1.0.0 (1)" />
+                </LinearLayout>
             </LinearLayout>
 
             <View android:layout_width="match_parent" android:layout_height="32dp" />

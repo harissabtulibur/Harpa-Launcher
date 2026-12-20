@@ -329,12 +329,12 @@ export default function App() {
         <div className="max-w-7xl mx-auto px-6 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-[#64748B]">
           <span>Harpa Launcher · v1.0.0 (1) · © 2026 harissabtulibur</span>
           <a
-            href="https://github.com/harissabtulibur/haris-launcher"
+            href="https://github.com/harissabtulibur/Harpa-Launcher"
             target="_blank"
             rel="noreferrer"
             className="hover:text-[#111827] dark:hover:text-white transition-colors"
           >
-            github.com/harissabtulibur/haris-launcher
+            github.com/harissabtulibur/Harpa-Launcher
           </a>
         </div>
       </footer>

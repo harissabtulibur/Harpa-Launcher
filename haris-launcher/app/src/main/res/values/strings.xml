@@ -2,6 +2,7 @@
     <string name="app_name">Harpa Launcher</string>
     <string name="settings_title">Pengaturan</string>
     <string name="about_title">Tentang</string>
+    <string name="help_title">Bantuan &amp; Panduan</string>
     <string name="accessibility_service_label">Harpa Launcher Actions</string>
     <string name="accessibility_service_description">Digunakan hanya untuk menjalankan Quick Actions seperti Lock Screen, Screenshot, Recent Apps, Split Screen, dan panel notifikasi.</string>
 </resources>

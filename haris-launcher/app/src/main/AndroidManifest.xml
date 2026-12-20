@@ -92,6 +92,14 @@
             android:parentActivityName=".ui.settings.LauncherSettingsActivity"
             android:theme="@style/Theme.HarisLauncher.Settings" />
 
+        <!-- Help & Guide Activity -->
+        <activity
+            android:name=".ui.help.HelpActivity"
+            android:exported="false"
+            android:label="@string/help_title"
+            android:parentActivityName=".MainActivity"
+            android:theme="@style/Theme.HarisLauncher.Settings" />
+
         <!-- FileProvider for opening and sharing indexed files safely -->
         <provider
             android:name="androidx.core.content.FileProvider"

@@ -117,10 +117,13 @@ export function SetupGuideView({ onDownloadZip }: SetupGuideViewProps) {
             Auto Build APK via GitHub Actions
           </h3>
           <p className="text-sm text-[#64748B] mt-2 leading-relaxed">
-            File <span className="font-mono text-xs">.github/workflows/build-apk.yml</span> otomatis
-            berjalan setiap ada push atau pull request ke branch <span className="font-mono text-xs">main</span>.
-            Workflow memasang JDK 17, menjalankan Gradle 8.7, dan mengunggah artifact
-            <span className="font-mono text-xs"> app-debug.apk</span>.
+            File <span className="font-mono text-xs">.github/workflows/build-apk.yml</span> tersedia
+            baik di root repository maupun di dalam ZIP project, dan otomatis berjalan setiap ada
+            push atau pull request ke branch <span className="font-mono text-xs">main</span> /{' '}
+            <span className="font-mono text-xs">master</span>. Workflow memasang JDK 17, Android SDK,
+            dan Gradle 8.7 untuk membangun serta mengunggah artifact{' '}
+            <span className="font-mono text-xs">haris-launcher-debug-apk</span> (dan otomatis membuat
+            GitHub Release saat push tag <span className="font-mono text-xs">v*</span>).
           </p>
           <div className="mt-4 flex flex-col gap-2.5">
             <button

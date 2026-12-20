@@ -64,7 +64,9 @@ Untuk build dari Android Studio:
 
 ## GitHub Actions Auto Build APK
 
-Setiap `push` atau `pull_request` ke branch `main`, workflow `.github/workflows/build-apk.yml` akan otomatis membangun APK debug dan mengunggah artifact `haris-launcher-debug-apk`.
+Setiap `push` atau `pull_request` ke branch `main` atau `master`, workflow `.github/workflows/build-apk.yml` otomatis memasang JDK 17 + Android SDK 34 + Gradle 8.7, membangun APK debug, dan mengunggah artifact **`haris-launcher-debug-apk`**.
+
+Jika kamu melakukan push tag versi (contoh: `git tag v1.0.0 && git push origin v1.0.0`), workflow juga otomatis membuat **GitHub Release** dan melampirkan `app-debug.apk`.
 
 Unduh APK otomatis melalui:
 - https://github.com/harissabtulibur/haris-launcher/actions

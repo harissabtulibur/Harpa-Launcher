@@ -23,6 +23,7 @@ class LauncherPreferences(private val context: Context) {
 
     private object Keys {
         val DESKTOP_GRID = stringPreferencesKey("desktop_grid")
+        val SNAP_TO_GRID = booleanPreferencesKey("snap_to_grid")
         val ICON_SIZE = intPreferencesKey("icon_size")
         val SHOW_LABELS = booleanPreferencesKey("show_labels")
         val WALLPAPER_SCROLLING = booleanPreferencesKey("wallpaper_scrolling")
@@ -49,6 +50,7 @@ class LauncherPreferences(private val context: Context) {
         val FILE_SEARCH_ENABLED = booleanPreferencesKey("file_search_enabled")
         val INDEXED_FOLDERS = stringSetPreferencesKey("indexed_folders")
         val HOME_APPS = stringPreferencesKey("home_apps")
+        val HOME_PLACEMENTS_JSON = stringPreferencesKey("home_placements_json")
         val DOCK_APPS = stringPreferencesKey("dock_apps")
         val FOLDERS_JSON = stringPreferencesKey("folders_json")
         val HUD_QUICK_APPS = stringPreferencesKey("hud_quick_apps")
@@ -59,10 +61,11 @@ class LauncherPreferences(private val context: Context) {
     val settingsFlow: Flow<LauncherSettings> = context.launcherDataStore.data.map { prefs ->
         LauncherSettings(
             desktopGrid = prefs[Keys.DESKTOP_GRID] ?: "5x5",
+            snapToGrid = prefs[Keys.SNAP_TO_GRID] ?: true,
             iconSize = (prefs[Keys.ICON_SIZE] ?: 100).coerceIn(80, 140),
             showLabels = prefs[Keys.SHOW_LABELS] ?: true,
             wallpaperScrolling = prefs[Keys.WALLPAPER_SCROLLING] ?: true,
-            addNewAppsToHome = prefs[Keys.ADD_NEW_APPS_TO_HOME] ?: true,
+            addNewAppsToHome = prefs[Keys.ADD_NEW_APPS_TO_HOME] ?: false,
             searchBarPosition = prefs[Keys.SEARCH_BAR_POSITION] ?: "top",
             showCustomStatusBar = prefs[Keys.SHOW_CUSTOM_STATUS_BAR] ?: true,
             drawerStyle = prefs[Keys.DRAWER_STYLE] ?: "vertical",
@@ -85,6 +88,7 @@ class LauncherPreferences(private val context: Context) {
             fileSearchEnabled = prefs[Keys.FILE_SEARCH_ENABLED] ?: true,
             indexedFolders = prefs[Keys.INDEXED_FOLDERS] ?: setOf("Semua"),
             homeApps = decodeList(prefs[Keys.HOME_APPS]),
+            homePlacements = decodeCounts(prefs[Keys.HOME_PLACEMENTS_JSON]),
             dockApps = decodeList(prefs[Keys.DOCK_APPS]),
             folders = decodeFolders(prefs[Keys.FOLDERS_JSON]),
             hudQuickApps = decodeList(prefs[Keys.HUD_QUICK_APPS]),
@@ -102,6 +106,7 @@ class LauncherPreferences(private val context: Context) {
     suspend fun saveSettings(settings: LauncherSettings) {
         context.launcherDataStore.edit { prefs ->
             prefs[Keys.DESKTOP_GRID] = settings.desktopGrid
+            prefs[Keys.SNAP_TO_GRID] = settings.snapToGrid
             prefs[Keys.ICON_SIZE] = settings.iconSize.coerceIn(80, 140)
             prefs[Keys.SHOW_LABELS] = settings.showLabels
             prefs[Keys.WALLPAPER_SCROLLING] = settings.wallpaperScrolling
@@ -128,6 +133,7 @@ class LauncherPreferences(private val context: Context) {
             prefs[Keys.FILE_SEARCH_ENABLED] = settings.fileSearchEnabled
             prefs[Keys.INDEXED_FOLDERS] = settings.indexedFolders
             prefs[Keys.HOME_APPS] = encodeList(settings.homeApps)
+            prefs[Keys.HOME_PLACEMENTS_JSON] = encodeCounts(settings.homePlacements)
             prefs[Keys.DOCK_APPS] = encodeList(settings.dockApps)
             prefs[Keys.FOLDERS_JSON] = encodeFolders(settings.folders)
             prefs[Keys.HUD_QUICK_APPS] = encodeList(settings.hudQuickApps)
@@ -145,14 +151,40 @@ class LauncherPreferences(private val context: Context) {
 
     suspend fun addHomeApp(packageName: String) {
         updateSettings { current ->
-            if (current.homeApps.contains(packageName)) current
-            else current.copy(homeApps = current.homeApps + packageName)
+            val updatedApps = if (current.homeApps.contains(packageName)) current.homeApps
+            else current.homeApps + packageName
+            val nextPlacements = current.homePlacements.toMutableMap()
+            if (!nextPlacements.containsKey(packageName)) {
+                val usedSlots = nextPlacements.values.toSet()
+                var firstFree = 0
+                while (firstFree in usedSlots) firstFree++
+                nextPlacements[packageName] = firstFree
+            }
+            current.copy(homeApps = updatedApps, homePlacements = nextPlacements)
         }
     }
 
     suspend fun removeHomeApp(packageName: String) {
         updateSettings { current ->
-            current.copy(homeApps = current.homeApps.filterNot { it == packageName })
+            val nextPlacements = current.homePlacements.toMutableMap().apply { remove(packageName) }
+            current.copy(
+                homeApps = current.homeApps.filterNot { it == packageName },
+                homePlacements = nextPlacements
+            )
+        }
+    }
+
+    suspend fun moveItemToSlot(itemKey: String, targetSlot: Int) {
+        if (itemKey.isBlank() || targetSlot < 0) return
+        updateSettings { current ->
+            val nextPlacements = current.homePlacements.toMutableMap()
+            val occupant = nextPlacements.entries.find { it.value == targetSlot && it.key != itemKey }?.key
+            val prevSlot = nextPlacements[itemKey]
+            nextPlacements[itemKey] = targetSlot
+            if (occupant != null && prevSlot != null) {
+                nextPlacements[occupant] = prevSlot
+            }
+            current.copy(homePlacements = nextPlacements)
         }
     }
 
@@ -184,7 +216,17 @@ class LauncherPreferences(private val context: Context) {
                 current.folders + newFolder
             }
             val cleanedHome = current.homeApps.filterNot { it == sourcePkg || it == targetPkg }
-            current.copy(folders = updatedFolders, homeApps = cleanedHome)
+            val targetSlot = current.homePlacements[targetPkg]
+                ?: existingFolder?.let { current.homePlacements[it.id] }
+                ?: current.homePlacements[sourcePkg]
+                ?: 0
+            val folderId = existingFolder?.id ?: updatedFolders.lastOrNull()?.id
+            val nextPlacements = current.homePlacements.toMutableMap().apply {
+                remove(sourcePkg)
+                remove(targetPkg)
+                if (folderId != null) this[folderId] = targetSlot
+            }
+            current.copy(folders = updatedFolders, homeApps = cleanedHome, homePlacements = nextPlacements)
         }
     }
 

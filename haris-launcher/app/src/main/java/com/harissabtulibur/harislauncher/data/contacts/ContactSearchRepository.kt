@@ -17,10 +17,12 @@ import java.util.Locale
 class ContactSearchRepository(private val context: Context) {
 
     fun hasContactsPermission(): Boolean {
-        return ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.READ_CONTACTS
-        ) == PackageManager.PERMISSION_GRANTED
+        return runCatching {
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.READ_CONTACTS
+            ) == PackageManager.PERMISSION_GRANTED
+        }.getOrDefault(false)
     }
 
     suspend fun searchContacts(rawQuery: String, limit: Int = 20): List<ContactSearchItem> =
@@ -38,7 +40,7 @@ class ContactSearchRepository(private val context: Context) {
                 ContactsContract.CommonDataKinds.Phone.NUMBER
             )
 
-            runCatching {
+            try {
                 context.contentResolver.query(
                     ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
                     projection,
@@ -46,9 +48,10 @@ class ContactSearchRepository(private val context: Context) {
                     null,
                     "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME_PRIMARY} ASC"
                 )?.use { cursor ->
-                    val idIdx = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.CONTACT_ID)
-                    val nameIdx = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME_PRIMARY)
-                    val numIdx = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.NUMBER)
+                    val idIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.CONTACT_ID)
+                    val nameIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME_PRIMARY)
+                    val numIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+                    if (idIdx < 0 || nameIdx < 0 || numIdx < 0) return@use
 
                     while (cursor.moveToNext() && results.size < limit) {
                         val id = cursor.getString(idIdx).orEmpty()
@@ -82,6 +85,8 @@ class ContactSearchRepository(private val context: Context) {
                         }
                     }
                 }
+            } catch (_: Throwable) {
+                return@withContext emptyList()
             }
             results
         }
@@ -92,7 +97,7 @@ class ContactSearchRepository(private val context: Context) {
         val selection = "${ContactsContract.Data.MIMETYPE} = ?"
         val selectionArgs = arrayOf("vnd.android.cursor.item/vnd.com.whatsapp.profile")
 
-        runCatching {
+        try {
             context.contentResolver.query(
                 ContactsContract.Data.CONTENT_URI,
                 projection,
@@ -100,13 +105,16 @@ class ContactSearchRepository(private val context: Context) {
                 selectionArgs,
                 null
             )?.use { cursor ->
-                val dataIdx = cursor.getColumnIndexOrThrow(ContactsContract.Data.DATA1)
+                val dataIdx = cursor.getColumnIndex(ContactsContract.Data.DATA1)
+                if (dataIdx < 0) return@use
                 while (cursor.moveToNext()) {
                     val raw = cursor.getString(dataIdx).orEmpty()
                     val digits = raw.substringBefore("@").filter { it.isDigit() }
                     if (digits.length >= 7) numbers.add(digits)
                 }
             }
+        } catch (_: Throwable) {
+            // Safe fallback on restricted MIUI/HyperOS contact permissions
         }
         return numbers
     }
@@ -117,7 +125,7 @@ class ContactSearchRepository(private val context: Context) {
             ContactsContract.CommonDataKinds.Email.CONTACT_ID,
             ContactsContract.CommonDataKinds.Email.ADDRESS
         )
-        runCatching {
+        try {
             context.contentResolver.query(
                 ContactsContract.CommonDataKinds.Email.CONTENT_URI,
                 projection,
@@ -125,8 +133,9 @@ class ContactSearchRepository(private val context: Context) {
                 null,
                 null
             )?.use { cursor ->
-                val idIdx = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Email.CONTACT_ID)
-                val mailIdx = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Email.ADDRESS)
+                val idIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Email.CONTACT_ID)
+                val mailIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Email.ADDRESS)
+                if (idIdx < 0 || mailIdx < 0) return@use
                 while (cursor.moveToNext()) {
                     val id = cursor.getString(idIdx).orEmpty()
                     val mail = cursor.getString(mailIdx).orEmpty()
@@ -135,6 +144,8 @@ class ContactSearchRepository(private val context: Context) {
                     }
                 }
             }
+        } catch (_: Throwable) {
+            // Safe fallback
         }
         return map
     }

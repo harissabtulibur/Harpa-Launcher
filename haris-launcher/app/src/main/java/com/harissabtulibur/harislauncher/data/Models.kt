@@ -29,6 +29,7 @@ data class DesktopFolder(
 )
 
 sealed class DesktopItem {
+    data class EmptySlot(val slotIndex: Int) : DesktopItem()
     data class SingleApp(val app: AppInfo) : DesktopItem()
     data class Folder(val folder: DesktopFolder, val apps: List<AppInfo>) : DesktopItem()
 }
@@ -123,10 +124,11 @@ sealed class SearchResultItem {
 
 data class LauncherSettings(
     val desktopGrid: String = "5x5",
+    val snapToGrid: Boolean = true,
     val iconSize: Int = 100,
     val showLabels: Boolean = true,
     val wallpaperScrolling: Boolean = true,
-    val addNewAppsToHome: Boolean = true,
+    val addNewAppsToHome: Boolean = false,
     val searchBarPosition: String = "top",
     val showCustomStatusBar: Boolean = true,
     val drawerStyle: String = "vertical",
@@ -149,6 +151,7 @@ data class LauncherSettings(
     val fileSearchEnabled: Boolean = true,
     val indexedFolders: Set<String> = setOf("Semua"),
     val homeApps: List<String> = emptyList(),
+    val homePlacements: Map<String, Int> = emptyMap(),
     val dockApps: List<String> = emptyList(),
     val folders: List<DesktopFolder> = emptyList(),
     val hudQuickApps: List<String> = emptyList(),

@@ -28,6 +28,7 @@ class SettingsExportImportManager(private val context: Context) {
             put("appName", AppConstants.APP_NAME)
             put("exportedAt", System.currentTimeMillis())
             put("desktopGrid", settings.desktopGrid)
+            put("snapToGrid", settings.snapToGrid)
             put("iconSize", settings.iconSize)
             put("showLabels", settings.showLabels)
             put("wallpaperScrolling", settings.wallpaperScrolling)
@@ -54,6 +55,9 @@ class SettingsExportImportManager(private val context: Context) {
             put("fileSearchEnabled", settings.fileSearchEnabled)
             put("indexedFolders", JSONArray(settings.indexedFolders.toList()))
             put("homeApps", JSONArray(settings.homeApps))
+            val placementsObj = JSONObject()
+            settings.homePlacements.forEach { (k, v) -> placementsObj.put(k, v) }
+            put("homePlacements", placementsObj)
             put("dockApps", JSONArray(settings.dockApps))
             put("folders", foldersArr)
             put("hudQuickApps", JSONArray(settings.hudQuickApps))
@@ -89,7 +93,7 @@ class SettingsExportImportManager(private val context: Context) {
         }
 
         val desktopGrid = json.optString("desktopGrid", "5x5")
-        val validGrids = setOf("4x4", "5x5", "6x5", "6x6")
+        val validGrids = setOf("4x4", "4x5", "5x5", "5x6", "6x5", "6x6")
         val sanitizedGrid = if (desktopGrid in validGrids) desktopGrid else "5x5"
 
         val foldersArr = json.optJSONArray("folders") ?: JSONArray()
@@ -104,12 +108,19 @@ class SettingsExportImportManager(private val context: Context) {
             )
         }
 
+        val placementsMap = mutableMapOf<String, Int>()
+        val placementsObj = json.optJSONObject("homePlacements")
+        placementsObj?.keys()?.forEach { key ->
+            placementsMap[key] = placementsObj.optInt(key, 0)
+        }
+
         return LauncherSettings(
             desktopGrid = sanitizedGrid,
+            snapToGrid = json.optBoolean("snapToGrid", true),
             iconSize = json.optInt("iconSize", 100).coerceIn(80, 140),
             showLabels = json.optBoolean("showLabels", true),
             wallpaperScrolling = json.optBoolean("wallpaperScrolling", true),
-            addNewAppsToHome = json.optBoolean("addNewAppsToHome", true),
+            addNewAppsToHome = json.optBoolean("addNewAppsToHome", false),
             searchBarPosition = if (json.optString("searchBarPosition") == "bottom") "bottom" else "top",
             showCustomStatusBar = json.optBoolean("showCustomStatusBar", true),
             drawerStyle = json.optString("drawerStyle", "vertical"),
@@ -132,6 +143,7 @@ class SettingsExportImportManager(private val context: Context) {
             fileSearchEnabled = json.optBoolean("fileSearchEnabled", true),
             indexedFolders = json.optStringArray("indexedFolders").toSet().ifEmpty { setOf("Semua") },
             homeApps = json.optStringArray("homeApps"),
+            homePlacements = placementsMap,
             dockApps = json.optStringArray("dockApps"),
             folders = folders,
             hudQuickApps = json.optStringArray("hudQuickApps")

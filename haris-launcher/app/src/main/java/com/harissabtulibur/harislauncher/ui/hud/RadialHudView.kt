@@ -153,8 +153,14 @@ class RadialHudView @JvmOverloads constructor(
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
-                selectedIndex = hitTestWedge(event.x, event.y)
-                invalidate()
+                val nextIndex = hitTestWedge(event.x, event.y)
+                if (nextIndex != selectedIndex) {
+                    selectedIndex = nextIndex
+                    if (nextIndex >= 0) {
+                        performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                    }
+                    invalidate()
+                }
                 return true
             }
 

@@ -182,7 +182,8 @@ export const SYSTEM_SETTING_MAP: SystemSettingEntry[] = [
 
 export interface LauncherConfig {
   version: number;
-  desktopGrid: '4x4' | '5x5' | '6x5' | '6x6';
+  desktopGrid: '4x4' | '4x5' | '5x5' | '5x6' | '6x5' | '6x6';
+  snapToGrid: boolean;
   iconSize: number;
   showLabels: boolean;
   wallpaperScrolling: boolean;
@@ -214,10 +215,11 @@ export interface LauncherConfig {
 export const DEFAULT_LAUNCHER_CONFIG: LauncherConfig = {
   version: 1,
   desktopGrid: '5x5',
+  snapToGrid: true,
   iconSize: 100,
   showLabels: true,
   wallpaperScrolling: true,
-  addNewAppsToHome: true,
+  addNewAppsToHome: false,
   searchBarPosition: 'top',
   showCustomStatusBar: true,
   drawerStyle: 'vertical',

@@ -96,12 +96,13 @@ class FileIndexer(
                     null,
                     sortOrder
                 )?.use { cursor ->
-                    val idCol = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns._ID)
-                    val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.DISPLAY_NAME)
-                    val dataCol = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.DATA)
-                    val mimeCol = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.MIME_TYPE)
-                    val sizeCol = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.SIZE)
-                    val dateCol = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.DATE_MODIFIED)
+                    val idCol = cursor.getColumnIndex(MediaStore.Files.FileColumns._ID)
+                    val nameCol = cursor.getColumnIndex(MediaStore.Files.FileColumns.DISPLAY_NAME)
+                    val dataCol = cursor.getColumnIndex(MediaStore.Files.FileColumns.DATA)
+                    val mimeCol = cursor.getColumnIndex(MediaStore.Files.FileColumns.MIME_TYPE)
+                    val sizeCol = cursor.getColumnIndex(MediaStore.Files.FileColumns.SIZE)
+                    val dateCol = cursor.getColumnIndex(MediaStore.Files.FileColumns.DATE_MODIFIED)
+                    if (idCol < 0 || dataCol < 0) return@use
 
                     while (cursor.moveToNext()) {
                         val path = cursor.getString(dataCol) ?: continue
@@ -112,7 +113,7 @@ class FileIndexer(
                             continue
                         }
 
-                        val displayName = cursor.getString(nameCol) ?: File(path).name
+                        val displayName = if (nameCol >= 0) cursor.getString(nameCol) ?: File(path).name else File(path).name
                         val extension = displayName.substringAfterLast('.', "").lowercase(Locale.ROOT)
                         if (extension !in AppConstants.SUPPORTED_FILE_EXTENSIONS) continue
 
@@ -121,9 +122,9 @@ class FileIndexer(
                         }
 
                         val id = cursor.getLong(idCol)
-                        val mimeType = cursor.getString(mimeCol) ?: guessMimeType(extension)
-                        val size = cursor.getLong(sizeCol)
-                        val dateModified = cursor.getLong(dateCol) * 1000L
+                        val mimeType = if (mimeCol >= 0) cursor.getString(mimeCol) ?: guessMimeType(extension) else guessMimeType(extension)
+                        val size = if (sizeCol >= 0) cursor.getLong(sizeCol) else 0L
+                        val dateModified = if (dateCol >= 0) cursor.getLong(dateCol) * 1000L else 0L
                         val folderName = File(path).parentFile?.name ?: "Internal"
                         val contentUri = ContentUris.withAppendedId(collectionUri, id).toString()
 
@@ -171,11 +172,13 @@ class FileIndexer(
 
     suspend fun search(query: String, category: FileCategory? = null): List<IndexedFileItem> =
         withContext(Dispatchers.IO) {
-            val entities = when {
-                query.isBlank() -> fileDao.getRecentFiles(40)
-                category != null -> fileDao.searchFilesByCategory(query.trim(), category.name, 60)
-                else -> fileDao.searchFiles(query.trim(), 60)
-            }
+            val entities = runCatching {
+                when {
+                    query.isBlank() -> fileDao.getRecentFiles(40)
+                    category != null -> fileDao.searchFilesByCategory(query.trim(), category.name, 60)
+                    else -> fileDao.searchFiles(query.trim(), 60)
+                }
+            }.getOrDefault(emptyList())
             entities.map { entity ->
                 IndexedFileItem(
                     id = entity.id,

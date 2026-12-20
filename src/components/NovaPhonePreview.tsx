@@ -208,14 +208,9 @@ export function NovaPhonePreview({
   const [drawerQuery, setDrawerQuery] = useState('');
   const [activeFilter, setActiveFilter] = useState<SearchFilter>('Semua');
   const [files, setFiles] = useState<MockIndexedFile[]>(INITIAL_INDEXED_FILES);
-  const [homeOrder, setHomeOrder] = useState<string[]>(INITIAL_APPS.slice(0, 12).map((a) => a.packageName));
-  const [folders, setFolders] = useState<DesktopFolder[]>([
-    {
-      id: 'folder_sosial',
-      name: 'Sosial',
-      packageNames: ['com.whatsapp', 'com.google.android.gm'],
-    },
-  ]);
+  // Start with a CLEAN (empty) home screen as requested; user adds apps via HUD or Drawer!
+  const [homePlacements, setHomePlacements] = useState<Record<string, number>>({});
+  const [folders, setFolders] = useState<DesktopFolder[]>([]);
   const [launchCounts, setLaunchCounts] = useState<Record<string, number>>({
     'com.whatsapp': 18,
     'com.android.chrome': 14,
@@ -224,9 +219,11 @@ export function NovaPhonePreview({
     'com.google.android.gm': 7,
   });
 
-  // Drag-and-drop folder merging
+  // Drag-and-drop snap-to-grid + folder merging
   const [draggedPkg, setDraggedPkg] = useState<string | null>(null);
   const [dragOverTarget, setDragOverTarget] = useState<string | null>(null);
+  const drawerScrollRef = useRef<HTMLDivElement>(null);
+  const drawerSwipeStartY = useRef<number | null>(null);
 
   // Live telemetry simulation for custom top status bar
   const [netSpeed, setNetSpeed] = useState('420 KB/s');
@@ -289,26 +286,62 @@ export function NovaPhonePreview({
     notify(`Membuka ${app.label}...`);
   };
 
+  const addAppToFirstFreeSlot = (pkg: string) => {
+    setHomePlacements((prev) => {
+      if (pkg in prev) return prev;
+      const used = new Set(Object.values(prev));
+      let slot = 0;
+      while (used.has(slot)) slot++;
+      return { ...prev, [pkg]: slot };
+    });
+  };
+
+  const moveItemToSlot = (itemKey: string, targetSlot: number) => {
+    setHomePlacements((prev) => {
+      const next = { ...prev };
+      const oldSlot = next[itemKey];
+      const occupant = Object.entries(next).find(([k, v]) => v === targetSlot && k !== itemKey)?.[0];
+      next[itemKey] = targetSlot;
+      if (occupant && oldSlot !== undefined) next[occupant] = oldSlot;
+      return next;
+    });
+  };
+
   const mergeAppsIntoFolder = (sourcePkg: string, targetPkg: string) => {
     if (!sourcePkg || !targetPkg || sourcePkg === targetPkg) return;
-    setFolders((prev) => {
-      const targetFolder = prev.find((f) => f.id === targetPkg || f.packageNames.includes(targetPkg));
-      if (targetFolder) {
-        const nextPkgs = Array.from(new Set([...targetFolder.packageNames, sourcePkg]));
-        return prev.map((f) => (f.id === targetFolder.id ? { ...f, packageNames: nextPkgs } : f));
-      }
-      const existingSource = prev.find((f) => f.packageNames.includes(sourcePkg));
-      if (existingSource) return prev;
-      return [
-        ...prev,
-        {
-          id: `folder_${Date.now()}`,
-          name: `Folder ${prev.length + 1}`,
-          packageNames: [targetPkg, sourcePkg],
-        },
-      ];
+    if (sourcePkg.startsWith('folder_')) return;
+    const existingTargetFolder = folders.find(
+      (f) => f.id === targetPkg || f.packageNames.includes(targetPkg)
+    );
+    if (existingTargetFolder) {
+      setFolders((prev) =>
+        prev.map((f) =>
+          f.id === existingTargetFolder.id
+            ? { ...f, packageNames: Array.from(new Set([...f.packageNames, sourcePkg])) }
+            : f
+        )
+      );
+      setHomePlacements((prev) => {
+        const next = { ...prev };
+        delete next[sourcePkg];
+        return next;
+      });
+      notify('Aplikasi ditambahkan ke folder');
+      return;
+    }
+    const newId = `folder_${Date.now()}`;
+    setFolders((prev) => [
+      ...prev,
+      { id: newId, name: `Folder ${prev.length + 1}`, packageNames: [targetPkg, sourcePkg] },
+    ]);
+    setHomePlacements((prev) => {
+      const slot = prev[targetPkg] ?? prev[sourcePkg] ?? 0;
+      const next = { ...prev };
+      delete next[sourcePkg];
+      delete next[targetPkg];
+      next[newId] = slot;
+      return next;
     });
-    setHomeOrder((prev) => prev.filter((p) => p !== sourcePkg && p !== targetPkg));
     notify('Aplikasi digabungkan ke folder (Nova Folder)');
   };
 
@@ -332,7 +365,24 @@ export function NovaPhonePreview({
         })
         .filter((f): f is DesktopFolder => f !== null)
     );
-    setHomeOrder((prev) => Array.from(new Set([...prev, ...restored])));
+    setHomePlacements((prev) => {
+      const next = { ...prev };
+      const folderSlot = next[folderId];
+      delete next[folderId];
+      const used = new Set(Object.values(next));
+      restored.forEach((p, idx) => {
+        if (idx === 0 && folderSlot !== undefined && !used.has(folderSlot)) {
+          next[p] = folderSlot;
+          used.add(folderSlot);
+        } else {
+          let s = 0;
+          while (used.has(s)) s++;
+          next[p] = s;
+          used.add(s);
+        }
+      });
+      return next;
+    });
     notify('Aplikasi dikeluarkan dari folder');
   };
 
@@ -340,6 +390,7 @@ export function NovaPhonePreview({
     WALLPAPERS.find((w) => w.id === config.wallpaperId) || WALLPAPERS[0];
 
   const desktopCols = Number(config.desktopGrid.split('x')[0]) || 5;
+  const desktopRows = Number(config.desktopGrid.split('x')[1]) || 5;
 
   const visibleApps = useMemo(
     () => INITIAL_APPS.filter((a) => !config.hiddenApps.includes(a.packageName)),
@@ -352,30 +403,44 @@ export function NovaPhonePreview({
     return s;
   }, [folders]);
 
-  const desktopItems = useMemo(() => {
-    type Item =
-      | { kind: 'folder'; folder: DesktopFolder; apps: MockApp[] }
-      | { kind: 'app'; app: MockApp };
-    const list: Item[] = [];
+  const pageSize = Math.min(desktopCols * desktopRows, 25);
+
+  const slottedGrid = useMemo(() => {
+    type Cell =
+      | { kind: 'empty'; slot: number }
+      | { kind: 'folder'; slot: number; folder: DesktopFolder; apps: MockApp[] }
+      | { kind: 'app'; slot: number; app: MockApp };
+    const map = new Map<number, Cell>();
     folders.forEach((folder) => {
       const fApps = folder.packageNames
         .map((p) => visibleApps.find((a) => a.packageName === p))
         .filter((a): a is MockApp => Boolean(a));
-      if (fApps.length > 0) list.push({ kind: 'folder', folder, apps: fApps });
+      const slot = homePlacements[folder.id];
+      if (fApps.length > 0 && slot !== undefined) {
+        map.set(slot, { kind: 'folder', slot, folder, apps: fApps });
+      }
     });
-    homeOrder
-      .filter((p) => !folderedSet.has(p))
-      .forEach((pkg) => {
-        const app = visibleApps.find((a) => a.packageName === pkg);
-        if (app) list.push({ kind: 'app', app });
-      });
-    return list;
-  }, [folders, homeOrder, visibleApps, folderedSet]);
+    Object.entries(homePlacements).forEach(([key, slot]) => {
+      if (key.startsWith('folder_') || folderedSet.has(key)) return;
+      const app = visibleApps.find((a) => a.packageName === key);
+      if (app && !map.has(slot)) {
+        map.set(slot, { kind: 'app', slot, app });
+      }
+    });
+    const maxSlot = Math.max(0, ...Array.from(map.keys()));
+    const totalPages = Math.max(1, Math.floor(maxSlot / pageSize) + 1);
+    return { map, totalPages };
+  }, [folders, homePlacements, visibleApps, folderedSet, pageSize]);
 
-  const pageSize = Math.max(8, Math.min(desktopCols * 3, 15));
-  const pageCount = Math.max(1, Math.ceil(desktopItems.length / pageSize));
+  const pageCount = slottedGrid.totalPages;
   const safePage = Math.min(desktopPage, pageCount - 1);
-  const currentPageItems = desktopItems.slice(safePage * pageSize, (safePage + 1) * pageSize);
+  const currentPageCells = useMemo(() => {
+    const base = safePage * pageSize;
+    return Array.from({ length: pageSize }, (_, i) => {
+      const slot = base + i;
+      return slottedGrid.map.get(slot) || { kind: 'empty' as const, slot };
+    });
+  }, [safePage, pageSize, slottedGrid]);
 
   const dockApps = visibleApps.slice(0, config.dockIcons);
 
@@ -789,28 +854,66 @@ export function NovaPhonePreview({
               {config.searchBarPosition === 'top' && renderSearchBarPill()}
 
               {/* Minimal Clock */}
-              <div className="px-5 pt-3 pb-1">
-                <div className="text-[44px] leading-none font-light text-white tracking-tight tabular-nums icon-label-shadow">
+              <div className="px-5 pt-2 pb-1">
+                <div className="text-[42px] leading-none font-light text-white tracking-tight tabular-nums icon-label-shadow">
                   {timeString}
                 </div>
-                <div className="text-[11.5px] text-white/90 mt-1 icon-label-shadow">
-                  Sabtu, 19 Desember · Drag ikon ke ikon lain = Folder
+                <div className="text-[11px] text-white/90 mt-1 icon-label-shadow">
+                  {Object.keys(homePlacements).length === 0 && folders.length === 0
+                    ? 'Home kosong · Tahan layar untuk GTA HUD'
+                    : `Sabtu, 19 Desember · ${config.desktopGrid}${config.snapToGrid ? ' · Snap' : ''}`}
                 </div>
               </div>
 
-              {/* Desktop App & Folder Grid (Drag & Drop) */}
+              {/* Desktop App & Folder Snap-to-Grid */}
               <div
-                className="flex-1 px-3 py-2 grid content-start gap-y-3"
+                className="flex-1 px-3 py-1 grid content-start gap-1"
                 style={{
                   gridTemplateColumns: `repeat(${desktopCols}, minmax(0, 1fr))`,
                 }}
               >
-                {currentPageItems.map((item) => {
+                {currentPageCells.map((item) => {
+                  if (item.kind === 'empty') {
+                    const isOver = dragOverTarget === `slot_${item.slot}`;
+                    return (
+                      <div
+                        key={`slot_${item.slot}`}
+                        onDragOver={(e) => {
+                          e.preventDefault();
+                          if (config.snapToGrid && draggedPkg) setDragOverTarget(`slot_${item.slot}`);
+                        }}
+                        onDragLeave={() => setDragOverTarget(null)}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          const src = e.dataTransfer.getData('text/plain') || draggedPkg;
+                          if (src && config.snapToGrid) {
+                            moveItemToSlot(src, item.slot);
+                            notify(`Snap ke grid #${item.slot + 1}`);
+                          }
+                          setDraggedPkg(null);
+                          setDragOverTarget(null);
+                        }}
+                        className={`h-[64px] rounded-xl transition-colors ${
+                          isOver ? 'bg-white/20 border border-dashed border-[#38BDF8]' : ''
+                        }`}
+                      />
+                    );
+                  }
+
                   if (item.kind === 'folder') {
                     const isOver = dragOverTarget === item.folder.id;
                     return (
                       <button
                         key={item.folder.id}
+                        draggable
+                        onDragStart={(e) => {
+                          setDraggedPkg(item.folder.id);
+                          e.dataTransfer.setData('text/plain', item.folder.id);
+                        }}
+                        onDragEnd={() => {
+                          setDraggedPkg(null);
+                          setDragOverTarget(null);
+                        }}
                         onClick={() => openFolderDialog(item.folder)}
                         onDragOver={(e) => {
                           e.preventDefault();
@@ -824,16 +927,16 @@ export function NovaPhonePreview({
                           setDraggedPkg(null);
                           setDragOverTarget(null);
                         }}
-                        className="group flex flex-col items-center gap-1 focus:outline-none"
-                        title="Ketuk untuk buka folder, drop aplikasi ke sini"
+                        className="group h-[64px] flex flex-col items-center justify-center gap-1 focus:outline-none"
+                        title="Ketuk untuk buka folder, drag ke kotak lain untuk snap"
                       >
                         <div
                           className={`grid grid-cols-2 gap-1 p-1.5 rounded-2xl bg-slate-900/55 border border-white/35 backdrop-blur-md transition-transform ${
                             isOver ? 'scale-110 ring-2 ring-[#38BDF8]' : 'group-active:scale-95'
                           }`}
                           style={{
-                            width: Math.min(scaledPx, 52),
-                            height: Math.min(scaledPx, 52),
+                            width: Math.min(scaledPx, 48),
+                            height: Math.min(scaledPx, 48),
                           }}
                         >
                           {item.apps.slice(0, 4).map((fa) => (
@@ -848,7 +951,7 @@ export function NovaPhonePreview({
                         </div>
                         {config.showLabels && (
                           <span
-                            className={`text-[10.5px] leading-tight truncate max-w-full px-0.5 ${
+                            className={`text-[10px] leading-tight truncate max-w-full px-0.5 ${
                               currentWallpaper.isDark
                                 ? 'text-white icon-label-shadow'
                                 : 'text-slate-900 font-medium icon-label-light-shadow'
@@ -895,8 +998,8 @@ export function NovaPhonePreview({
                         e.stopPropagation();
                         setSelectedAppMenu(app);
                       }}
-                      className="group flex flex-col items-center justify-start gap-1 focus:outline-none cursor-grab active:cursor-grabbing"
-                      title="Drag ke ikon lain untuk buat Folder · Klik kanan untuk menu"
+                      className="group h-[64px] flex flex-col items-center justify-center gap-1 focus:outline-none cursor-grab active:cursor-grabbing"
+                      title="Drag ke kotak kosong (Snap) atau ke ikon lain (Folder)"
                     >
                       <div
                         className={`${iconRadiusClass} flex items-center justify-center shadow-md transition-transform ${
@@ -904,15 +1007,15 @@ export function NovaPhonePreview({
                         }`}
                         style={{
                           backgroundColor: app.color,
-                          width: Math.min(scaledPx, 52),
-                          height: Math.min(scaledPx, 52),
+                          width: Math.min(scaledPx, 48),
+                          height: Math.min(scaledPx, 48),
                         }}
                       >
                         {renderAppIcon(app.iconKey)}
                       </div>
                       {config.showLabels && (
                         <span
-                          className={`text-[10.5px] leading-tight truncate max-w-full px-0.5 ${
+                          className={`text-[10px] leading-tight truncate max-w-full px-0.5 ${
                             currentWallpaper.isDark
                               ? 'text-white icon-label-shadow'
                               : 'text-slate-900 font-medium icon-label-light-shadow'
@@ -1063,13 +1166,27 @@ export function NovaPhonePreview({
             </div>
           )}
 
-          {/* APP DRAWER */}
+          {/* APP DRAWER (hides Home icons while open, swipe down returns to Home) */}
           {screen === 'drawer' && (
-            <div className={`absolute inset-0 z-20 pt-8 flex flex-col ${drawerBgStyle}`}>
+            <div
+              className={`absolute inset-0 z-20 pt-9 pb-7 flex flex-col ${drawerBgStyle}`}
+              onPointerDown={(e) => {
+                const atTop = !drawerScrollRef.current || drawerScrollRef.current.scrollTop <= 0;
+                if (atTop) drawerSwipeStartY.current = e.clientY;
+                else drawerSwipeStartY.current = null;
+              }}
+              onPointerUp={(e) => {
+                if (drawerSwipeStartY.current !== null && e.clientY - drawerSwipeStartY.current > 70) {
+                  setScreen('home');
+                }
+                drawerSwipeStartY.current = null;
+              }}
+            >
               <button
                 onClick={() => setScreen('home')}
                 className="mx-auto w-10 h-1 rounded-full bg-current/30 mb-3"
-                aria-label="Tutup App Drawer"
+                aria-label="Tutup App Drawer (atau swipe ke bawah)"
+                title="Ketuk atau swipe ke bawah untuk kembali ke Home"
               />
 
               {config.drawerSearchBar && (
@@ -1117,7 +1234,7 @@ export function NovaPhonePreview({
                 </div>
               )}
 
-              <div className="flex-1 overflow-y-auto thin-scroll px-3 py-2">
+              <div ref={drawerScrollRef} className="flex-1 overflow-y-auto thin-scroll px-3 py-2">
                 {drawerTab === 'APPS' ? (
                   config.drawerStyle === 'list' ? (
                     <div className="space-y-1">
@@ -1511,10 +1628,21 @@ export function NovaPhonePreview({
                       className="text-xs px-2 py-1 rounded border border-[#E5E7EB] dark:border-[#1E293B] bg-transparent"
                     >
                       <option value="4x4">4x4</option>
+                      <option value="4x5">4x5</option>
                       <option value="5x5">5x5</option>
+                      <option value="5x6">5x6</option>
                       <option value="6x5">6x5</option>
                       <option value="6x6">6x6</option>
                     </select>
+                  </label>
+                  <label className="flex items-center justify-between">
+                    <span>Snap to Grid</span>
+                    <input
+                      type="checkbox"
+                      checked={config.snapToGrid}
+                      onChange={(e) => onChangeConfig({ ...config, snapToGrid: e.target.checked })}
+                      className="accent-[#2563EB]"
+                    />
                   </label>
                   <div>
                     <div className="flex justify-between mb-1">
@@ -1830,13 +1958,13 @@ export function NovaPhonePreview({
                 </div>
                 <div className="flex-1 overflow-y-auto grid grid-cols-4 gap-3 pr-1">
                   {visibleApps.map((app) => {
-                    const already = homeOrder.includes(app.packageName) || folderedSet.has(app.packageName);
+                    const already = app.packageName in homePlacements || folderedSet.has(app.packageName);
                     return (
                       <button
                         key={app.packageName}
                         onClick={() => {
                           if (!already) {
-                            setHomeOrder((prev) => [...prev, app.packageName]);
+                            addAppToFirstFreeSlot(app.packageName);
                             notify(`${app.label} ditambahkan ke Home`);
                           } else {
                             notify(`${app.label} sudah ada di Home`);
@@ -1905,7 +2033,7 @@ export function NovaPhonePreview({
                   <button onClick={() => { notify(`Permintaan uninstall ${selectedAppMenu.label}`); setSelectedAppMenu(null); }} className="w-full py-2.5 text-left text-[#DC2626]">Uninstall</button>
                   <button
                     onClick={() => {
-                      if (!homeOrder.includes(selectedAppMenu.packageName)) setHomeOrder((prev) => [...prev, selectedAppMenu.packageName]);
+                      addAppToFirstFreeSlot(selectedAppMenu.packageName);
                       notify(`${selectedAppMenu.label} ditambahkan ke Home`);
                       setSelectedAppMenu(null);
                     }}

@@ -5,7 +5,7 @@
     android:layout_height="match_parent"
     android:background="@color/surface_bg"
     android:orientation="vertical"
-    android:paddingTop="32dp">
+    android:paddingTop="8dp">
 
     <!-- Unified Search Input Bar -->
     <LinearLayout

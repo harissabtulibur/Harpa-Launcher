@@ -12,8 +12,8 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:orientation="vertical"
-        android:paddingTop="8dp"
-        android:paddingBottom="14dp">
+        android:paddingTop="4dp"
+        android:paddingBottom="8dp">
 
         <!-- Custom Android Status Bar: Notification Icons | Internet Speed | Battery % -->
         <LinearLayout
@@ -228,13 +228,6 @@
         </FrameLayout>
     </LinearLayout>
 
-    <!-- GTA 5-Style Radial HUD Overlay (Long-press empty home) -->
-    <com.harissabtulibur.harislauncher.ui.hud.RadialHudView
-        android:id="@+id/radialHudView"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:visibility="gone" />
-
     <!-- App Drawer Overlay -->
     <include
         android:id="@+id/drawerLayout"
@@ -249,6 +242,16 @@
         layout="@layout/layout_search_overlay"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
+        android:visibility="gone" />
+
+    <!-- GTA 5-Style Radial HUD Overlay (Long-press empty home) -->
+    <com.harissabtulibur.harislauncher.ui.hud.RadialHudView
+        android:id="@+id/radialHudView"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:clickable="true"
+        android:elevation="24dp"
+        android:focusable="true"
         android:visibility="gone" />
 
 </FrameLayout>

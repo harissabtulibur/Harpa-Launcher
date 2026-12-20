@@ -12,14 +12,12 @@ import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.GestureDetector
+import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
 import android.view.ViewGroup
-import android.view.WindowInsets
-import android.view.WindowInsetsController
-import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
@@ -33,6 +31,9 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -40,7 +41,6 @@ import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager2.widget.ViewPager2
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.chip.Chip
-import com.harissabtulibur.harislauncher.data.ActivityEntryItem
 import com.harissabtulibur.harislauncher.data.AppInfo
 import com.harissabtulibur.harislauncher.data.AppRepository
 import com.harissabtulibur.harislauncher.data.ContactSearchItem
@@ -70,6 +70,7 @@ import com.harissabtulibur.harislauncher.ui.drawer.WidgetsAdapter
 import com.harissabtulibur.harislauncher.ui.search.SearchAdapter
 import com.harissabtulibur.harislauncher.ui.settings.LauncherSettingsActivity
 import com.harissabtulibur.harislauncher.util.FileActionsHelper
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -108,6 +109,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var gestureDetector: GestureDetector
     private lateinit var scaleGestureDetector: ScaleGestureDetector
 
+    // Drawer swipe-down-to-close tracking
+    private var drawerTouchDownY = 0f
+    private var drawerTouchDownX = 0f
+    private var drawerCanDismissFromDown = false
+
     private val runtimePermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { results ->
@@ -122,8 +128,7 @@ class MainActivity : AppCompatActivity() {
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        applyImmersiveSystemBars()
+        applySystemBarInsets()
 
         val app = application as HarisLauncherApp
         preferences = app.preferences
@@ -154,7 +159,6 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        applyImmersiveSystemBars()
         updateHomeClock()
         telemetryMonitor.start()
         if (currentSettings.fileSearchEnabled) {
@@ -169,7 +173,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        if (!isDrawerOpen && !isSearchOpen && !isRadialHudOpen) {
+        if (isDrawerOpen && !isSearchOpen && !isRadialHudOpen) {
+            handleDrawerSwipeDownToClose(ev)
+        } else if (!isDrawerOpen && !isSearchOpen && !isRadialHudOpen) {
             scaleGestureDetector.onTouchEvent(ev)
             if (ev.pointerCount <= 1) {
                 gestureDetector.onTouchEvent(ev)
@@ -178,23 +184,76 @@ class MainActivity : AppCompatActivity() {
         return super.dispatchTouchEvent(ev)
     }
 
-    private fun applyImmersiveSystemBars() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            window.setDecorFitsSystemWindows(false)
-            window.insetsController?.let { controller ->
-                controller.hide(WindowInsets.Type.statusBars())
-                controller.systemBarsBehavior =
-                    WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+    private fun handleDrawerSwipeDownToClose(ev: MotionEvent) {
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                drawerTouchDownY = ev.rawY
+                drawerTouchDownX = ev.rawX
+                val activeRv = if (activeDrawerTab == "widgets") {
+                    binding.drawerLayout.drawerWidgetsRecyclerView
+                } else {
+                    binding.drawerLayout.drawerAppsRecyclerView
+                }
+                val isAtTop = !activeRv.canScrollVertically(-1)
+                drawerCanDismissFromDown = isAtTop
             }
-        } else {
-            @Suppress("DEPRECATION")
-            window.decorView.systemUiVisibility = (
-                View.SYSTEM_UI_FLAG_FULLSCREEN or
-                    View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
-                    View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
-                    View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-                )
+
+            MotionEvent.ACTION_UP -> {
+                val dy = ev.rawY - drawerTouchDownY
+                val dx = kotlin.math.abs(ev.rawX - drawerTouchDownX)
+                if (drawerCanDismissFromDown && dy > dp(85) && dy > dx * 1.4f) {
+                    closeDrawer()
+                }
+                drawerCanDismissFromDown = false
+            }
+
+            MotionEvent.ACTION_CANCEL -> {
+                drawerCanDismissFromDown = false
+            }
         }
+    }
+
+    /**
+     * Never overlap system notification bar or navigation bar!
+     * Keeps system bars visible and transparent over wallpaper, with safe padding.
+     */
+    private fun applySystemBarInsets() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        window.statusBarColor = Color.TRANSPARENT
+        window.navigationBarColor = Color.TRANSPARENT
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
+        }
+
+        ViewCompat.setOnApplyWindowInsetsListener(binding.rootLauncher) { _, windowInsets ->
+            val bars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars())
+            binding.desktopTouchOverlay.setPadding(
+                bars.left,
+                bars.top + dp(4),
+                bars.right,
+                bars.bottom + dp(6)
+            )
+            binding.drawerLayout.root.setPadding(
+                bars.left,
+                bars.top + dp(4),
+                bars.right,
+                bars.bottom
+            )
+            binding.searchOverlay.root.setPadding(
+                bars.left,
+                bars.top + dp(4),
+                bars.right,
+                bars.bottom
+            )
+            binding.radialHudView.setPadding(
+                bars.left,
+                bars.top,
+                bars.right,
+                bars.bottom
+            )
+            windowInsets
+        }
+        ViewCompat.requestApplyInsets(binding.rootLauncher)
     }
 
     private fun setupAdapters() {
@@ -206,6 +265,11 @@ class MainActivity : AppCompatActivity() {
                 lifecycleScope.launch {
                     preferences.mergeIntoFolder(sourcePkg, targetPkg)
                     Toast.makeText(this@MainActivity, "Aplikasi digabungkan ke folder.", Toast.LENGTH_SHORT).show()
+                }
+            },
+            onMoveToSlot = { itemKey, targetSlot ->
+                lifecycleScope.launch {
+                    preferences.moveItemToSlot(itemKey, targetSlot)
                 }
             },
             onEmptyLongClick = { openRadialHud() }
@@ -294,7 +358,7 @@ class MainActivity : AppCompatActivity() {
                     ContactSearchRepository.openYouTubeSearch(this, ytQuery)
                 } else {
                     val url = "https://www.google.com/search?q=" + Uri.encode(query)
-                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                    runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
                 }
                 closeUnifiedSearch()
             }
@@ -381,7 +445,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val url = "https://www.google.com/search?q=" + Uri.encode(query)
-        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
         closeUnifiedSearch()
     }
 
@@ -427,14 +491,16 @@ class MainActivity : AppCompatActivity() {
                 }
                 "most_used" -> showMostUsedAppsDialog()
                 "add_apps" -> showAddAppsPickerDialog()
-                "wallpaper" -> startActivity(Intent(Intent.ACTION_SET_WALLPAPER))
+                "wallpaper" -> runCatching { startActivity(Intent(Intent.ACTION_SET_WALLPAPER)) }
                 "nova_actions" -> showNovaActionsDialog()
             }
         }
     }
 
     private fun openRadialHud() {
+        if (isRadialHudOpen) return
         isRadialHudOpen = true
+        binding.radialHudView.bringToFront()
         binding.radialHudView.visibility = View.VISIBLE
         binding.radialHudView.alpha = 0f
         binding.radialHudView.animate().alpha(1f).setDuration(140).start()
@@ -460,7 +526,7 @@ class MainActivity : AppCompatActivity() {
 
         if (tab == "widgets" && allWidgets.isEmpty()) {
             lifecycleScope.launch {
-                allWidgets = appRepository.loadAvailableWidgets()
+                allWidgets = runCatching { appRepository.loadAvailableWidgets() }.getOrDefault(emptyList())
                 widgetsAdapter.submitList(allWidgets)
             }
         }
@@ -498,6 +564,19 @@ class MainActivity : AppCompatActivity() {
                 }
                 return false
             }
+
+            override fun onLongPress(e: MotionEvent) {
+                if (!isDrawerOpen && !isSearchOpen && !isRadialHudOpen) {
+                    // Avoid firing if user pressed Search Bar or Dock directly
+                    if (!isTouchInsideView(binding.homeSearchBar, e.rawX, e.rawY) &&
+                        !isTouchInsideView(binding.dockContainer, e.rawX, e.rawY) &&
+                        !isTouchInsideView(binding.desktopViewPager, e.rawX, e.rawY)
+                    ) {
+                        binding.root.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                        openRadialHud()
+                    }
+                }
+            }
         })
 
         scaleGestureDetector = ScaleGestureDetector(
@@ -513,12 +592,21 @@ class MainActivity : AppCompatActivity() {
 
         binding.desktopTouchOverlay.setOnLongClickListener {
             if (!isDrawerOpen && !isSearchOpen && !isRadialHudOpen) {
+                it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                 openRadialHud()
                 true
             } else {
                 false
             }
         }
+    }
+
+    private fun isTouchInsideView(view: View, rawX: Float, rawY: Float): Boolean {
+        if (view.visibility != View.VISIBLE) return false
+        val loc = IntArray(2)
+        view.getLocationOnScreen(loc)
+        return rawX >= loc[0] && rawX <= loc[0] + view.width &&
+            rawY >= loc[1] && rawY <= loc[1] + view.height
     }
 
     private fun executeGestureAction(action: String) {
@@ -609,11 +697,13 @@ class MainActivity : AppCompatActivity() {
 
     private fun reloadApps() {
         lifecycleScope.launch {
-            val loaded = appRepository.loadInstalledApps(
-                hiddenPackages = currentSettings.hiddenApps,
-                homePackages = currentSettings.homeApps.toSet(),
-                iconTheme = currentSettings.iconTheme
-            ).map { app ->
+            val loaded = runCatching {
+                appRepository.loadInstalledApps(
+                    hiddenPackages = currentSettings.hiddenApps,
+                    homePackages = currentSettings.homeApps.toSet(),
+                    iconTheme = currentSettings.iconTheme
+                )
+            }.getOrDefault(emptyList()).map { app ->
                 app.copy(launchCount = currentSettings.launchCounts[app.packageName] ?: 0)
             }
             allInstalledApps = loaded
@@ -621,30 +711,59 @@ class MainActivity : AppCompatActivity() {
             val visibleApps = loaded.filterNot { it.packageName in currentSettings.hiddenApps }
             val folderedPkgs = currentSettings.folders.flatMap { it.packageNames }.toSet()
 
-            val desktopItems = mutableListOf<DesktopItem>()
+            // Home screen starts CLEAN (empty) unless the user adds apps or creates folders!
+            val pageSize = (currentSettings.desktopColumns * currentSettings.desktopRows).coerceAtLeast(16)
+            val slottedItems = mutableMapOf<Int, DesktopItem>()
+            val unplaced = mutableListOf<DesktopItem>()
+
             currentSettings.folders.forEach { folder ->
                 val folderApps = folder.packageNames.mapNotNull { pkg -> visibleApps.find { it.packageName == pkg } }
                 if (folderApps.isNotEmpty()) {
-                    desktopItems.add(DesktopItem.Folder(folder, folderApps))
+                    val slot = currentSettings.homePlacements[folder.id]
+                    val item = DesktopItem.Folder(folder, folderApps)
+                    if (slot != null && slot >= 0 && !slottedItems.containsKey(slot)) {
+                        slottedItems[slot] = item
+                    } else {
+                        unplaced.add(item)
+                    }
                 }
             }
 
-            val singleHomeApps = if (currentSettings.homeApps.isEmpty()) {
-                visibleApps.filterNot { it.packageName in folderedPkgs }.take(currentSettings.desktopColumns * 3)
-            } else {
-                currentSettings.homeApps
-                    .filterNot { it in folderedPkgs }
-                    .mapNotNull { pkg -> visibleApps.find { it.packageName == pkg } }
-            }
-            singleHomeApps.forEach { desktopItems.add(DesktopItem.SingleApp(it)) }
+            currentSettings.homeApps
+                .filterNot { it in folderedPkgs }
+                .mapNotNull { pkg -> visibleApps.find { it.packageName == pkg } }
+                .forEach { app ->
+                    val slot = currentSettings.homePlacements[app.packageName]
+                    val item = DesktopItem.SingleApp(app)
+                    if (slot != null && slot >= 0 && !slottedItems.containsKey(slot)) {
+                        slottedItems[slot] = item
+                    } else {
+                        unplaced.add(item)
+                    }
+                }
 
-            val pageSize = (currentSettings.desktopColumns * currentSettings.desktopRows).coerceAtLeast(8)
-            val pages = desktopItems.chunked(pageSize).ifEmpty { listOf(emptyList()) }
+            var cursorSlot = 0
+            for (item in unplaced) {
+                while (slottedItems.containsKey(cursorSlot)) cursorSlot++
+                slottedItems[cursorSlot] = item
+            }
+
+            val maxSlot = slottedItems.keys.maxOrNull() ?: 0
+            val pageCount = ((maxSlot / pageSize) + 1).coerceAtLeast(1)
+            val pages = (0 until pageCount).map { pageIdx ->
+                val base = pageIdx * pageSize
+                (0 until pageSize).map { offset ->
+                    val globalSlot = base + offset
+                    slottedItems[globalSlot] ?: DesktopItem.EmptySlot(globalSlot)
+                }
+            }
+
             desktopAdapter.updateData(
                 pages = pages,
                 columns = currentSettings.desktopColumns,
                 iconSizePercent = currentSettings.iconSize,
-                showLabels = currentSettings.showLabels
+                showLabels = currentSettings.showLabels,
+                snapToGrid = currentSettings.snapToGrid
             )
             renderPageIndicators(binding.desktopViewPager.currentItem, pages.size)
 
@@ -689,11 +808,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun applyLauncherAppearance(settings: LauncherSettings) {
-        // Custom Status Bar visibility
         binding.customStatusBar.visibility =
             if (settings.showCustomStatusBar) View.VISIBLE else View.GONE
 
-        // Search Bar style (Nova vs Pixel)
         val searchBgRes = if (settings.searchBarStyle == "pixel") {
             R.drawable.bg_search_pixel
         } else {
@@ -701,7 +818,6 @@ class MainActivity : AppCompatActivity() {
         }
         binding.homeSearchBar.setBackgroundResource(searchBgRes)
 
-        // Move Search Bar between Top and Bottom slot
         val targetSlot = if (settings.searchBarPosition == "bottom") {
             binding.searchBarSlotBottom
         } else {
@@ -719,7 +835,6 @@ class MainActivity : AppCompatActivity() {
         targetSlot.visibility = View.VISIBLE
         otherSlot.visibility = View.GONE
 
-        // Dock visibility and background
         binding.dockContainer.visibility = if (settings.dockEnabled) View.VISIBLE else View.GONE
         val dockBgRes = when (settings.dockBackground) {
             "rect" -> R.drawable.bg_dock_rect
@@ -728,17 +843,15 @@ class MainActivity : AppCompatActivity() {
         }
         binding.dockContainer.setBackgroundResource(dockBgRes)
 
-        // Drawer Search & Tab Bar visibility
         binding.drawerLayout.drawerSearchContainer.visibility =
             if (settings.drawerSearchBar) View.VISIBLE else View.GONE
         binding.drawerLayout.drawerTabsContainer.visibility =
             if (settings.drawerTabBar) View.VISIBLE else View.GONE
 
-        // Drawer Background
         val bgColor = when (settings.drawerBackground) {
             "putih" -> Color.parseColor("#F8FAFC")
             "hitam" -> Color.parseColor("#0B0F17")
-            "transparan" -> Color.parseColor("#880F172A")
+            "transparan" -> Color.parseColor("#550F172A")
             else -> Color.parseColor("#CC111827")
         }
         binding.drawerLayout.root.setBackgroundColor(bgColor)
@@ -777,6 +890,15 @@ class MainActivity : AppCompatActivity() {
 
     private fun openDrawer() {
         isDrawerOpen = true
+        // Hide home icons, clock, search bar, and dock while drawer is open (clean transparent drawer!)
+        binding.desktopTouchOverlay.animate()
+            .alpha(0f)
+            .setDuration(140)
+            .withEndAction {
+                if (isDrawerOpen) binding.desktopTouchOverlay.visibility = View.INVISIBLE
+            }
+            .start()
+
         binding.drawerLayout.root.visibility = View.VISIBLE
         binding.drawerLayout.root.alpha = 0f
         binding.drawerLayout.root.translationY = dp(64).toFloat()
@@ -791,6 +913,14 @@ class MainActivity : AppCompatActivity() {
     private fun closeDrawer() {
         isDrawerOpen = false
         hideKeyboard(binding.drawerLayout.drawerSearchInput)
+
+        // Restore home screen elements smoothly
+        binding.desktopTouchOverlay.visibility = View.VISIBLE
+        binding.desktopTouchOverlay.animate()
+            .alpha(1f)
+            .setDuration(180)
+            .start()
+
         binding.drawerLayout.root.animate()
             .alpha(0f)
             .translationY(dp(64).toFloat())
@@ -820,145 +950,165 @@ class MainActivity : AppCompatActivity() {
     private fun performUnifiedSearch(rawQuery: String) {
         searchJob?.cancel()
         searchJob = lifecycleScope.launch {
-            delay(80L)
-            val query = rawQuery.trim()
-            val results = mutableListOf<SearchResultItem>()
+            try {
+                delay(110L)
+                val query = rawQuery.trim()
+                val results = mutableListOf<SearchResultItem>()
 
-            val includeAll = activeFilter == SearchFilter.ALL
-            val includeApps = includeAll || activeFilter == SearchFilter.APPS
-            val includeActivities = activeFilter == SearchFilter.ACTIVITIES || (includeAll && query.length >= 3)
-            val includeContacts = activeFilter == SearchFilter.CONTACTS || (includeAll && query.length >= 2)
-            val includeSettings = includeAll || activeFilter == SearchFilter.SETTINGS
-            val includeFiles = currentSettings.fileSearchEnabled && (
-                includeAll || activeFilter in setOf(
-                    SearchFilter.FILES,
-                    SearchFilter.IMAGES,
-                    SearchFilter.VIDEO,
-                    SearchFilter.DOCS,
-                    SearchFilter.AUDIO
+                val includeAll = activeFilter == SearchFilter.ALL
+                val includeApps = includeAll || activeFilter == SearchFilter.APPS
+                val includeActivities = activeFilter == SearchFilter.ACTIVITIES || (includeAll && query.length >= 3)
+                val includeContacts = activeFilter == SearchFilter.CONTACTS || (includeAll && query.length >= 2)
+                val includeSettings = includeAll || activeFilter == SearchFilter.SETTINGS
+                val includeFiles = currentSettings.fileSearchEnabled && (
+                    includeAll || activeFilter in setOf(
+                        SearchFilter.FILES,
+                        SearchFilter.IMAGES,
+                        SearchFilter.VIDEO,
+                        SearchFilter.DOCS,
+                        SearchFilter.AUDIO
+                    )
                 )
-            )
 
-            // 0. Smart Quick Intents (YouTube, WhatsApp, Gmail)
-            if (query.isNotEmpty() && includeAll) {
-                val ytQuery = ContactSearchRepository.parseYouTubeQuery(query)
-                if (ytQuery != null) {
-                    results.add(
-                        SearchResultItem.SmartIntent(
-                            id = "smart_yt",
-                            title = "Cari di YouTube: $ytQuery",
-                            subtitle = "Tekan Enter untuk langsung membuka YouTube",
-                            targetType = "youtube",
-                            query = ytQuery
+                // 0. Smart Quick Intents (YouTube, WhatsApp, Gmail)
+                if (query.isNotEmpty() && includeAll) {
+                    ContactSearchRepository.parseYouTubeQuery(query)?.let { ytQuery ->
+                        results.add(
+                            SearchResultItem.SmartIntent(
+                                id = "smart_yt",
+                                title = "Cari di YouTube: $ytQuery",
+                                subtitle = "Tekan Enter untuk langsung membuka YouTube",
+                                targetType = "youtube",
+                                query = ytQuery
+                            )
                         )
-                    )
-                }
-                val waQuery = ContactSearchRepository.parseWhatsAppQuery(query)
-                if (waQuery != null) {
-                    results.add(
-                        SearchResultItem.SmartIntent(
-                            id = "smart_wa",
-                            title = "Chat WhatsApp: $waQuery",
-                            subtitle = "Buka percakapan langsung di WhatsApp",
-                            targetType = "whatsapp",
-                            query = waQuery
+                    }
+                    ContactSearchRepository.parseWhatsAppQuery(query)?.let { waQuery ->
+                        results.add(
+                            SearchResultItem.SmartIntent(
+                                id = "smart_wa",
+                                title = "Chat WhatsApp: $waQuery",
+                                subtitle = "Buka percakapan langsung di WhatsApp",
+                                targetType = "whatsapp",
+                                query = waQuery
+                            )
                         )
-                    )
-                }
-                val gmailQuery = ContactSearchRepository.parseGmailQuery(query)
-                if (gmailQuery != null) {
-                    results.add(
-                        SearchResultItem.SmartIntent(
-                            id = "smart_gmail",
-                            title = "Cari di Gmail: $gmailQuery",
-                            subtitle = "Buka email aktif di aplikasi Gmail",
-                            targetType = "gmail",
-                            query = gmailQuery
+                    }
+                    ContactSearchRepository.parseGmailQuery(query)?.let { gmailQuery ->
+                        results.add(
+                            SearchResultItem.SmartIntent(
+                                id = "smart_gmail",
+                                title = "Cari di Gmail: $gmailQuery",
+                                subtitle = "Buka email aktif di aplikasi Gmail",
+                                targetType = "gmail",
+                                query = gmailQuery
+                            )
                         )
-                    )
+                    }
                 }
-            }
 
-            // 1. Nova Actions
-            if (includeAll && query.isNotEmpty()) {
-                val actions = novaActionManager.search(query)
-                if (actions.isNotEmpty()) {
-                    results.add(SearchResultItem.Header("Nova Actions", actions.size))
-                    actions.forEach { results.add(SearchResultItem.NovaAction(it)) }
+                // 1. Nova Actions
+                if (includeAll && query.isNotEmpty()) {
+                    val actions = runCatching { novaActionManager.search(query) }.getOrDefault(emptyList())
+                    if (actions.isNotEmpty()) {
+                        results.add(SearchResultItem.Header("Nova Actions", actions.size))
+                        actions.forEach { results.add(SearchResultItem.NovaAction(it)) }
+                    }
                 }
-            }
 
-            // 2. Installed Apps
-            if (includeApps) {
-                val apps = if (query.isEmpty()) {
-                    allInstalledApps.take(8)
+                // 2. Installed Apps
+                if (includeApps) {
+                    val apps = if (query.isEmpty()) {
+                        allInstalledApps.take(8)
+                    } else {
+                        val q = query.lowercase(Locale.ROOT)
+                        allInstalledApps.filter {
+                            it.label.lowercase(Locale.ROOT).contains(q) ||
+                                it.packageName.lowercase(Locale.ROOT).contains(q)
+                        }.take(20)
+                    }
+                    if (apps.isNotEmpty()) {
+                        results.add(SearchResultItem.Header("Aplikasi Terpasang", apps.size))
+                        apps.forEach { results.add(SearchResultItem.App(it)) }
+                    }
+                }
+
+                // 3. Activity Launcher (POCO / Xiaomi safe per-package lookup)
+                if (includeActivities) {
+                    val iconMap = allInstalledApps.associateBy({ it.packageName }, { it.icon })
+                    val acts = runCatching {
+                        activityRepository.searchActivities(
+                            rawQuery = query,
+                            limit = if (activeFilter == SearchFilter.ACTIVITIES) 25 else 8,
+                            iconProvider = { pkg -> iconMap[pkg] }
+                        )
+                    }.getOrDefault(emptyList())
+                    if (acts.isNotEmpty()) {
+                        results.add(SearchResultItem.Header("Activity Launcher", acts.size))
+                        acts.forEach { results.add(SearchResultItem.ActivityEntry(it)) }
+                    }
+                }
+
+                // 4. Contacts, WhatsApp & Email
+                if (includeContacts) {
+                    val contacts = runCatching {
+                        contactRepository.searchContacts(
+                            query,
+                            limit = if (activeFilter == SearchFilter.CONTACTS) 20 else 8
+                        )
+                    }.getOrDefault(emptyList())
+                    if (contacts.isNotEmpty()) {
+                        results.add(SearchResultItem.Header("Kontak & WhatsApp", contacts.size))
+                        contacts.forEach { results.add(SearchResultItem.Contact(it)) }
+                    }
+                }
+
+                // 5. System Settings
+                if (includeSettings) {
+                    val settings = if (query.isEmpty()) {
+                        SystemSettingMap.allSettings.take(6)
+                    } else {
+                        runCatching { SystemSettingMap.search(query) }.getOrDefault(emptyList())
+                    }
+                    if (settings.isNotEmpty()) {
+                        results.add(SearchResultItem.Header("Setelan Sistem", settings.size))
+                        settings.forEach { results.add(SearchResultItem.Setting(it)) }
+                    }
+                }
+
+                // 6. Indexed Files (Room + MediaStore)
+                if (includeFiles) {
+                    val fileCategory = when (activeFilter) {
+                        SearchFilter.IMAGES -> FileCategory.IMAGE
+                        SearchFilter.VIDEO -> FileCategory.VIDEO
+                        SearchFilter.DOCS -> FileCategory.DOCUMENT
+                        SearchFilter.AUDIO -> FileCategory.AUDIO
+                        else -> null
+                    }
+                    val files = runCatching { fileIndexer.search(query, fileCategory) }.getOrDefault(emptyList())
+                    if (files.isNotEmpty()) {
+                        results.add(SearchResultItem.Header("File Lokal", files.size))
+                        files.take(25).forEach { results.add(SearchResultItem.FileEntry(it)) }
+                    }
+                }
+
+                // 7. Web Fallback
+                val hasRealResults = results.any { it !is SearchResultItem.Header }
+                if (!hasRealResults && query.isNotEmpty()) {
+                    results.add(SearchResultItem.WebFallback(query))
+                }
+
+                searchAdapter.submitList(results)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
+                // Never force-close on vendor-specific search errors
+                if (rawQuery.isNotBlank()) {
+                    searchAdapter.submitList(listOf(SearchResultItem.WebFallback(rawQuery.trim())))
                 } else {
-                    val q = query.lowercase(Locale.ROOT)
-                    allInstalledApps.filter {
-                        it.label.lowercase(Locale.ROOT).contains(q) ||
-                            it.packageName.lowercase(Locale.ROOT).contains(q)
-                    }.take(20)
-                }
-                if (apps.isNotEmpty()) {
-                    results.add(SearchResultItem.Header("Aplikasi Terpasang", apps.size))
-                    apps.forEach { results.add(SearchResultItem.App(it)) }
+                    searchAdapter.submitList(emptyList())
                 }
             }
-
-            // 3. Activity Launcher (package + activity count)
-            if (includeActivities) {
-                val acts = activityRepository.searchActivities(query, limit = if (activeFilter == SearchFilter.ACTIVITIES) 35 else 8)
-                if (acts.isNotEmpty()) {
-                    results.add(SearchResultItem.Header("Activity Launcher", acts.size))
-                    acts.forEach { results.add(SearchResultItem.ActivityEntry(it)) }
-                }
-            }
-
-            // 4. Contacts, WhatsApp & Email
-            if (includeContacts) {
-                val contacts = contactRepository.searchContacts(query, limit = if (activeFilter == SearchFilter.CONTACTS) 25 else 8)
-                if (contacts.isNotEmpty()) {
-                    results.add(SearchResultItem.Header("Kontak & WhatsApp", contacts.size))
-                    contacts.forEach { results.add(SearchResultItem.Contact(it)) }
-                }
-            }
-
-            // 5. System Settings (48 keyword-to-Intent mappings)
-            if (includeSettings) {
-                val settings = if (query.isEmpty()) {
-                    SystemSettingMap.allSettings.take(6)
-                } else {
-                    SystemSettingMap.search(query)
-                }
-                if (settings.isNotEmpty()) {
-                    results.add(SearchResultItem.Header("Setelan Sistem", settings.size))
-                    settings.forEach { results.add(SearchResultItem.Setting(it)) }
-                }
-            }
-
-            // 6. Indexed Files (Room + MediaStore)
-            if (includeFiles) {
-                val fileCategory = when (activeFilter) {
-                    SearchFilter.IMAGES -> FileCategory.IMAGE
-                    SearchFilter.VIDEO -> FileCategory.VIDEO
-                    SearchFilter.DOCS -> FileCategory.DOCUMENT
-                    SearchFilter.AUDIO -> FileCategory.AUDIO
-                    else -> null
-                }
-                val files = fileIndexer.search(query, fileCategory)
-                if (files.isNotEmpty()) {
-                    results.add(SearchResultItem.Header("File Lokal", files.size))
-                    files.take(25).forEach { results.add(SearchResultItem.FileEntry(it)) }
-                }
-            }
-
-            // 7. Web Fallback
-            val hasRealResults = results.any { it !is SearchResultItem.Header }
-            if (!hasRealResults && query.isNotEmpty()) {
-                results.add(SearchResultItem.WebFallback(query))
-            }
-
-            searchAdapter.submitList(results)
         }
     }
 

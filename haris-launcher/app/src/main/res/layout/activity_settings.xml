@@ -34,6 +34,11 @@
                 <TextView android:id="@+id/valDesktopGrid" style="@style/SettingsRowValue" android:text="5x5" />
             </LinearLayout>
 
+            <LinearLayout style="@style/SettingsRow">
+                <TextView style="@style/SettingsRowTitle" android:text="Snap to Grid (Rapi per kotak)" />
+                <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/switchSnapToGrid" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+            </LinearLayout>
+
             <LinearLayout style="@style/SettingsRowVertical">
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
                     <TextView style="@style/SettingsRowTitle" android:text="Icon Size" />

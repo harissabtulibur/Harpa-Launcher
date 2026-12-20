@@ -97,6 +97,7 @@ class LauncherSettingsActivity : AppCompatActivity() {
 
     private fun bindUI() {
         binding.valDesktopGrid.text = settings.desktopGrid
+        binding.switchSnapToGrid.isChecked = settings.snapToGrid
         binding.seekIconSize.progress = (settings.iconSize - 80).coerceIn(0, 60)
         binding.valIconSize.text = "${settings.iconSize}%"
         binding.switchShowLabels.isChecked = settings.showLabels
@@ -135,9 +136,12 @@ class LauncherSettingsActivity : AppCompatActivity() {
     private fun bindHandlers() {
         // Desktop
         binding.rowDesktopGrid.setOnClickListener {
-            showChoiceDialog("Desktop Grid", arrayOf("4x4", "5x5", "6x5", "6x6")) { chosen ->
+            showChoiceDialog("Desktop Grid", arrayOf("4x4", "4x5", "5x5", "5x6", "6x5", "6x6")) { chosen ->
                 save { it.copy(desktopGrid = chosen) }
             }
+        }
+        binding.switchSnapToGrid.setOnCheckedChangeListener { _, checked ->
+            save { it.copy(snapToGrid = checked) }
         }
         binding.seekIconSize.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {

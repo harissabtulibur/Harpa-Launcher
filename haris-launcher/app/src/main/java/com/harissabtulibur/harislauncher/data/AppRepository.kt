@@ -115,15 +115,46 @@ class AppRepository(private val context: Context) {
 
             AppLaunchMode.SPLIT_SCREEN -> {
                 intent.addFlags(
-                    Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT or Intent.FLAG_ACTIVITY_MULTIPLE_TASK
+                    Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT or
+                        Intent.FLAG_ACTIVITY_MULTIPLE_TASK or
+                        Intent.FLAG_ACTIVITY_NEW_DOCUMENT
                 )
-                val ok = runCatching { context.startActivity(intent) }.isSuccess
+                val access = com.harissabtulibur.harislauncher.system.LauncherAccessibilityService.instance
+                val options = ActivityOptions.makeBasic()
+                // Hint split-screen multi-window mode (WINDOWING_MODE_MULTI_WINDOW = 6) if supported
+                runCatching {
+                    val m = ActivityOptions::class.java.getMethod(
+                        "setLaunchWindowingMode",
+                        Int::class.javaPrimitiveType
+                    )
+                    m.invoke(options, 6)
+                }
+
+                val ok = runCatching {
+                    context.startActivity(intent, options.toBundle())
+                }.isSuccess || runCatching {
+                    context.startActivity(intent)
+                }.isSuccess
+
                 if (ok) {
-                    Toast.makeText(
-                        context,
-                        "Membuka dalam mode Split Screen (jika didukung perangkat)",
-                        Toast.LENGTH_SHORT
-                    ).show()
+                    if (access != null) {
+                        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                            val toggled = access.performSplitScreen()
+                            if (!toggled) {
+                                Toast.makeText(
+                                    context,
+                                    "Mode Split Screen dikirim (atau aktifkan dari Recent Apps).",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        }, 360L)
+                    } else {
+                        Toast.makeText(
+                            context,
+                            "Aktifkan Izin Aksesibilitas Haris Launcher agar Split Screen otomatis berjalan.",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
                 }
                 ok
             }
@@ -131,14 +162,14 @@ class AppRepository(private val context: Context) {
             AppLaunchMode.FLOATING -> {
                 val options = ActivityOptions.makeBasic()
                 val dm = context.resources.displayMetrics
-                val left = (dm.widthPixels * 0.08f).toInt()
+                val left = (dm.widthPixels * 0.06f).toInt()
                 val top = (dm.heightPixels * 0.14f).toInt()
-                val right = (dm.widthPixels * 0.92f).toInt()
+                val right = (dm.widthPixels * 0.94f).toInt()
                 val bottom = (dm.heightPixels * 0.72f).toInt()
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                     options.launchBounds = Rect(left, top, right, bottom)
                 }
-                // Try WINDOWING_MODE_FREEFORM (5) via reflection for floating window support
+                // Try WINDOWING_MODE_FREEFORM (5) via reflection for Android freeform window
                 val setModeOk = runCatching {
                     val m = ActivityOptions::class.java.getMethod(
                         "setLaunchWindowingMode",
@@ -148,18 +179,47 @@ class AppRepository(private val context: Context) {
                     true
                 }.getOrDefault(false)
 
-                intent.addFlags(Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+                runCatching {
+                    val topMethod = ActivityOptions::class.java.getMethod(
+                        "setTaskAlwaysOnTop",
+                        Boolean::class.javaPrimitiveType
+                    )
+                    topMethod.invoke(options, true)
+                }
+
+                // Required flags for Android 10–14 Freeform + Xiaomi/MIUI/HyperOS Floating Window hint
+                intent.addFlags(
+                    Intent.FLAG_ACTIVITY_MULTIPLE_TASK or
+                        Intent.FLAG_ACTIVITY_NEW_DOCUMENT or
+                        Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT
+                )
+                intent.putExtra("miui.freeform", true)
+                intent.putExtra("android.intent.extra.FREEFORM", true)
+
+                val bundle = options.toBundle()
                 val ok = runCatching {
-                    context.startActivity(intent, options.toBundle())
+                    context.startActivity(intent, bundle)
                 }.isSuccess
+
                 if (ok && !setModeOk) {
                     Toast.makeText(
                         context,
-                        "Aktifkan 'Freeform Window' di Developer Options untuk jendela mengambang penuh",
+                        "Aktifkan 'Aktifkan jendela bentuk bebas (Freeform)' di Opsi Developer lalu restart HP.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                } else if (!ok) {
+                    Toast.makeText(
+                        context,
+                        "Floating Window diblokir oleh sistem untuk aplikasi ini.",
                         Toast.LENGTH_SHORT
                     ).show()
+                    return pm.getLaunchIntentForPackage(packageName)?.let { fallbackIntent ->
+                        runCatching {
+                            context.startActivity(fallbackIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        }.isSuccess
+                    } ?: false
                 }
-                ok || runCatching { context.startActivity(intent) }.isSuccess
+                ok
             }
         }
     }

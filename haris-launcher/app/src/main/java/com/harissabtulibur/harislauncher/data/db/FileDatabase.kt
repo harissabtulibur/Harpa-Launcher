@@ -11,7 +11,7 @@ import androidx.room.RoomDatabase
         IndexedActivityEntity::class,
         WhatsAppChatEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class FileDatabase : RoomDatabase() {

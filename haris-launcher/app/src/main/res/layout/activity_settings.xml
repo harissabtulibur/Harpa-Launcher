@@ -151,6 +151,21 @@
                 <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/switchCustomStatusBar" android:layout_width="wrap_content" android:layout_height="wrap_content" />
             </LinearLayout>
 
+            <LinearLayout android:id="@+id/rowMyAppsGrid" style="@style/SettingsRow">
+                <TextView style="@style/SettingsRowTitle" android:text="My Apps Grid (Floating Popup)" />
+                <TextView android:id="@+id/valMyAppsGrid" style="@style/SettingsRowValue" android:text="4 kolom" />
+            </LinearLayout>
+
+            <LinearLayout android:id="@+id/rowClockSize" style="@style/SettingsRow">
+                <TextView style="@style/SettingsRowTitle" android:text="Ukuran Jam Home" />
+                <TextView android:id="@+id/valClockSize" style="@style/SettingsRowValue" android:text="28 sp" />
+            </LinearLayout>
+
+            <LinearLayout android:id="@+id/rowDateSize" style="@style/SettingsRow">
+                <TextView style="@style/SettingsRowTitle" android:text="Ukuran Tanggal Home" />
+                <TextView android:id="@+id/valDateSize" style="@style/SettingsRowValue" android:text="12 sp" />
+            </LinearLayout>
+
             <!-- GESTURES -->
             <TextView style="@style/SettingsSectionHeader" android:text="Gestures &amp; Input" />
 

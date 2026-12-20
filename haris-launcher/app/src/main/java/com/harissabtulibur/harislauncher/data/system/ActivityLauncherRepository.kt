@@ -27,11 +27,6 @@ class ActivityLauncherRepository(
     @Volatile
     private var isIndexing = false
 
-    /**
-     * Indexes installed package activities incrementally into Room SQLite
-     * (never keeps thousands of activities in heap RAM and never calls
-     * getInstalledPackages(GET_ACTIVITIES) which crashes POCO/Xiaomi Binder IPC).
-     */
     @Suppress("DEPRECATION")
     suspend fun ensureIndexedInBackground(forceRefresh: Boolean = false) = withContext(Dispatchers.IO) {
         if (isIndexing) return@withContext
@@ -51,7 +46,7 @@ class ActivityLauncherRepository(
                     }
                 }.getOrDefault(emptyList())
 
-                val batch = ArrayList<IndexedActivityEntity>(120)
+                val batch = ArrayList<IndexedActivityEntity>(140)
                 for (appInfo in appInfos) {
                     val pkgName = appInfo.packageName ?: continue
                     val appLabel = runCatching { pm.getApplicationLabel(appInfo).toString() }
@@ -73,15 +68,23 @@ class ActivityLauncherRepository(
                     val total = activities.size
                     if (total == 0) continue
 
-                    // Prioritize exported activities first; cap per giant system package for low storage/RAM
-                    val sorted = activities.sortedByDescending { it.exported }.take(60)
+                    // Capture ALL Settings activities (e.g. DataSaver, ReduceBrightColors/Ekstra Redup, ScreenZoom)
+                    val cap = if (pkgName.contains("settings", ignoreCase = true)) 220 else 80
+                    val sorted = activities.sortedByDescending { it.exported }.take(cap)
+
                     for (info in sorted) {
                         val name = info.name ?: continue
                         if (name.isBlank()) continue
+                        val rawActLabel = runCatching { info.loadLabel(pm)?.toString()?.trim().orEmpty() }.getOrDefault("")
+                        val cleanActLabel = rawActLabel.ifBlank {
+                            name.substringAfterLast(".").substringAfterLast("$")
+                        }
                         batch.add(
                             IndexedActivityEntity(
                                 appLabel = appLabel,
                                 appLabelLower = appLabelLower,
+                                activityLabel = cleanActLabel,
+                                activityLabelLower = cleanActLabel.lowercase(Locale.ROOT),
                                 packageName = pkgName,
                                 activityName = name,
                                 shortNameLower = name.substringAfterLast(".").lowercase(Locale.ROOT),
@@ -91,7 +94,7 @@ class ActivityLauncherRepository(
                         )
                     }
 
-                    if (batch.size >= 120) {
+                    if (batch.size >= 140) {
                         runCatching { activityDao.insertAll(batch.toList()) }
                         batch.clear()
                     }
@@ -100,7 +103,7 @@ class ActivityLauncherRepository(
                     runCatching { activityDao.insertAll(batch) }
                 }
             } catch (_: Throwable) {
-                // Safe fallback on restricted ROMs
+                // Safe fallback on MIUI/HyperOS
             } finally {
                 isIndexing = false
             }
@@ -114,14 +117,13 @@ class ActivityLauncherRepository(
     @Suppress("DEPRECATION")
     suspend fun searchActivities(
         rawQuery: String,
-        limit: Int = 25,
+        limit: Int = 30,
         iconProvider: (String) -> Drawable? = { null }
     ): List<ActivityEntryItem> = withContext(Dispatchers.IO) {
         val query = rawQuery.trim().lowercase(Locale.ROOT)
         val pm = context.packageManager
 
         try {
-            // Fast path: indexed Room SQLite query (ultra low RAM)
             val rows = runCatching {
                 if (query.isEmpty()) activityDao.getExportedSample(limit)
                 else activityDao.searchActivities(query, limit)
@@ -134,6 +136,7 @@ class ActivityLauncherRepository(
                     }.getOrNull()
                     ActivityEntryItem(
                         appLabel = row.appLabel,
+                        activityLabel = row.activityLabel,
                         packageName = row.packageName,
                         activityName = row.activityName,
                         exported = row.exported,
@@ -183,7 +186,10 @@ class ActivityLauncherRepository(
                 val icon = iconProvider(pkgName) ?: runCatching { pm.getApplicationIcon(appInfo) }.getOrNull()
                 for (info in list.sortedByDescending { it.exported }) {
                     val actName = info.name ?: continue
+                    val actLabel = runCatching { info.loadLabel(pm)?.toString()?.trim().orEmpty() }.getOrDefault("")
+                    val cleanLabel = actLabel.ifBlank { actName.substringAfterLast(".").substringAfterLast("$") }
                     val matches = query.isEmpty() ||
+                        cleanLabel.lowercase(Locale.ROOT).contains(query) ||
                         appLabel.lowercase(Locale.ROOT).contains(query) ||
                         pkgName.lowercase(Locale.ROOT).contains(query) ||
                         actName.lowercase(Locale.ROOT).contains(query)
@@ -191,6 +197,7 @@ class ActivityLauncherRepository(
                         results.add(
                             ActivityEntryItem(
                                 appLabel = appLabel,
+                                activityLabel = cleanLabel,
                                 packageName = pkgName,
                                 activityName = actName,
                                 exported = info.exported,
@@ -208,14 +215,22 @@ class ActivityLauncherRepository(
         }
     }
 
-    /**
-     * Multi-step launch strategy so System Settings activities (com.android.settings),
-     * WebView DevTools, and MIUI/HyperOS sub-activities open reliably instead of failing.
-     */
-    fun launchActivity(entry: ActivityEntryItem): Boolean {
-        val component = ComponentName(entry.packageName, entry.activityName)
+    fun launchActivity(entry: ActivityEntryItem): Boolean =
+        launchActivityComponent(entry.packageName, entry.activityName, entry.displayTitle)
 
-        // 1. Direct explicit component without forcing ACTION_MAIN (many Settings sub-pages reject ACTION_MAIN)
+    fun launchActivityComponent(packageName: String, activityName: String, label: String): Boolean {
+        val component = ComponentName(packageName, activityName)
+
+        // 0. Special handling for Android Settings sub-activities that work best via public Intent action
+        if (packageName.contains("settings", ignoreCase = true)) {
+            val mappedAction = mapSettingsActivityToAction(activityName, label)
+            if (mappedAction != null) {
+                val actionIntent = Intent(mappedAction).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                if (runCatching { context.startActivity(actionIntent) }.isSuccess) return true
+            }
+        }
+
+        // 1. Direct explicit component without ACTION_MAIN
         val plainIntent = Intent().apply {
             this.component = component
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
@@ -236,35 +251,30 @@ class ActivityLauncherRepository(
         }
         if (runCatching { context.startActivity(viewIntent) }.isSuccess) return true
 
-        // 4. Smart System Settings action fallback for com.android.settings / com.miui.securitycenter
-        if (entry.packageName.contains("settings", ignoreCase = true)) {
-            val mappedAction = mapSettingsActivityToAction(entry.activityName)
-            if (mappedAction != null) {
-                val settingsIntent = Intent(mappedAction).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                if (runCatching { context.startActivity(settingsIntent) }.isSuccess) return true
-            }
+        // 4. Fallback for Settings root
+        if (packageName.contains("settings", ignoreCase = true)) {
             val rootSettings = Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             if (runCatching { context.startActivity(rootSettings) }.isSuccess) return true
         }
 
         // 5. Try launching the parent package main intent
-        val pkgLaunch = context.packageManager.getLaunchIntentForPackage(entry.packageName)
+        val pkgLaunch = context.packageManager.getLaunchIntentForPackage(packageName)
         if (pkgLaunch != null) {
             pkgLaunch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             if (runCatching { context.startActivity(pkgLaunch) }.isSuccess) {
                 Toast.makeText(
                     context,
-                    "Sub-activity dibatasi sistem, membuka ${entry.appLabel}",
+                    "Sub-activity dibatasi sistem, membuka $label",
                     Toast.LENGTH_SHORT
                 ).show()
                 return true
             }
         }
 
-        // 6. Final graceful fallback: open App Info
+        // 6. Final fallback: open App Info
         runCatching {
             val infoIntent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                data = Uri.parse("package:${entry.packageName}")
+                data = Uri.parse("package:$packageName")
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(infoIntent)
@@ -274,38 +284,44 @@ class ActivityLauncherRepository(
                 Toast.LENGTH_SHORT
             ).show()
         }.onFailure {
-            Toast.makeText(
-                context,
-                "Activity tidak dapat dibuka (dibatasi sistem)",
-                Toast.LENGTH_SHORT
-            ).show()
+            Toast.makeText(context, "Activity tidak dapat dibuka (dibatasi sistem)", Toast.LENGTH_SHORT).show()
         }
         return false
     }
 
-    private fun mapSettingsActivityToAction(activityName: String): String? {
-        val lower = activityName.lowercase(Locale.ROOT)
+    private fun mapSettingsActivityToAction(activityName: String, label: String): String? {
+        val lower = "${activityName.lowercase(Locale.ROOT)} ${label.lowercase(Locale.ROOT)}"
         return when {
+            "reducebrightcolors" in lower || "extradim" in lower || "ekstra redup" in lower || "redup" in lower ->
+                "android.settings.REDUCE_BRIGHT_COLORS_SETTINGS"
+            "datasaver" in lower || "penghemat data" in lower || "datausage" in lower ->
+                "android.settings.IGNORE_BACKGROUND_DATA_RESTRICTIONS_SETTINGS"
+            "screenzoom" in lower || "displaysize" in lower || "ukuran layar" in lower ->
+                Settings.ACTION_DISPLAY_SETTINGS
+            "nightdisplay" in lower || "cahaya malam" in lower ->
+                "android.settings.NIGHT_DISPLAY_SETTINGS"
+            "darktheme" in lower || "mode gelap" in lower ->
+                Settings.ACTION_DISPLAY_SETTINGS
             "wifi" in lower -> Settings.ACTION_WIFI_SETTINGS
             "bluetooth" in lower -> Settings.ACTION_BLUETOOTH_SETTINGS
-            "display" in lower || "brightness" in lower -> Settings.ACTION_DISPLAY_SETTINGS
-            "sound" in lower || "audio" in lower || "volume" in lower -> Settings.ACTION_SOUND_SETTINGS
-            "battery" in lower || "power" in lower -> Intent.ACTION_POWER_USAGE_SUMMARY
-            "storage" in lower -> Settings.ACTION_INTERNAL_STORAGE_SETTINGS
-            "location" in lower || "gps" in lower -> Settings.ACTION_LOCATION_SOURCE_SETTINGS
-            "develop" in lower -> Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS
-            "security" in lower -> Settings.ACTION_SECURITY_SETTINGS
-            "privacy" in lower -> "android.settings.PRIVACY_SETTINGS"
+            "display" in lower || "brightness" in lower || "layar" in lower -> Settings.ACTION_DISPLAY_SETTINGS
+            "sound" in lower || "audio" in lower || "volume" in lower || "suara" in lower -> Settings.ACTION_SOUND_SETTINGS
+            "battery" in lower || "power" in lower || "baterai" in lower -> Intent.ACTION_POWER_USAGE_SUMMARY
+            "storage" in lower || "penyimpanan" in lower -> Settings.ACTION_INTERNAL_STORAGE_SETTINGS
+            "location" in lower || "gps" in lower || "lokasi" in lower -> Settings.ACTION_LOCATION_SOURCE_SETTINGS
+            "develop" in lower || "pengembang" in lower -> Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS
+            "security" in lower || "keamanan" in lower -> Settings.ACTION_SECURITY_SETTINGS
+            "privacy" in lower || "privasi" in lower -> "android.settings.PRIVACY_SETTINGS"
             "notif" in lower -> "android.settings.ALL_APPS_NOTIFICATION_SETTINGS"
-            "language" in lower || "locale" in lower -> Settings.ACTION_LOCALE_SETTINGS
-            "date" in lower || "time" in lower -> Settings.ACTION_DATE_SETTINGS
-            "accessibility" in lower -> Settings.ACTION_ACCESSIBILITY_SETTINGS
+            "language" in lower || "locale" in lower || "bahasa" in lower -> Settings.ACTION_LOCALE_SETTINGS
+            "date" in lower || "time" in lower || "tanggal" in lower -> Settings.ACTION_DATE_SETTINGS
+            "accessibility" in lower || "aksesibilitas" in lower -> Settings.ACTION_ACCESSIBILITY_SETTINGS
             "application" in lower || "manageapp" in lower -> Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS
-            "wireless" in lower || "network" in lower -> Settings.ACTION_WIRELESS_SETTINGS
+            "wireless" in lower || "network" in lower || "jaringan" in lower -> Settings.ACTION_WIRELESS_SETTINGS
             "nfc" in lower -> Settings.ACTION_NFC_SETTINGS
-            "airplane" in lower -> Settings.ACTION_AIRPLANE_MODE_SETTINGS
+            "airplane" in lower || "pesawat" in lower -> Settings.ACTION_AIRPLANE_MODE_SETTINGS
             "wallpaper" in lower -> Intent.ACTION_SET_WALLPAPER
-            "about" in lower || "deviceinfo" in lower -> Settings.ACTION_DEVICE_INFO_SETTINGS
+            "about" in lower || "deviceinfo" in lower || "tentang ponsel" in lower -> Settings.ACTION_DEVICE_INFO_SETTINGS
             else -> null
         }
     }

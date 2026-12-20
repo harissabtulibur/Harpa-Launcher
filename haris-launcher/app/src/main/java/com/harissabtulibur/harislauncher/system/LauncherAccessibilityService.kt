@@ -50,6 +50,18 @@ class LauncherAccessibilityService : AccessibilityService() {
         performGlobalAction(GLOBAL_ACTION_RECENTS)
     }
 
+    fun performSplitScreen(): Boolean {
+        return runCatching {
+            val actionId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S_V2) {
+                GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN
+            } else {
+                // GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN constant (10) works on some OEM ROMs
+                10
+            }
+            performGlobalAction(actionId)
+        }.getOrDefault(false)
+    }
+
     companion object {
         @Volatile
         var instance: LauncherAccessibilityService? = null

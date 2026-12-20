@@ -28,9 +28,24 @@ data class DesktopFolder(
     val packageNames: List<String>
 )
 
+data class PinnedActivityItem(
+    val id: String,
+    val label: String,
+    val packageName: String,
+    val activityName: String
+) {
+    val shortClass: String
+        get() = if (activityName.startsWith(packageName)) {
+            activityName.removePrefix(packageName)
+        } else {
+            "." + activityName.substringAfterLast(".")
+        }
+}
+
 sealed class DesktopItem {
     data class EmptySlot(val slotIndex: Int) : DesktopItem()
     data class SingleApp(val app: AppInfo) : DesktopItem()
+    data class ActivityShortcut(val shortcut: PinnedActivityItem, val icon: Drawable?) : DesktopItem()
     data class Folder(val folder: DesktopFolder, val apps: List<AppInfo>) : DesktopItem()
 }
 
@@ -56,17 +71,31 @@ data class ContactSearchItem(
     val displayName: String,
     val phoneNumber: String,
     val isWhatsApp: Boolean = false,
-    val email: String = ""
+    val email: String = "",
+    val waDataId: String = ""
 )
 
 data class ActivityEntryItem(
     val appLabel: String,
+    val activityLabel: String = "",
     val packageName: String,
     val activityName: String,
     val exported: Boolean,
     val totalActivitiesInPackage: Int,
     val icon: Drawable?
-)
+) {
+    val displayTitle: String
+        get() = activityLabel.ifBlank {
+            activityName.substringAfterLast(".").substringAfterLast("$")
+        }
+
+    val shortClassName: String
+        get() = if (activityName.startsWith(packageName)) {
+            activityName.removePrefix(packageName)
+        } else {
+            "." + activityName.substringAfterLast(".")
+        }
+}
 
 data class IndexedFileItem(
     val id: Long,
@@ -131,6 +160,9 @@ data class LauncherSettings(
     val addNewAppsToHome: Boolean = false,
     val searchBarPosition: String = "top",
     val showCustomStatusBar: Boolean = true,
+    val homeClockSizeSp: Int = 28,
+    val homeDateSizeSp: Int = 12,
+    val myAppsGridColumns: Int = 4,
     val drawerStyle: String = "vertical",
     val drawerGrid: Int = 5,
     val drawerSearchBar: Boolean = true,
@@ -152,6 +184,7 @@ data class LauncherSettings(
     val indexedFolders: Set<String> = setOf("Semua"),
     val homeApps: List<String> = emptyList(),
     val homePlacements: Map<String, Int> = emptyMap(),
+    val pinnedActivities: List<PinnedActivityItem> = emptyList(),
     val dockApps: List<String> = emptyList(),
     val folders: List<DesktopFolder> = emptyList(),
     val hudQuickApps: List<String> = emptyList(),

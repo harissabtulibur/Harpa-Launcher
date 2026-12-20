@@ -254,6 +254,8 @@ export interface MockContact {
 }
 
 export const INITIAL_CONTACTS: MockContact[] = [
+  { id: 'c0', displayName: 'Ibu', phoneNumber: '+62 811-2233-4455', isWhatsApp: true, lastSnippet: 'WA: Nak, sudah makan?' },
+  { id: 'c0b', displayName: 'Ibu Kost', phoneNumber: '+62 812-0000-1122', isWhatsApp: true, lastSnippet: 'WA: Listrik token bulan ini ya' },
   { id: 'c1', displayName: 'Budi Santoso', phoneNumber: '+62 812-3456-7890', isWhatsApp: true, email: 'budi.santoso@gmail.com', lastSnippet: 'WA: Bro, APK barunya sudah build?' },
   { id: 'c2', displayName: 'Siti Rahma', phoneNumber: '+62 813-9876-5432', isWhatsApp: true, email: 'siti.rahma@gmail.com', lastSnippet: 'WA: Kirim file PDF panduan ya' },
   { id: 'c3', displayName: 'Andi Wijaya', phoneNumber: '+62 856-1122-3344', isWhatsApp: true, email: 'andi.wijaya@gmail.com', lastSnippet: 'Gmail: Undangan Review Launcher' },
@@ -263,6 +265,7 @@ export const INITIAL_CONTACTS: MockContact[] = [
 
 export interface MockActivityEntry {
   appLabel: string;
+  activityLabel: string;
   packageName: string;
   activityName: string;
   totalActivities: number;
@@ -271,49 +274,64 @@ export interface MockActivityEntry {
 
 export const INITIAL_ACTIVITIES: MockActivityEntry[] = [
   {
+    appLabel: 'Setelan',
+    activityLabel: 'Penghemat data',
+    packageName: 'com.android.settings',
+    activityName: 'com.android.settings.Settings$DataSaverSummaryActivity',
+    totalActivities: 142,
+    exported: true,
+  },
+  {
+    appLabel: 'Setelan',
+    activityLabel: 'Ekstra redup',
+    packageName: 'com.android.settings',
+    activityName: 'com.android.settings.Settings$ReduceBrightColorsSettingsActivity',
+    totalActivities: 142,
+    exported: true,
+  },
+  {
+    appLabel: 'Setelan',
+    activityLabel: 'Ukuran layar',
+    packageName: 'com.android.settings',
+    activityName: 'com.android.settings.display.ScreenZoomActivity',
+    totalActivities: 142,
+    exported: true,
+  },
+  {
     appLabel: 'Android System WebView',
+    activityLabel: 'WebView DevTools',
     packageName: 'com.google.android.webview',
     activityName: 'org.chromium.android_webview.devui.MainActivity',
     totalActivities: 12,
     exported: true,
   },
   {
-    appLabel: 'Android System WebView',
-    packageName: 'com.google.android.webview',
-    activityName: 'org.chromium.android_webview.devui.FlagsActivity',
-    totalActivities: 12,
+    appLabel: 'Setelan',
+    activityLabel: 'Opsi developer',
+    packageName: 'com.android.settings',
+    activityName: 'com.android.settings.Settings$DevelopmentSettingsDashboardActivity',
+    totalActivities: 142,
     exported: true,
   },
   {
     appLabel: 'Chrome',
+    activityLabel: 'Tab Utama',
     packageName: 'com.android.chrome',
     activityName: 'org.chromium.chrome.browser.ChromeTabbedActivity',
     totalActivities: 34,
     exported: true,
   },
   {
-    appLabel: 'Setelan',
-    packageName: 'com.android.settings',
-    activityName: 'com.android.settings.Settings$DevelopmentSettingsDashboardActivity',
-    totalActivities: 96,
-    exported: true,
-  },
-  {
     appLabel: 'WhatsApp',
+    activityLabel: 'Beranda Chat',
     packageName: 'com.whatsapp',
     activityName: 'com.whatsapp.HomeActivity',
     totalActivities: 48,
     exported: true,
   },
   {
-    appLabel: 'YouTube',
-    packageName: 'com.google.android.youtube',
-    activityName: 'com.google.android.apps.youtube.app.watchwhile.WatchWhileActivity',
-    totalActivities: 29,
-    exported: true,
-  },
-  {
     appLabel: 'Gmail',
+    activityLabel: 'Kotak Masuk',
     packageName: 'com.google.android.gm',
     activityName: 'com.google.android.gm.ConversationListActivityGmail',
     totalActivities: 22,

@@ -33,8 +33,8 @@ class RadialHudView @JvmOverloads constructor(
     private val wedges = listOf(
         HudWedge("settings", "Pengaturan", "Setelan Launcher", Color.parseColor("#38BDF8")),
         HudWedge("widgets", "Widget", "Daftar Widget", Color.parseColor("#A78BFA")),
-        HudWedge("most_used", "Most Used", "Sering Dipakai", Color.parseColor("#34D399")),
-        HudWedge("important_apps", "Important", "App Penting", Color.parseColor("#FBBF24")),
+        HudWedge("search", "Search", "Cari Cepat", Color.parseColor("#34D399")),
+        HudWedge("my_apps", "My Apps", "Grid Popup", Color.parseColor("#FBBF24")),
         HudWedge("wallpaper", "Wallpaper", "Ganti Latar", Color.parseColor("#F472B6")),
         HudWedge("nova_actions", "Actions", "Aksi Cepat", Color.parseColor("#FB923C"))
     )
@@ -93,6 +93,51 @@ class RadialHudView @JvmOverloads constructor(
         anchorY = y
         selectedIndex = -1
         invalidate()
+    }
+
+    /**
+     * Handles ongoing touch events forwarded from MainActivity.dispatchTouchEvent
+     * so long-press -> immediately slide -> lift finger selects a wedge without re-tapping!
+     */
+    fun handleForwardedTouch(rawX: Float, rawY: Float, actionMasked: Int): Boolean {
+        val loc = IntArray(2)
+        getLocationOnScreen(loc)
+        val localX = rawX - loc[0]
+        val localY = rawY - loc[1]
+
+        when (actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
+                val nextIndex = hitTestWedge(localX, localY)
+                if (nextIndex != selectedIndex) {
+                    selectedIndex = nextIndex
+                    if (nextIndex >= 0) {
+                        performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    }
+                    invalidate()
+                }
+                return true
+            }
+
+            MotionEvent.ACTION_UP -> {
+                val hit = hitTestWedge(localX, localY)
+                if (hit >= 0) {
+                    onWedgeSelected?.invoke(wedges[hit])
+                } else {
+                    onDismissRequested?.invoke()
+                }
+                selectedIndex = -1
+                invalidate()
+                return true
+            }
+
+            MotionEvent.ACTION_CANCEL -> {
+                selectedIndex = -1
+                onDismissRequested?.invoke()
+                invalidate()
+                return true
+            }
+        }
+        return false
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -162,7 +207,7 @@ class RadialHudView @JvmOverloads constructor(
 
         val hintY = (cy + outerRadius + dp(26f)).coerceAtMost(height - paddingBottom - dp(12f))
         canvas.drawText(
-            "Lepas atau ketuk opsi • Ketuk luar untuk tutup",
+            "Geser langsung & lepas untuk memilih • Ketuk luar tutup",
             width / 2f,
             hintY,
             hintPaint

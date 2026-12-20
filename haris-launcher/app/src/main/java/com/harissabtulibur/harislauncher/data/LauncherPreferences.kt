@@ -30,6 +30,9 @@ class LauncherPreferences(private val context: Context) {
         val ADD_NEW_APPS_TO_HOME = booleanPreferencesKey("add_new_apps_to_home")
         val SEARCH_BAR_POSITION = stringPreferencesKey("search_bar_position")
         val SHOW_CUSTOM_STATUS_BAR = booleanPreferencesKey("show_custom_status_bar")
+        val HOME_CLOCK_SIZE_SP = intPreferencesKey("home_clock_size_sp")
+        val HOME_DATE_SIZE_SP = intPreferencesKey("home_date_size_sp")
+        val MY_APPS_GRID_COLUMNS = intPreferencesKey("my_apps_grid_columns")
         val DRAWER_STYLE = stringPreferencesKey("drawer_style")
         val DRAWER_GRID = intPreferencesKey("drawer_grid")
         val DRAWER_SEARCH_BAR = booleanPreferencesKey("drawer_search_bar")
@@ -51,6 +54,7 @@ class LauncherPreferences(private val context: Context) {
         val INDEXED_FOLDERS = stringSetPreferencesKey("indexed_folders")
         val HOME_APPS = stringPreferencesKey("home_apps")
         val HOME_PLACEMENTS_JSON = stringPreferencesKey("home_placements_json")
+        val PINNED_ACTIVITIES_JSON = stringPreferencesKey("pinned_activities_json")
         val DOCK_APPS = stringPreferencesKey("dock_apps")
         val FOLDERS_JSON = stringPreferencesKey("folders_json")
         val HUD_QUICK_APPS = stringPreferencesKey("hud_quick_apps")
@@ -68,6 +72,9 @@ class LauncherPreferences(private val context: Context) {
             addNewAppsToHome = prefs[Keys.ADD_NEW_APPS_TO_HOME] ?: false,
             searchBarPosition = prefs[Keys.SEARCH_BAR_POSITION] ?: "top",
             showCustomStatusBar = prefs[Keys.SHOW_CUSTOM_STATUS_BAR] ?: true,
+            homeClockSizeSp = (prefs[Keys.HOME_CLOCK_SIZE_SP] ?: 28).coerceIn(18, 64),
+            homeDateSizeSp = (prefs[Keys.HOME_DATE_SIZE_SP] ?: 12).coerceIn(10, 26),
+            myAppsGridColumns = (prefs[Keys.MY_APPS_GRID_COLUMNS] ?: 4).coerceIn(3, 5),
             drawerStyle = prefs[Keys.DRAWER_STYLE] ?: "vertical",
             drawerGrid = (prefs[Keys.DRAWER_GRID] ?: 5).coerceIn(4, 6),
             drawerSearchBar = prefs[Keys.DRAWER_SEARCH_BAR] ?: true,
@@ -89,7 +96,8 @@ class LauncherPreferences(private val context: Context) {
             indexedFolders = prefs[Keys.INDEXED_FOLDERS] ?: setOf("Semua"),
             homeApps = decodeList(prefs[Keys.HOME_APPS]),
             homePlacements = decodeCounts(prefs[Keys.HOME_PLACEMENTS_JSON]),
-            dockApps = decodeList(prefs[Keys.DOCK_APPS]),
+            pinnedActivities = decodePinnedActivities(prefs[Keys.PINNED_ACTIVITIES_JSON]),
+            dockApps = decodeList(prefs[Keys.DOCK_APPS]).take(7),
             folders = decodeFolders(prefs[Keys.FOLDERS_JSON]),
             hudQuickApps = decodeList(prefs[Keys.HUD_QUICK_APPS]),
             launchCounts = decodeCounts(prefs[Keys.LAUNCH_COUNTS_JSON])
@@ -113,6 +121,9 @@ class LauncherPreferences(private val context: Context) {
             prefs[Keys.ADD_NEW_APPS_TO_HOME] = settings.addNewAppsToHome
             prefs[Keys.SEARCH_BAR_POSITION] = if (settings.searchBarPosition == "bottom") "bottom" else "top"
             prefs[Keys.SHOW_CUSTOM_STATUS_BAR] = settings.showCustomStatusBar
+            prefs[Keys.HOME_CLOCK_SIZE_SP] = settings.homeClockSizeSp.coerceIn(18, 64)
+            prefs[Keys.HOME_DATE_SIZE_SP] = settings.homeDateSizeSp.coerceIn(10, 26)
+            prefs[Keys.MY_APPS_GRID_COLUMNS] = settings.myAppsGridColumns.coerceIn(3, 5)
             prefs[Keys.DRAWER_STYLE] = settings.drawerStyle
             prefs[Keys.DRAWER_GRID] = settings.drawerGrid.coerceIn(4, 6)
             prefs[Keys.DRAWER_SEARCH_BAR] = settings.drawerSearchBar
@@ -134,7 +145,8 @@ class LauncherPreferences(private val context: Context) {
             prefs[Keys.INDEXED_FOLDERS] = settings.indexedFolders
             prefs[Keys.HOME_APPS] = encodeList(settings.homeApps)
             prefs[Keys.HOME_PLACEMENTS_JSON] = encodeCounts(settings.homePlacements)
-            prefs[Keys.DOCK_APPS] = encodeList(settings.dockApps)
+            prefs[Keys.PINNED_ACTIVITIES_JSON] = encodePinnedActivities(settings.pinnedActivities)
+            prefs[Keys.DOCK_APPS] = encodeList(settings.dockApps.take(7))
             prefs[Keys.FOLDERS_JSON] = encodeFolders(settings.folders)
             prefs[Keys.HUD_QUICK_APPS] = encodeList(settings.hudQuickApps)
             prefs[Keys.LAUNCH_COUNTS_JSON] = encodeCounts(settings.launchCounts)
@@ -174,23 +186,65 @@ class LauncherPreferences(private val context: Context) {
         }
     }
 
-    suspend fun toggleDockApp(packageName: String, maxSlots: Int = 10) {
+    suspend fun addPinnedActivity(item: PinnedActivityItem) {
+        updateSettings { current ->
+            val exists = current.pinnedActivities.any {
+                it.packageName == item.packageName && it.activityName == item.activityName
+            }
+            val updated = if (exists) current.pinnedActivities else current.pinnedActivities + item
+            val nextPlacements = current.homePlacements.toMutableMap()
+            if (!nextPlacements.containsKey(item.id)) {
+                val usedSlots = nextPlacements.values.toSet()
+                var firstFree = 0
+                while (firstFree in usedSlots) firstFree++
+                nextPlacements[item.id] = firstFree
+            }
+            current.copy(pinnedActivities = updated, homePlacements = nextPlacements)
+        }
+    }
+
+    suspend fun removePinnedActivity(shortcutId: String) {
+        updateSettings { current ->
+            val nextPlacements = current.homePlacements.toMutableMap().apply { remove(shortcutId) }
+            current.copy(
+                pinnedActivities = current.pinnedActivities.filterNot { it.id == shortcutId },
+                homePlacements = nextPlacements
+            )
+        }
+    }
+
+    suspend fun setHomeClockSize(sizeSp: Int) {
+        updateSettings { it.copy(homeClockSizeSp = sizeSp.coerceIn(18, 64)) }
+    }
+
+    suspend fun setHomeDateSize(sizeSp: Int) {
+        updateSettings { it.copy(homeDateSizeSp = sizeSp.coerceIn(10, 26)) }
+    }
+
+    suspend fun setMyAppsGridColumns(columns: Int) {
+        updateSettings { it.copy(myAppsGridColumns = columns.coerceIn(3, 5)) }
+    }
+
+    suspend fun toggleDockApp(packageName: String, maxSlots: Int = MAX_DOCK_ICONS) {
+        val effectiveMax = maxSlots.coerceAtMost(MAX_DOCK_ICONS)
         updateSettings { current ->
             val next = current.dockApps.toMutableList()
             if (packageName in next) {
                 next.remove(packageName)
-            } else if (next.size < maxSlots) {
+            } else if (next.size < effectiveMax) {
                 next.add(packageName)
             }
-            current.copy(dockApps = next)
+            current.copy(dockApps = next.take(MAX_DOCK_ICONS))
         }
     }
 
-    suspend fun pinDockApp(packageName: String, maxSlots: Int = 10) {
-        updateSettings { current ->
-            if (packageName in current.dockApps) current
-            else current.copy(dockApps = (current.dockApps + packageName).take(maxSlots))
-        }
+    suspend fun pinDockApp(packageName: String, maxSlots: Int = MAX_DOCK_ICONS): Boolean {
+        val effectiveMax = maxSlots.coerceAtMost(MAX_DOCK_ICONS)
+        val current = getSettings()
+        if (packageName in current.dockApps) return true
+        if (current.dockApps.size >= effectiveMax) return false
+        saveSettings(current.copy(dockApps = (current.dockApps + packageName).take(MAX_DOCK_ICONS)))
+        return true
     }
 
     suspend fun unpinDockApp(packageName: String) {
@@ -407,5 +461,42 @@ class LauncherPreferences(private val context: Context) {
             obj.keys().forEach { key -> map[key] = obj.optInt(key, 0) }
             map
         }.getOrDefault(emptyMap())
+    }
+
+    private fun encodePinnedActivities(items: List<PinnedActivityItem>): String {
+        val arr = JSONArray()
+        items.forEach { item ->
+            val obj = JSONObject()
+            obj.put("id", item.id)
+            obj.put("label", item.label)
+            obj.put("pkg", item.packageName)
+            obj.put("cls", item.activityName)
+            arr.put(obj)
+        }
+        return arr.toString()
+    }
+
+    private fun decodePinnedActivities(raw: String?): List<PinnedActivityItem> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).mapNotNull { i ->
+                val obj = arr.optJSONObject(i) ?: return@mapNotNull null
+                val id = obj.optString("id")
+                val pkg = obj.optString("pkg")
+                val cls = obj.optString("cls")
+                if (id.isBlank() || pkg.isBlank() || cls.isBlank()) null
+                else PinnedActivityItem(
+                    id = id,
+                    label = obj.optString("label", cls.substringAfterLast(".")),
+                    packageName = pkg,
+                    activityName = cls
+                )
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    companion object {
+        const val MAX_DOCK_ICONS = 7
     }
 }

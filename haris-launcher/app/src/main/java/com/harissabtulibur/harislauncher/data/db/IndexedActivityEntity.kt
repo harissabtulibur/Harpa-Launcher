@@ -10,6 +10,7 @@ import androidx.room.PrimaryKey
         Index(value = ["packageName", "activityName"], unique = true),
         Index(value = ["packageName"]),
         Index(value = ["appLabelLower"]),
+        Index(value = ["activityLabelLower"]),
         Index(value = ["shortNameLower"]),
         Index(value = ["exported"])
     ]
@@ -19,6 +20,8 @@ data class IndexedActivityEntity(
     val id: Long = 0,
     val appLabel: String,
     val appLabelLower: String,
+    val activityLabel: String,
+    val activityLabelLower: String,
     val packageName: String,
     val activityName: String,
     val shortNameLower: String,

@@ -2,6 +2,7 @@ package com.harissabtulibur.harislauncher.data.contacts
 
 import android.Manifest
 import android.app.SearchManager
+import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -29,148 +30,219 @@ class ContactSearchRepository(
         }.getOrDefault(false)
     }
 
-    suspend fun searchContacts(rawQuery: String, limit: Int = 20): List<ContactSearchItem> =
-        withContext(Dispatchers.IO) {
-            val trimmed = rawQuery.trim()
-            val waPrefixQuery = parseWhatsAppQuery(trimmed)
-            val query = (waPrefixQuery ?: trimmed).lowercase(Locale.ROOT)
-            val results = mutableListOf<ContactSearchItem>()
-            val seenNames = mutableSetOf<String>()
-            val seenPhones = mutableSetOf<String>()
+    /**
+     * Exact-first WhatsApp & Contact search!
+     * Fixes the bug where searching "whatsapp ibu" missed the contact "Ibu" due to
+     * early cursor truncation before relevance ranking.
+     */
+    suspend fun searchContacts(
+        rawQuery: String,
+        limit: Int = 25,
+        whatsAppOnly: Boolean = false
+    ): List<ContactSearchItem> = withContext(Dispatchers.IO) {
+        val trimmed = rawQuery.trim()
+        val waPrefixQuery = parseWhatsAppQuery(trimmed)
+        val filterWaOnly = whatsAppOnly || waPrefixQuery != null
+        val query = (waPrefixQuery ?: trimmed).lowercase(Locale.ROOT)
 
-            // 1. Always search indexed WhatsApp chats first (works even without READ_CONTACTS!)
-            val indexedChats = runCatching {
-                val dao = whatsAppChatDao ?: return@runCatching emptyList()
-                if (query.isEmpty() || query == "wa" || query == "whatsapp") {
-                    dao.getRecentChats(10)
-                } else {
-                    dao.searchChats(query, 12)
-                }
-            }.getOrDefault(emptyList())
+        data class ScoredContact(val score: Int, val nameLen: Int, val item: ContactSearchItem)
 
-            val phoneBookMap = if (hasContactsPermission()) loadPhoneNumbersByLowerName() else emptyMap()
+        val candidates = mutableListOf<ScoredContact>()
+        val seenKeys = mutableSetOf<String>()
 
-            for (chat in indexedChats) {
-                if (results.size >= limit) break
-                val display = if (chat.conversationTitle.isNotBlank() && chat.conversationTitle != chat.senderName) {
-                    "${chat.conversationTitle} (${chat.senderName})"
-                } else {
-                    chat.senderName
-                }
-                val resolvedPhone = chat.phoneDigits.ifBlank {
-                    phoneBookMap[chat.senderLower].orEmpty()
-                }
-                val dedupeKey = display.lowercase(Locale.ROOT)
-                if (dedupeKey in seenNames) continue
-                seenNames.add(dedupeKey)
-                if (resolvedPhone.isNotBlank()) seenPhones.add(normalizePhone(resolvedPhone).takeLast(9))
-                results.add(
-                    ContactSearchItem(
-                        id = "wa_chat_${chat.chatKey}",
-                        displayName = display,
-                        phoneNumber = resolvedPhone,
-                        isWhatsApp = true,
-                        email = if (chat.lastMessage.isNotBlank()) "Chat: ${chat.lastMessage}" else "Riwayat WhatsApp"
+        fun scoreMatch(displayName: String, phone: String, email: String, isWa: Boolean): Int? {
+            if (filterWaOnly && !isWa) return null
+            if (query.isEmpty() || query == "wa" || query == "whatsapp") {
+                return if (isWa) 1 else 3
+            }
+            val nLower = displayName.lowercase(Locale.ROOT)
+            val normPhone = normalizePhone(phone)
+            val rawDigits = phone.filter { it.isDigit() }
+            val emailLower = email.lowercase(Locale.ROOT)
+            val words = nLower.split(" ", "-", "_", ".").filter { it.isNotBlank() }
+
+            return when {
+                nLower == query -> 0
+                nLower.startsWith(query) -> 1
+                words.any { it == query || it.startsWith(query) } -> 2
+                nLower.contains(query) -> 3
+                normPhone.contains(query) || rawDigits.contains(query) -> 4
+                emailLower.contains(query) -> 5
+                else -> null
+            }
+        }
+
+        // 1. Load WhatsApp MIME profiles from ContactsContract.Data (includes direct waDataId!)
+        val waProfiles = if (hasContactsPermission()) loadWhatsAppProfiles() else emptyList()
+        val waByContactId = waProfiles.associateBy { it.contactId }
+        val waByPhoneTail = waProfiles
+            .filter { it.phoneTail.length >= 7 }
+            .associateBy { it.phoneTail }
+
+        // 2. Directly add ALL registered WhatsApp contact rows matching query (even if missing in Phone table!)
+        for (wa in waProfiles) {
+            val score = scoreMatch(wa.displayName, wa.phoneDigits, "", true) ?: continue
+            val key = "${wa.displayName.lowercase(Locale.ROOT)}:${wa.phoneTail}"
+            if (seenKeys.add(key)) {
+                candidates.add(
+                    ScoredContact(
+                        score = score,
+                        nameLen = wa.displayName.length,
+                        item = ContactSearchItem(
+                            id = wa.contactId,
+                            displayName = wa.displayName,
+                            phoneNumber = wa.phoneDigits,
+                            isWhatsApp = true,
+                            email = "",
+                            waDataId = wa.dataId
+                        )
                     )
                 )
             }
+        }
 
-            // 2. Search device ContactsContract + cross-match WhatsApp profiles/MIMETYPEs
-            if (!hasContactsPermission()) return@withContext results
-
-            val whatsappInfo = loadWhatsAppProfileIndex()
+        // 3. Search device Phone table completely (NO early stop before scoring!)
+        val phoneBookByLowerName = mutableMapOf<String, String>()
+        if (hasContactsPermission()) {
             val emailByContactId = loadEmailsByContactId()
-
             val projection = arrayOf(
                 ContactsContract.CommonDataKinds.Phone.CONTACT_ID,
                 ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME_PRIMARY,
                 ContactsContract.CommonDataKinds.Phone.NUMBER
             )
-
             try {
                 context.contentResolver.query(
                     ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
                     projection,
                     null,
                     null,
-                    "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME_PRIMARY} ASC"
+                    null
                 )?.use { cursor ->
                     val idIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.CONTACT_ID)
                     val nameIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME_PRIMARY)
                     val numIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
                     if (idIdx < 0 || nameIdx < 0 || numIdx < 0) return@use
 
-                    while (cursor.moveToNext() && results.size < limit) {
+                    while (cursor.moveToNext()) {
                         val id = cursor.getString(idIdx).orEmpty()
                         val name = cursor.getString(nameIdx).orEmpty().trim()
                         val phone = cursor.getString(numIdx).orEmpty().trim()
                         if (name.isBlank()) continue
 
-                        val normalizedPhone = normalizePhone(phone)
-                        val tail = normalizedPhone.takeLast(9)
-                        if (tail.isNotBlank() && tail in seenPhones && name.lowercase(Locale.ROOT) in seenNames) {
-                            continue
+                        val lowerName = name.lowercase(Locale.ROOT)
+                        if (phone.isNotBlank() && !phoneBookByLowerName.containsKey(lowerName)) {
+                            phoneBookByLowerName[lowerName] = phone
                         }
 
+                        val tail = normalizePhone(phone).takeLast(9)
+                        val waProfile = waByContactId[id] ?: if (tail.length >= 7) waByPhoneTail[tail] else null
+                        val isWa = waProfile != null
                         val email = emailByContactId[id].orEmpty()
-                        val isWa = id in whatsappInfo.contactIds ||
-                            (tail.length >= 7 && whatsappInfo.phoneTails.contains(tail))
 
-                        val matches = query.isEmpty() ||
-                            name.lowercase(Locale.ROOT).contains(query) ||
-                            normalizedPhone.contains(query) ||
-                            phone.filter { it.isDigit() }.contains(query) ||
-                            email.lowercase(Locale.ROOT).contains(query) ||
-                            (query == "wa" && isWa) ||
-                            (query == "whatsapp" && isWa)
-
-                        if (matches) {
-                            if (tail.isNotBlank()) seenPhones.add(tail)
-                            seenNames.add(name.lowercase(Locale.ROOT))
-                            results.add(
-                                ContactSearchItem(
-                                    id = id,
-                                    displayName = name,
-                                    phoneNumber = phone,
-                                    isWhatsApp = isWa,
-                                    email = email
+                        val score = scoreMatch(name, phone, email, isWa) ?: continue
+                        val key = "$lowerName:$tail"
+                        if (seenKeys.add(key)) {
+                            candidates.add(
+                                ScoredContact(
+                                    score = score,
+                                    nameLen = name.length,
+                                    item = ContactSearchItem(
+                                        id = id,
+                                        displayName = name,
+                                        phoneNumber = phone,
+                                        isWhatsApp = isWa,
+                                        email = email,
+                                        waDataId = waProfile?.dataId.orEmpty()
+                                    )
                                 )
                             )
                         }
                     }
                 }
             } catch (_: Throwable) {
-                return@withContext results
-            }
-
-            // Sort WhatsApp chat & WhatsApp contacts first when user searches WhatsApp
-            val prioritizeWa = waPrefixQuery != null || query == "wa" || query == "whatsapp"
-            if (prioritizeWa) {
-                results.sortedByDescending { it.isWhatsApp }
-            } else {
-                results
+                // Safe fallback on restricted ROM permissions
             }
         }
 
-    private data class WhatsAppProfileIndex(
-        val contactIds: Set<String>,
-        val phoneTails: Set<String>
+        // 4. Add indexed WhatsApp notification chats (exact/name matches ranked properly, never burying contacts!)
+        val indexedChats = runCatching {
+            val dao = whatsAppChatDao ?: return@runCatching emptyList()
+            if (query.isEmpty() || query == "wa" || query == "whatsapp") {
+                dao.getRecentChats(15)
+            } else {
+                dao.searchChats(query, 15)
+            }
+        }.getOrDefault(emptyList())
+
+        for (chat in indexedChats) {
+            val display = if (chat.conversationTitle.isNotBlank() && chat.conversationTitle != chat.senderName) {
+                "${chat.conversationTitle} (${chat.senderName})"
+            } else {
+                chat.senderName
+            }
+            val resolvedPhone = chat.phoneDigits.ifBlank {
+                phoneBookByLowerName[chat.senderLower].orEmpty()
+            }
+            val baseScore = scoreMatch(display, resolvedPhone, chat.lastMessage, true) ?: continue
+            // Exact/prefix chat name stays high; message-only match drops below real contacts
+            val adjustedScore = if (baseScore >= 5) 6 else baseScore
+            val tail = normalizePhone(resolvedPhone).takeLast(9)
+            val key = "${display.lowercase(Locale.ROOT)}:$tail"
+            if (seenKeys.add(key)) {
+                candidates.add(
+                    ScoredContact(
+                        score = adjustedScore,
+                        nameLen = display.length,
+                        item = ContactSearchItem(
+                            id = "wa_chat_${chat.chatKey}",
+                            displayName = display,
+                            phoneNumber = resolvedPhone,
+                            isWhatsApp = true,
+                            email = if (chat.lastMessage.isNotBlank()) "Chat: ${chat.lastMessage}" else "Riwayat WhatsApp",
+                            waDataId = waByPhoneTail[tail]?.dataId.orEmpty()
+                        )
+                    )
+                )
+            }
+        }
+
+        // Sort strictly: score ASC -> WhatsApp registered first -> shorter name first -> alphabetical
+        candidates
+            .sortedWith(
+                compareBy<ScoredContact> { it.score }
+                    .thenByDescending { it.item.isWhatsApp }
+                    .thenBy { it.nameLen }
+                    .thenBy { it.item.displayName.lowercase(Locale.ROOT) }
+            )
+            .map { it.item }
+            .take(limit)
+    }
+
+    private data class WhatsAppProfileRow(
+        val dataId: String,
+        val contactId: String,
+        val displayName: String,
+        val phoneDigits: String,
+        val phoneTail: String
     )
 
-    private fun loadWhatsAppProfileIndex(): WhatsAppProfileIndex {
-        val ids = mutableSetOf<String>()
-        val tails = mutableSetOf<String>()
+    private fun loadWhatsAppProfiles(): List<WhatsAppProfileRow> {
+        val list = mutableListOf<WhatsAppProfileRow>()
         val projection = arrayOf(
+            ContactsContract.Data._ID,
             ContactsContract.Data.CONTACT_ID,
+            ContactsContract.Data.DISPLAY_NAME,
             ContactsContract.Data.DATA1,
             ContactsContract.Data.MIMETYPE
         )
-        val selection = "${ContactsContract.Data.MIMETYPE} IN (?, ?, ?)"
+        val selection = "${ContactsContract.Data.MIMETYPE} IN (?, ?, ?, ?)"
         val selectionArgs = arrayOf(
             "vnd.android.cursor.item/vnd.com.whatsapp.profile",
+            "vnd.android.cursor.item/vnd.com.whatsapp.w4b.profile",
             "vnd.android.cursor.item/vnd.com.whatsapp.voip.call",
             "vnd.android.cursor.item/vnd.com.whatsapp.video.call"
         )
+        val seen = mutableSetOf<String>()
 
         try {
             context.contentResolver.query(
@@ -180,55 +252,43 @@ class ContactSearchRepository(
                 selectionArgs,
                 null
             )?.use { cursor ->
-                val idIdx = cursor.getColumnIndex(ContactsContract.Data.CONTACT_ID)
-                val dataIdx = cursor.getColumnIndex(ContactsContract.Data.DATA1)
-                while (cursor.moveToNext()) {
-                    if (idIdx >= 0) {
-                        val cid = cursor.getString(idIdx).orEmpty()
-                        if (cid.isNotBlank()) ids.add(cid)
-                    }
-                    if (dataIdx >= 0) {
-                        val raw = cursor.getString(dataIdx).orEmpty()
-                        val digits = raw.substringBefore("@").filter { it.isDigit() }
-                        if (digits.length >= 7) tails.add(digits.takeLast(9))
-                    }
-                }
-            }
-        } catch (_: Throwable) {
-            // Safe fallback on restricted MIUI/HyperOS contact permissions
-        }
-        return WhatsAppProfileIndex(ids, tails)
-    }
+                val dataIdIdx = cursor.getColumnIndex(ContactsContract.Data._ID)
+                val contactIdIdx = cursor.getColumnIndex(ContactsContract.Data.CONTACT_ID)
+                val nameIdx = cursor.getColumnIndex(ContactsContract.Data.DISPLAY_NAME)
+                val data1Idx = cursor.getColumnIndex(ContactsContract.Data.DATA1)
+                val mimeIdx = cursor.getColumnIndex(ContactsContract.Data.MIMETYPE)
 
-    private fun loadPhoneNumbersByLowerName(): Map<String, String> {
-        val map = mutableMapOf<String, String>()
-        val projection = arrayOf(
-            ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME_PRIMARY,
-            ContactsContract.CommonDataKinds.Phone.NUMBER
-        )
-        try {
-            context.contentResolver.query(
-                ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
-                projection,
-                null,
-                null,
-                null
-            )?.use { cursor ->
-                val nameIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME_PRIMARY)
-                val numIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
-                if (nameIdx < 0 || numIdx < 0) return@use
                 while (cursor.moveToNext()) {
-                    val name = cursor.getString(nameIdx).orEmpty().trim().lowercase(Locale.ROOT)
-                    val num = cursor.getString(numIdx).orEmpty().trim()
-                    if (name.isNotBlank() && num.isNotBlank() && !map.containsKey(name)) {
-                        map[name] = num
-                    }
+                    val mime = if (mimeIdx >= 0) cursor.getString(mimeIdx).orEmpty() else ""
+                    val dataId = if (dataIdIdx >= 0) cursor.getString(dataIdIdx).orEmpty() else ""
+                    val contactId = if (contactIdIdx >= 0) cursor.getString(contactIdIdx).orEmpty() else ""
+                    val name = if (nameIdx >= 0) cursor.getString(nameIdx).orEmpty().trim() else ""
+                    val raw = if (data1Idx >= 0) cursor.getString(data1Idx).orEmpty() else ""
+                    val digits = raw.substringBefore("@").filter { it.isDigit() }
+                    val tail = if (digits.length >= 7) digits.takeLast(9) else ""
+
+                    if (name.isBlank() && digits.isBlank()) continue
+                    val key = "$contactId:$tail"
+                    // Prefer chat profile MIME over voip/video call row
+                    val isPrimaryProfile = mime.endsWith(".profile")
+                    if (key in seen && !isPrimaryProfile) continue
+                    seen.add(key)
+
+                    list.add(
+                        WhatsAppProfileRow(
+                            dataId = if (isPrimaryProfile) dataId else "",
+                            contactId = contactId,
+                            displayName = name.ifBlank { digits },
+                            phoneDigits = digits,
+                            phoneTail = tail
+                        )
+                    )
                 }
             }
         } catch (_: Throwable) {
-            // Safe fallback
+            // Safe fallback on MIUI/HyperOS
         }
-        return map
+        return list
     }
 
     private fun loadEmailsByContactId(): Map<String, String> {
@@ -276,12 +336,16 @@ class ContactSearchRepository(
             val prefixes = listOf(
                 "youtube " to "youtube",
                 "yt " to "youtube",
+                "chrome " to "chrome",
                 "whatsapp " to "whatsapp",
                 "wa " to "whatsapp",
+                "google " to "google",
+                "shopee " to "shopee",
+                "tokopedia " to "tokopedia",
+                "tokped " to "tokopedia",
                 "gmail " to "gmail",
                 "email " to "gmail",
                 "mail " to "gmail",
-                "google " to "google",
                 "maps " to "maps",
                 "spotify " to "spotify",
                 "playstore " to "playstore"
@@ -325,20 +389,89 @@ class ContactSearchRepository(
             }
         }
 
+        fun openWhatsAppContact(context: Context, contact: ContactSearchItem) {
+            // 1. Direct WhatsApp conversation via ContactsContract data row ID (most accurate!)
+            val dataIdLong = contact.waDataId.toLongOrNull()
+            if (dataIdLong != null && dataIdLong > 0) {
+                val uri = ContentUris.withAppendedId(ContactsContract.Data.CONTENT_URI, dataIdLong)
+                val directWa = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(uri, "vnd.android.cursor.item/vnd.com.whatsapp.profile")
+                    setPackage("com.whatsapp")
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                if (runCatching { context.startActivity(directWa) }.isSuccess) return
+                directWa.setPackage("com.whatsapp.w4b")
+                if (runCatching { context.startActivity(directWa) }.isSuccess) return
+            }
+            // 2. Fallback to api.whatsapp.com/send
+            openWhatsAppChat(context, contact.phoneNumber.ifBlank { contact.displayName })
+        }
+
         fun openYouTubeSearch(context: Context, query: String) {
             val appIntent = Intent(Intent.ACTION_SEARCH).apply {
                 setPackage("com.google.android.youtube")
                 putExtra(SearchManager.QUERY, query)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            val started = runCatching { context.startActivity(appIntent) }.isSuccess
-            if (!started) {
+            if (runCatching { context.startActivity(appIntent) }.isFailure) {
                 val webIntent = Intent(
                     Intent.ACTION_VIEW,
                     Uri.parse("https://www.youtube.com/results?search_query=" + Uri.encode(query))
                 ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 runCatching { context.startActivity(webIntent) }.onFailure {
                     Toast.makeText(context, "Tidak dapat membuka YouTube", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+
+        fun openChromeSearch(context: Context, query: String) {
+            val url = if (query.startsWith("http://") || query.startsWith("https://") ||
+                (query.contains(".") && !query.contains(" "))
+            ) {
+                if (query.startsWith("http")) query else "https://$query"
+            } else {
+                "https://www.google.com/search?q=" + Uri.encode(query)
+            }
+            val chromeIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                setPackage("com.android.chrome")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (runCatching { context.startActivity(chromeIntent) }.isFailure) {
+                runCatching {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+            }
+        }
+
+        fun openGoogleSearch(context: Context, query: String) {
+            val url = "https://www.google.com/search?q=" + Uri.encode(query)
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            runCatching { context.startActivity(intent) }
+        }
+
+        fun openShopeeSearch(context: Context, query: String) {
+            val webUrl = "https://shopee.co.id/search?keyword=" + Uri.encode(query)
+            val appIntent = Intent(Intent.ACTION_VIEW, Uri.parse(webUrl)).apply {
+                setPackage("com.shopee.id")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (runCatching { context.startActivity(appIntent) }.isFailure) {
+                runCatching {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(webUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+            }
+        }
+
+        fun openTokopediaSearch(context: Context, query: String) {
+            val deepLink = "tokopedia://search?q=" + Uri.encode(query)
+            val appIntent = Intent(Intent.ACTION_VIEW, Uri.parse(deepLink)).apply {
+                setPackage("com.tokopedia.tkpd")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (runCatching { context.startActivity(appIntent) }.isFailure) {
+                val webUrl = "https://www.tokopedia.com/search?st=product&q=" + Uri.encode(query)
+                runCatching {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(webUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }
             }
         }

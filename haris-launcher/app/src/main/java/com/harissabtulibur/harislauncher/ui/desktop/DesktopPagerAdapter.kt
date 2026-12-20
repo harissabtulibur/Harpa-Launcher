@@ -18,10 +18,13 @@ import com.harissabtulibur.harislauncher.R
 import com.harissabtulibur.harislauncher.data.AppInfo
 import com.harissabtulibur.harislauncher.data.DesktopFolder
 import com.harissabtulibur.harislauncher.data.DesktopItem
+import com.harissabtulibur.harislauncher.data.PinnedActivityItem
 
 class DesktopPagerAdapter(
     private val onAppClick: (AppInfo) -> Unit,
     private val onAppLongClick: (AppInfo) -> Unit,
+    private val onShortcutClick: (PinnedActivityItem) -> Unit,
+    private val onShortcutLongClick: (PinnedActivityItem) -> Unit,
     private val onFolderClick: (DesktopFolder, List<AppInfo>) -> Unit,
     private val onFolderLongClick: (DesktopFolder, List<AppInfo>) -> Unit,
     private val onMergeIntoFolder: (sourcePkg: String, targetPkg: String) -> Unit,
@@ -133,6 +136,7 @@ class DesktopPagerAdapter(
         override fun getItemViewType(position: Int): Int = when (items[position]) {
             is DesktopItem.EmptySlot -> TYPE_EMPTY
             is DesktopItem.SingleApp -> TYPE_APP
+            is DesktopItem.ActivityShortcut -> TYPE_SHORTCUT
             is DesktopItem.Folder -> TYPE_FOLDER
         }
 
@@ -146,6 +150,7 @@ class DesktopPagerAdapter(
             return when (viewType) {
                 TYPE_EMPTY -> EmptySlotViewHolder(view)
                 TYPE_FOLDER -> FolderViewHolder(view)
+                TYPE_SHORTCUT -> ShortcutViewHolder(view)
                 else -> AppViewHolder(view)
             }
         }
@@ -159,6 +164,7 @@ class DesktopPagerAdapter(
             when (val entry = items[position]) {
                 is DesktopItem.EmptySlot -> (holder as EmptySlotViewHolder).bind(entry.slotIndex)
                 is DesktopItem.SingleApp -> (holder as AppViewHolder).bind(entry.app)
+                is DesktopItem.ActivityShortcut -> (holder as ShortcutViewHolder).bind(entry.shortcut, entry.icon)
                 is DesktopItem.Folder -> (holder as FolderViewHolder).bind(entry.folder, entry.apps)
             }
         }
@@ -294,6 +300,34 @@ class DesktopPagerAdapter(
         }
     }
 
+    private inner class ShortcutViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
+        private val iconView: ImageView = itemView.findViewById(R.id.appIcon)
+        private val labelView: TextView = itemView.findViewById(R.id.appLabel)
+
+        fun bind(shortcut: PinnedActivityItem, icon: android.graphics.drawable.Drawable?) {
+            val basePx = (48 * itemView.resources.displayMetrics.density).toInt()
+            val scaled = (basePx * (iconSizePercent / 100f)).toInt()
+            iconView.layoutParams = iconView.layoutParams.apply {
+                width = scaled
+                height = scaled
+            }
+            if (icon != null) {
+                iconView.setImageDrawable(icon)
+            } else {
+                iconView.setImageResource(R.drawable.ic_layers)
+            }
+            labelView.text = shortcut.label
+            labelView.visibility = if (showLabels) View.VISIBLE else View.GONE
+
+            itemView.setOnClickListener { onShortcutClick(shortcut) }
+            itemView.setOnLongClickListener { view ->
+                view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                onShortcutLongClick(shortcut)
+                true
+            }
+        }
+    }
+
     private inner class FolderViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
         private val previewGrid: View = itemView.findViewById(R.id.folderPreviewGrid)
         private val miniIcons = listOf<ImageView>(
@@ -388,5 +422,6 @@ class DesktopPagerAdapter(
         private const val TYPE_EMPTY = 0
         private const val TYPE_APP = 1
         private const val TYPE_FOLDER = 2
+        private const val TYPE_SHORTCUT = 3
     }
 }

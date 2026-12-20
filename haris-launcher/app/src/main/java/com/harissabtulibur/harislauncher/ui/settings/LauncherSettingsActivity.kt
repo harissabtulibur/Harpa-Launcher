@@ -121,6 +121,9 @@ class LauncherSettingsActivity : AppCompatActivity() {
         binding.valSearchStyle.text = settings.searchBarStyle.replaceFirstChar { it.uppercase() }
         binding.valSearchBarPosition.text = if (settings.searchBarPosition == "bottom") "Bawah" else "Atas"
         binding.switchCustomStatusBar.isChecked = settings.showCustomStatusBar
+        binding.valMyAppsGrid.text = "${settings.myAppsGridColumns} kolom"
+        binding.valClockSize.text = "${settings.homeClockSizeSp} sp"
+        binding.valDateSize.text = "${settings.homeDateSizeSp} sp"
 
         binding.valSwipeUp.text = settings.gestureSwipeUp.replace("_", " ")
         binding.valSwipeDown.text = settings.gestureSwipeDown.replace("_", " ")
@@ -219,6 +222,21 @@ class LauncherSettingsActivity : AppCompatActivity() {
         }
         binding.switchCustomStatusBar.setOnCheckedChangeListener { _, checked ->
             save { it.copy(showCustomStatusBar = checked) }
+        }
+        binding.rowMyAppsGrid.setOnClickListener {
+            showChoiceDialog("My Apps Grid (Floating Popup)", arrayOf("3", "4", "5")) { chosen ->
+                save { it.copy(myAppsGridColumns = chosen.toInt()) }
+            }
+        }
+        binding.rowClockSize.setOnClickListener {
+            showChoiceDialog("Ukuran Jam Home", arrayOf("22", "28", "36", "44", "52", "60")) { chosen ->
+                save { it.copy(homeClockSizeSp = chosen.toInt()) }
+            }
+        }
+        binding.rowDateSize.setOnClickListener {
+            showChoiceDialog("Ukuran Tanggal Home", arrayOf("10", "12", "14", "16", "18", "22")) { chosen ->
+                save { it.copy(homeDateSizeSp = chosen.toInt()) }
+            }
         }
 
         // Gestures

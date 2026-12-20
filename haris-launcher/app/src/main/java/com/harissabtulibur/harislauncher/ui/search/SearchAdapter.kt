@@ -94,8 +94,15 @@ class SearchAdapter(
                     icon.setImageResource(
                         when (item.targetType) {
                             "youtube" -> R.drawable.ic_youtube
+                            "chrome" -> R.drawable.ic_chrome
                             "whatsapp" -> R.drawable.ic_whatsapp
+                            "google" -> R.drawable.ic_google
+                            "shopee" -> R.drawable.ic_shopee
+                            "tokopedia" -> R.drawable.ic_tokopedia
                             "gmail" -> R.drawable.ic_mail
+                            "maps" -> R.drawable.ic_layers
+                            "spotify" -> R.drawable.ic_file_audio
+                            "playstore" -> R.drawable.ic_apps
                             else -> R.drawable.ic_search
                         }
                     )
@@ -124,9 +131,9 @@ class SearchAdapter(
                     } else {
                         icon.setImageResource(R.drawable.ic_layers)
                     }
-                    title.text = "${entry.appLabel} • ${entry.activityName.substringAfterLast(".")}"
+                    title.text = entry.displayTitle
                     val statusTag = if (entry.exported) "Exported" else "System"
-                    subtitle.text = "${entry.packageName} (${entry.totalActivitiesInPackage} activities · $statusTag)"
+                    subtitle.text = "${entry.shortClassName} · ${entry.packageName} ($statusTag)"
                     itemView.setOnClickListener { onActivityClick(entry) }
                     arrow.setOnClickListener { onActivityClick(entry) }
                 }

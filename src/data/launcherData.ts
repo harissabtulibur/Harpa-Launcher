@@ -23,6 +23,139 @@ export const SEARCH_FILTERS: SearchFilter[] = [
   'Settings',
 ];
 
+export const PRIMARY_SEARCH_FILTERS: SearchFilter[] = [
+  'Semua',
+  'Apps',
+  'Files',
+  'Settings',
+  'Kontak',
+  'Activities',
+];
+
+export const FILE_SUB_FILTERS: { id: SearchFilter; label: string }[] = [
+  { id: 'Files', label: 'Semua File' },
+  { id: 'Images', label: 'Gambar' },
+  { id: 'Video', label: 'Video' },
+  { id: 'Docs', label: 'Dokumen' },
+  { id: 'Audio', label: 'Audio' },
+];
+
+export type AppCategory = 'Semua' | 'Komunikasi' | 'Media' | 'Produktivitas' | 'Sistem';
+
+export const APP_CATEGORIES: AppCategory[] = [
+  'Semua',
+  'Komunikasi',
+  'Media',
+  'Produktivitas',
+  'Sistem',
+];
+
+const APP_CATEGORY_MAP: Record<string, Exclude<AppCategory, 'Semua'>> = {
+  'com.android.dialer': 'Komunikasi',
+  'com.google.android.apps.messaging': 'Komunikasi',
+  'com.whatsapp': 'Komunikasi',
+  'com.google.android.gm': 'Komunikasi',
+  'com.google.android.contacts': 'Komunikasi',
+  'com.android.camera2': 'Media',
+  'com.google.android.apps.photos': 'Media',
+  'com.google.android.apps.youtube.music': 'Media',
+  'com.android.fmradio': 'Media',
+  'com.android.chrome': 'Produktivitas',
+  'com.google.android.documentsui': 'Produktivitas',
+  'com.google.android.calendar': 'Produktivitas',
+  'com.google.android.deskclock': 'Produktivitas',
+  'com.google.android.calculator': 'Produktivitas',
+  'com.google.android.keep': 'Produktivitas',
+  'com.google.android.apps.maps': 'Produktivitas',
+  'com.github.android': 'Produktivitas',
+  'com.termux': 'Produktivitas',
+  'com.android.settings': 'Sistem',
+  'com.android.vending': 'Sistem',
+};
+
+export function getAppCategory(packageName: string): Exclude<AppCategory, 'Semua'> {
+  return APP_CATEGORY_MAP[packageName] || 'Sistem';
+}
+
+/**
+ * Safe pure arithmetic evaluator for quick calculator in Unified Search.
+ * Supports +, -, *, /, x, ×, ÷, parentheses, decimals, and unary minus.
+ */
+export function evaluateQuickCalc(raw: string): { expression: string; result: string } | null {
+  const normalized = raw
+    .trim()
+    .replace(/×/g, '*')
+    .replace(/÷/g, '/')
+    .replace(/,/g, '.')
+    .replace(/\s+/g, '');
+  if (!normalized || normalized.length < 3 || normalized.length > 64) return null;
+  if (!/^[0-9+\-*/().]+$/.test(normalized)) return null;
+  if (!/[+\-*/]/.test(normalized.replace(/^-/, ''))) return null;
+  if (!/\d/.test(normalized)) return null;
+
+  let pos = 0;
+  const peek = () => normalized[pos];
+
+  const parseExpr = (): number => {
+    let left = parseTerm();
+    while (peek() === '+' || peek() === '-') {
+      const op = normalized[pos++];
+      const right = parseTerm();
+      left = op === '+' ? left + right : left - right;
+    }
+    return left;
+  };
+
+  const parseTerm = (): number => {
+    let left = parseFactor();
+    while (peek() === '*' || peek() === '/') {
+      const op = normalized[pos++];
+      const right = parseFactor();
+      if (op === '/') {
+        if (right === 0) return NaN;
+        left /= right;
+      } else {
+        left *= right;
+      }
+    }
+    return left;
+  };
+
+  const parseFactor = (): number => {
+    if (peek() === '+') {
+      pos++;
+      return parseFactor();
+    }
+    if (peek() === '-') {
+      pos++;
+      return -parseFactor();
+    }
+    if (peek() === '(') {
+      pos++;
+      const val = parseExpr();
+      if (peek() !== ')') return NaN;
+      pos++;
+      return val;
+    }
+    const start = pos;
+    while (pos < normalized.length && /[0-9.]/.test(normalized[pos])) pos++;
+    if (start === pos) return NaN;
+    const token = normalized.slice(start, pos);
+    if ((token.match(/\./g) || []).length > 1) return NaN;
+    return Number(token);
+  };
+
+  const value = parseExpr();
+  if (pos !== normalized.length || !Number.isFinite(value)) return null;
+
+  const rounded = Math.round(value * 1_000_000) / 1_000_000;
+  const formatted = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 6 }).format(rounded);
+  return {
+    expression: raw.trim(),
+    result: formatted,
+  };
+}
+
 export const WALLPAPERS = [
   {
     id: 'alpine',
@@ -228,7 +361,66 @@ export interface LauncherConfig {
   fileSearchEnabled: boolean;
   indexedFolders: string[];
   wallpaperId: string;
+  lockLayout: boolean;
 }
+
+export interface LauncherPreset {
+  id: 'minimal' | 'compact' | 'onehand';
+  label: string;
+  desc: string;
+  patch: Partial<LauncherConfig>;
+}
+
+export const LAUNCHER_PRESETS: LauncherPreset[] = [
+  {
+    id: 'minimal',
+    label: 'Minimal',
+    desc: 'Bersih, tanpa label, dock transparan',
+    patch: {
+      desktopGrid: '4x5',
+      showLabels: false,
+      dockBackground: 'none',
+      dockIcons: 4,
+      searchBarPosition: 'bottom',
+      drawerStyle: 'list',
+      drawerSearchBarPosition: 'bottom',
+      iconTheme: 'rounded',
+    },
+  },
+  {
+    id: 'compact',
+    label: 'Padat',
+    desc: 'Grid 6x6, ikon ringkas, cepat dicari',
+    patch: {
+      desktopGrid: '6x6',
+      showLabels: true,
+      iconSize: 90,
+      dockBackground: 'rounded',
+      dockIcons: 6,
+      searchBarPosition: 'top',
+      drawerStyle: 'vertical',
+      drawerGrid: 6,
+      iconTheme: 'squircle',
+    },
+  },
+  {
+    id: 'onehand',
+    label: 'Satu Tangan',
+    desc: 'Search & popup di bawah jangkauan jempol',
+    patch: {
+      desktopGrid: '5x5',
+      showLabels: true,
+      iconSize: 105,
+      dockBackground: 'rounded',
+      dockIcons: 5,
+      searchBarPosition: 'bottom',
+      drawerSearchBarPosition: 'bottom',
+      myAppsPopupPosition: 'bottom',
+      drawerStyle: 'vertical',
+      drawerGrid: 4,
+    },
+  },
+];
 
 export const INITIAL_UNREAD_BADGES: Record<string, number> = {
   'com.whatsapp': 4,
@@ -310,6 +502,7 @@ export const DEFAULT_LAUNCHER_CONFIG: LauncherConfig = {
   fileSearchEnabled: true,
   indexedFolders: ['Semua'],
   wallpaperId: 'alpine',
+  lockLayout: false,
 };
 
 export interface MockContact {

@@ -10,6 +10,8 @@ import android.appwidget.AppWidgetHostView
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProviderInfo
 import android.content.BroadcastReceiver
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ComponentCallbacks2
 import android.content.ComponentName
 import android.content.Context
@@ -96,6 +98,7 @@ import com.harissabtulibur.harislauncher.ui.search.SearchAdapter
 import com.harissabtulibur.harislauncher.ui.settings.LauncherSettingsActivity
 import com.harissabtulibur.harislauncher.util.FileActionsHelper
 import com.harissabtulibur.harislauncher.util.IconShapeHelper
+import com.harissabtulibur.harislauncher.util.QuickCalcHelper
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -604,7 +607,11 @@ class MainActivity : AppCompatActivity() {
             },
             onSmartIntentClick = { smart ->
                 closeUnifiedSearch()
-                if (smart.targetType == "help") {
+                if (smart.targetType == "calc") {
+                    val cb = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                    cb?.setPrimaryClip(ClipData.newPlainText("Harpa Calc", smart.query))
+                    Toast.makeText(this, "Hasil disalin: ${smart.query}", Toast.LENGTH_SHORT).show()
+                } else if (smart.targetType == "help") {
                     startActivity(Intent(this, HelpActivity::class.java))
                 } else if (smart.targetType.startsWith("custom:")) {
                     val kw = smart.targetType.removePrefix("custom:")
@@ -665,14 +672,15 @@ class MainActivity : AppCompatActivity() {
         ) {
             private var dragged = false
 
-            override fun isLongPressDragEnabled(): Boolean = currentSettings.dockDraggable
+            override fun isLongPressDragEnabled(): Boolean =
+                currentSettings.dockDraggable && !currentSettings.lockLayout
 
             override fun getMovementFlags(
                 recyclerView: RecyclerView,
                 viewHolder: RecyclerView.ViewHolder
             ): Int {
                 val pos = viewHolder.bindingAdapterPosition
-                if (!currentSettings.dockDraggable || !dockAdapter.isAppPosition(pos)) {
+                if (!currentSettings.dockDraggable || currentSettings.lockLayout || !dockAdapter.isAppPosition(pos)) {
                     return 0
                 }
                 return makeMovementFlags(ItemTouchHelper.LEFT or ItemTouchHelper.RIGHT, 0)
@@ -715,7 +723,7 @@ class MainActivity : AppCompatActivity() {
         val touchSlop = dp(10)
         val holdHandler = Handler(Looper.getMainLooper())
         val holdRunnable = Runnable {
-            if (currentSettings.homeClockDraggable) {
+            if (currentSettings.homeClockDraggable && !currentSettings.lockLayout) {
                 isDraggingClock = true
                 binding.homeClockContainer.isActivated = true
                 binding.homeClockContainer.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
@@ -733,7 +741,7 @@ class MainActivity : AppCompatActivity() {
                     startTransY = container.translationY
                     moved = false
                     isDraggingClock = false
-                    if (currentSettings.homeClockDraggable) {
+                    if (currentSettings.homeClockDraggable && !currentSettings.lockLayout) {
                         holdHandler.removeCallbacks(holdRunnable)
                         holdHandler.postDelayed(holdRunnable, 260L)
                     }
@@ -742,7 +750,7 @@ class MainActivity : AppCompatActivity() {
                 MotionEvent.ACTION_MOVE -> {
                     val dx = event.rawX - downRawX
                     val dy = event.rawY - downRawY
-                    if (isDraggingClock || (currentSettings.homeClockDraggable &&
+                    if (isDraggingClock || (currentSettings.homeClockDraggable && !currentSettings.lockLayout &&
                             (kotlin.math.abs(dx) > touchSlop || kotlin.math.abs(dy) > touchSlop))) {
                         if (!isDraggingClock) {
                             holdHandler.removeCallbacks(holdRunnable)
@@ -1743,7 +1751,20 @@ class MainActivity : AppCompatActivity() {
                     )
                 )
 
-                // 0. Smart Quick Intents (YouTube, WhatsApp, Gmail)
+                // 0. Quick Calculator + Smart Quick Intents (YouTube, WhatsApp, Gmail)
+                if (query.isNotEmpty()) {
+                    QuickCalcHelper.evaluate(query)?.let { calc ->
+                        results.add(
+                            SearchResultItem.SmartIntent(
+                                id = "smart_calc",
+                                title = "= ${calc.formattedResult}",
+                                subtitle = "${calc.expression} · Ketuk untuk salin hasil",
+                                targetType = "calc",
+                                query = calc.formattedResult
+                            )
+                        )
+                    }
+                }
                 if (query.isNotEmpty() && includeAll) {
                     ContactSearchRepository.parseYouTubeQuery(query)?.let { ytQuery ->
                         results.add(

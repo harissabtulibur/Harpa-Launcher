@@ -78,6 +78,7 @@ class LauncherPreferences(private val context: Context) {
         val ONBOARDING_PERMISSIONS_SHOWN = booleanPreferencesKey("onboarding_permissions_shown")
         val AUTO_INDEXED_MEDIA = booleanPreferencesKey("auto_indexed_media")
         val AUTO_INDEXED_CONTACTS = booleanPreferencesKey("auto_indexed_contacts")
+        val LOCK_LAYOUT = booleanPreferencesKey("lock_layout")
     }
 
     val settingsFlow: Flow<LauncherSettings> = context.launcherDataStore.data.map { prefs ->
@@ -135,7 +136,8 @@ class LauncherPreferences(private val context: Context) {
             folders = decodeFolders(prefs[Keys.FOLDERS_JSON]),
             hudQuickApps = decodeList(prefs[Keys.HUD_QUICK_APPS]),
             customSearchKeywords = decodeCustomKeywords(prefs[Keys.CUSTOM_KEYWORDS_JSON]),
-            launchCounts = decodeCounts(prefs[Keys.LAUNCH_COUNTS_JSON])
+            launchCounts = decodeCounts(prefs[Keys.LAUNCH_COUNTS_JSON]),
+            lockLayout = prefs[Keys.LOCK_LAYOUT] ?: false
         )
     }
 
@@ -159,6 +161,7 @@ class LauncherPreferences(private val context: Context) {
             prefs[Keys.HOME_CLOCK_SIZE_SP] = settings.homeClockSizeSp.coerceIn(18, 64)
             prefs[Keys.HOME_DATE_SIZE_SP] = settings.homeDateSizeSp.coerceIn(10, 26)
             prefs[Keys.HOME_CLOCK_DRAGGABLE] = settings.homeClockDraggable
+            prefs[Keys.LOCK_LAYOUT] = settings.lockLayout
             prefs[Keys.HOME_CLOCK_OFFSET_X] = settings.homeClockOffsetX
             prefs[Keys.HOME_CLOCK_OFFSET_Y] = settings.homeClockOffsetY
             prefs[Keys.MY_APPS_GRID_COLUMNS] = settings.myAppsGridColumns.coerceIn(3, 5)

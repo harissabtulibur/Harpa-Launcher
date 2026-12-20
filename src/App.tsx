@@ -23,27 +23,27 @@ type ActiveTab = 'preview' | 'source' | 'system-map' | 'guide';
 const KEY_FILES = [
   {
     name: 'MainActivity.kt',
-    path: 'app/src/main/java/com/harissabtulibur/harislauncher/MainActivity.kt',
+    path: 'app/src/main/java/com/harissabtulibur/harpalauncher/MainActivity.kt',
     desc: 'Home Screen, ViewPager2 desktop, Dock, App Drawer, Unified Search, dan gestur.',
   },
   {
     name: 'SystemSettingMap.kt',
-    path: 'app/src/main/java/com/harissabtulibur/harislauncher/data/system/SystemSettingMap.kt',
+    path: 'app/src/main/java/com/harissabtulibur/harpalauncher/data/system/SystemSettingMap.kt',
     desc: '48 pemetaan keyword langsung ke Intent halaman Setelan Android.',
   },
   {
     name: 'FileIndexer.kt',
-    path: 'app/src/main/java/com/harissabtulibur/harislauncher/data/indexer/FileIndexer.kt',
+    path: 'app/src/main/java/com/harissabtulibur/harpalauncher/data/indexer/FileIndexer.kt',
     desc: 'MediaStore + Coroutines + ContentObserver ke Room Database tanpa Android/data.',
   },
   {
     name: 'LauncherSettingsActivity.kt',
-    path: 'app/src/main/java/com/harissabtulibur/harislauncher/ui/settings/LauncherSettingsActivity.kt',
+    path: 'app/src/main/java/com/harissabtulibur/harpalauncher/ui/settings/LauncherSettingsActivity.kt',
     desc: 'Pengaturan Harpa Launcher, Custom Kata → Ikon, cek izin, Cek Update wajib export, dan backup JSON.',
   },
   {
     name: 'SettingsExportImportManager.kt',
-    path: 'app/src/main/java/com/harissabtulibur/harislauncher/data/settings/SettingsExportImportManager.kt',
+    path: 'app/src/main/java/com/harissabtulibur/harpalauncher/data/settings/SettingsExportImportManager.kt',
     desc: 'Backup harpa-launcher-backup.json schema v2 lengkap (layout, jam, dock, keyword) + kompatibel v1.',
   },
   {
@@ -85,9 +85,9 @@ export default function App() {
     setDownloading(true);
     try {
       const zip = new JSZip();
-      const rootFolder = zip.folder('haris-launcher');
+      const rootFolder = zip.folder('harpa-launcher');
       for (const file of ANDROID_PROJECT_FILES) {
-        rootFolder?.file(file.path, file.content);
+        rootFolder?.file(file.path, file.content, file.isBinary ? { base64: true } : undefined);
       }
       const blob = await zip.generateAsync({ type: 'blob' });
       const url = URL.createObjectURL(blob);
@@ -199,7 +199,7 @@ export default function App() {
                 <div className="space-y-4">
                   <div className="flex items-center justify-between gap-4">
                     <p className="text-xs text-[#64748B] tabular-nums">
-                      Kotlin · XML · minSdk 28 · targetSdk 34 · v1.0.2 (3)
+                      Kotlin · XML · minSdk 28 · targetSdk 34 · v1.0.3 (4)
                     </p>
                     <button
                       onClick={() => setDarkMode((d) => !d)}
@@ -327,7 +327,7 @@ export default function App() {
       {/* Quiet Footer */}
       <footer className="border-t border-[#E5E7EB] dark:border-[#1E293B] py-5">
         <div className="max-w-7xl mx-auto px-6 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-[#64748B]">
-          <span>Harpa Launcher · v1.0.2 (3) · © 2026 harissabtulibur</span>
+          <span>Harpa Launcher · v1.0.3 (4) · © 2026 harissabtulibur</span>
           <a
             href="https://github.com/harissabtulibur/Harpa-Launcher"
             target="_blank"

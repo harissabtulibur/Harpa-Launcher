@@ -71,7 +71,7 @@ function formatBytes(bytes: number) {
 export function SourceExplorer({ initialPath, onDownloadZip }: SourceExplorerProps) {
   const [selectedPath, setSelectedPath] = useState(
     initialPath ||
-      'app/src/main/java/com/harissabtulibur/harislauncher/MainActivity.kt'
+      'app/src/main/java/com/harissabtulibur/harpalauncher/MainActivity.kt'
   );
   const [filterText, setFilterText] = useState('');
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({
@@ -84,7 +84,8 @@ export function SourceExplorer({ initialPath, onDownloadZip }: SourceExplorerPro
     if (!q) return ANDROID_PROJECT_FILES;
     return ANDROID_PROJECT_FILES.filter(
       (f) =>
-        f.path.toLowerCase().includes(q) || f.content.toLowerCase().includes(q)
+        f.path.toLowerCase().includes(q) ||
+        (!f.isBinary && f.content.toLowerCase().includes(q))
     );
   }, [filterText]);
 
@@ -110,6 +111,19 @@ export function SourceExplorer({ initialPath, onDownloadZip }: SourceExplorerPro
   };
 
   const handleDownloadSingle = () => {
+    if (activeFile.isBinary) {
+      const bin = atob(activeFile.content);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const blob = new Blob([bytes], { type: 'image/png' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = shortFileName(activeFile.path);
+      a.click();
+      URL.revokeObjectURL(url);
+      return;
+    }
     const blob = new Blob([activeFile.content], { type: 'text/plain;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -201,18 +215,22 @@ export function SourceExplorer({ initialPath, onDownloadZip }: SourceExplorerPro
               {activeFile.path}
             </div>
             <div className="text-xs text-[#64748B] tabular-nums mt-0.5">
-              {lines.length} baris · {formatBytes(activeFile.bytes)} · UTF-8
+              {activeFile.isBinary
+                ? `PNG Binary · ${formatBytes(activeFile.bytes)}`
+                : `${lines.length} baris · ${formatBytes(activeFile.bytes)} · UTF-8`}
             </div>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <button
-              onClick={handleCopy}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-[#E5E7EB] dark:border-[#1E293B] text-[#111827] dark:text-[#F1F5F9] hover:bg-[#F6F7F9] dark:hover:bg-[#1E293B] transition-colors whitespace-nowrap"
-            >
-              {copied ? <Check className="w-3.5 h-3.5 text-[#16A34A]" /> : <Copy className="w-3.5 h-3.5" />}
-              {copied ? 'Disalin' : 'Salin'}
-            </button>
+            {!activeFile.isBinary && (
+              <button
+                onClick={handleCopy}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-[#E5E7EB] dark:border-[#1E293B] text-[#111827] dark:text-[#F1F5F9] hover:bg-[#F6F7F9] dark:hover:bg-[#1E293B] transition-colors whitespace-nowrap"
+              >
+                {copied ? <Check className="w-3.5 h-3.5 text-[#16A34A]" /> : <Copy className="w-3.5 h-3.5" />}
+                {copied ? 'Disalin' : 'Salin'}
+              </button>
+            )}
             <button
               onClick={handleDownloadSingle}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-[#E5E7EB] dark:border-[#1E293B] text-[#111827] dark:text-[#F1F5F9] hover:bg-[#F6F7F9] dark:hover:bg-[#1E293B] transition-colors whitespace-nowrap"
@@ -231,18 +249,33 @@ export function SourceExplorer({ initialPath, onDownloadZip }: SourceExplorerPro
         </div>
 
         <div className="flex-1 overflow-auto thin-scroll bg-[#F8FAFC] dark:bg-[#0B0F17] p-4">
-          <pre className="text-[12.5px] leading-[1.6] font-mono text-[#0F172A] dark:text-[#E2E8F0]">
-            <code>
-              {lines.map((line, i) => (
-                <div key={i} className="table-row hover:bg-[#2563EB]/[0.04]">
-                  <span className="table-cell select-none pr-4 text-right text-[#94A3B8] dark:text-[#475569] tabular-nums w-10">
-                    {i + 1}
-                  </span>
-                  <span className="table-cell whitespace-pre">{line || ' '}</span>
-                </div>
-              ))}
-            </code>
-          </pre>
+          {activeFile.isBinary ? (
+            <div className="h-full min-h-[320px] flex flex-col items-center justify-center gap-4">
+              <div className="p-6 rounded-2xl bg-white dark:bg-[#111827] border border-[#E5E7EB] dark:border-[#1E293B] shadow-sm">
+                <img
+                  src={`data:image/png;base64,${activeFile.content}`}
+                  alt={shortFileName(activeFile.path)}
+                  className="w-32 h-32 object-contain"
+                />
+              </div>
+              <div className="text-xs text-[#64748B] font-mono">
+                {shortFileName(activeFile.path)} · {formatBytes(activeFile.bytes)}
+              </div>
+            </div>
+          ) : (
+            <pre className="text-[12.5px] leading-[1.6] font-mono text-[#0F172A] dark:text-[#E2E8F0]">
+              <code>
+                {lines.map((line, i) => (
+                  <div key={i} className="table-row hover:bg-[#2563EB]/[0.04]">
+                    <span className="table-cell select-none pr-4 text-right text-[#94A3B8] dark:text-[#475569] tabular-nums w-10">
+                      {i + 1}
+                    </span>
+                    <span className="table-cell whitespace-pre">{line || ' '}</span>
+                  </div>
+                ))}
+              </code>
+            </pre>
+          )}
         </div>
       </div>
     </div>

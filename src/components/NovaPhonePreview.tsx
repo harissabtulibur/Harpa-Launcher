@@ -2533,7 +2533,7 @@ export function NovaPhonePreview({
               )}
 
               <div className="py-2 text-center text-[10.5px] opacity-65 border-t border-current/10 tabular-nums">
-                Harpa Launcher · v1.0.2 (3)
+                Harpa Launcher · v1.0.3 (4)
               </div>
             </div>
           )}
@@ -3226,7 +3226,7 @@ export function NovaPhonePreview({
                               { id: 'perf', title: 'Performa & Loading', sub: `${config.performanceMode} · ${config.loadingIndicatorMode}`, icon: <Cpu className="w-4 h-4 text-rose-600" /> },
                               { id: 'perms', title: 'Gestur & Izin', sub: '5 status izin', icon: <Shield className="w-4 h-4 text-purple-600" /> },
                               { id: 'help', title: 'Panduan & Help', sub: 'Perintah & Activity', icon: <HelpCircle className="w-4 h-4 text-[#2563EB]" /> },
-                              { id: 'about', title: 'Tentang', sub: 'Harpa Launcher v1.0.2', icon: <Info className="w-4 h-4 text-slate-600" /> },
+                              { id: 'about', title: 'Tentang', sub: 'Harpa Launcher v1.0.3', icon: <Info className="w-4 h-4 text-slate-600" /> },
                             ].map((tile) => (
                               <button
                                 key={tile.id}
@@ -3789,7 +3789,7 @@ export function NovaPhonePreview({
               <div className="flex-1 overflow-y-auto p-5 text-xs space-y-2.5">
                 <div className="w-14 h-14 mx-auto rounded-2xl bg-[#2563EB] text-white font-extrabold text-2xl flex items-center justify-center shadow mb-4">H</div>
                 <div><strong>Nama Aplikasi:</strong> Harpa Launcher</div>
-                <div><strong>Versi:</strong> 1.0.2 (3)</div>
+                <div><strong>Versi:</strong> 1.0.3 (4)</div>
                 <div><strong>Author:</strong> harissabtulibur</div>
                 <div className="leading-relaxed text-[#64748B]">
                   Launcher Android ringan &amp; cepat dengan folder drag-and-drop, Radial HUD, Activity Launcher, badge notifikasi hijau, jam &amp; dock draggable, custom kata → ikon, pemindai SD/OTG, dan backup/restore lengkap.
@@ -4225,7 +4225,7 @@ export function NovaPhonePreview({
                     Export Backup &amp; Cek Update
                   </button>
                   <button
-                    onClick={() => { setShowUpdateExportModal(false); notify('Versi terbaru sudah terpasang (1.0.2)'); }}
+                    onClick={() => { setShowUpdateExportModal(false); notify('Versi terbaru sudah terpasang (1.0.3)'); }}
                     className="w-full py-2 rounded-lg border border-[#E5E7EB] dark:border-[#334155] font-medium"
                   >
                     Sudah Export, Cek Rilis

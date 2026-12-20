@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Subtle inner shadow glow for crisp contrast -->
+    <path
+        android:fillColor="#28020617"
+        android:pathData="M34,31 C34,28.8 35.8,27 38,27 L41,27 C43.2,27 45,28.8 45,31 L45,49 L64,49 L64,34 C64,30.5 66.8,28 70,28 C73.2,28 76,30.5 76,34 L76,77 C76,79.8 73.8,82 71,82 L68,82 C65.8,82 64,80.2 64,78 L64,60 L45,60 L45,78 C45,80.2 43.2,82 41,82 L38,82 C35.8,82 34,80.2 34,78 Z" />
+
+    <!-- Left pillar of stylized H / Harp frame -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M33,28 C33,25.8 34.8,24 37,24 L40,24 C42.2,24 44,25.8 44,28 L44,76 C44,78.2 42.2,80 40,80 L37,80 C34.8,80 33,78.2 33,76 Z" />
+
+    <!-- Right curved pillar of H / Harp soundbox -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M64,32 C64,28.1 67.1,25 71,25 C73.2,25 75,26.8 75,29 L75,76 C75,78.2 73.2,80 71,80 L68,80 C65.8,80 64,78.2 64,76 Z" />
+
+    <!-- Crossbar connecting left & right pillars -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M41,49 L67,49 L67,58 L41,58 Z" />
+
+    <!-- Diagonal harp crest sweep -->
+    <path
+        android:fillColor="#A5F3FC"
+        android:pathData="M44,33 C51,33 57,30 64,26 L64,33 C57,37 51,39 44,39 Z" />
+
+    <!-- Crisp harp string accents -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#BAE6FD"
+        android:strokeWidth="2.2"
+        android:strokeLineCap="round"
+        android:pathData="M50.5,39.5 L50.5,73" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#67E8F9"
+        android:strokeWidth="2.2"
+        android:strokeLineCap="round"
+        android:pathData="M57.5,36 L57.5,73" />
+</vector>

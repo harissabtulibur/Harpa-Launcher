@@ -11,18 +11,19 @@ const COMMANDS = [
     title: '1. Push Project ke GitHub',
     code: `git init
 git add .
-git commit -m "Release: Harpa Launcher v1.0.2"
+git commit -m "Release: Harpa Launcher v1.0.3"
 git branch -M main
 git remote add origin https://github.com/harissabtulibur/Harpa-Launcher.git
 git push -u origin main`,
   },
   {
     id: 'build',
-    title: '2. Build APK Manual (Lokal)',
-    code: `chmod +x gradlew
-./gradlew assembleDebug
+    title: '2. Build Release APK Manual (Lokal)',
+    code: `cd harpa-launcher
+chmod +x gradlew
+./gradlew assembleRelease
 # Lokasi APK hasil build:
-# app/build/outputs/apk/debug/app-debug.apk`,
+# harpa-launcher/app/build/outputs/apk/release/harpalauncher.apk`,
   },
   {
     id: 'json',
@@ -100,7 +101,7 @@ export function SetupGuideView({ onDownloadZip }: SetupGuideViewProps) {
             Cara Jadikan Default Launcher
           </h3>
           <ol className="mt-3 space-y-2.5 text-sm text-[#475569] dark:text-[#CBD5E1] list-decimal list-inside leading-relaxed">
-            <li>Install <span className="font-mono text-xs">app-debug.apk</span> pada perangkat Android 9.0 (API 28) ke atas.</li>
+            <li>Install <span className="font-mono text-xs">harpalauncher.apk</span> pada perangkat Android 9.0 (API 28) ke atas.</li>
             <li>Buka <strong>Harpa Launcher</strong> dan izinkan akses media/kontak (auto-index berjalan otomatis).</li>
             <li>Buka <strong>Settings → Permissions → Set Default Launcher</strong> lalu tekan <strong>Buka Setelan</strong>.</li>
             <li>Pilih <strong>Harpa Launcher</strong> sebagai aplikasi beranda default.</li>
@@ -119,7 +120,8 @@ export function SetupGuideView({ onDownloadZip }: SetupGuideViewProps) {
             push atau pull request ke branch <span className="font-mono text-xs">main</span> /{' '}
             <span className="font-mono text-xs">master</span>. Workflow memasang JDK 17, Android SDK,
             dan Gradle 8.7 untuk membangun serta mengunggah artifact{' '}
-            <span className="font-mono text-xs">harpa-launcher-debug-apk</span> (dan otomatis membuat
+            <span className="font-mono text-xs">harpalauncher-apk</span> (berisi{' '}
+            <span className="font-mono text-xs">harpalauncher.apk</span> release &amp; otomatis membuat
             GitHub Release saat push tag <span className="font-mono text-xs">v*</span>). Saat
             menekan <strong>Cek Update</strong> di aplikasi, export backup wajib dilakukan dulu.
           </p>
@@ -148,7 +150,7 @@ export function SetupGuideView({ onDownloadZip }: SetupGuideViewProps) {
             Tentang Aplikasi
           </h3>
           <div className="text-[#475569] dark:text-[#CBD5E1]"><strong>Nama Aplikasi:</strong> Harpa Launcher</div>
-          <div className="text-[#475569] dark:text-[#CBD5E1]"><strong>Versi:</strong> 1.0.2 (3)</div>
+          <div className="text-[#475569] dark:text-[#CBD5E1]"><strong>Versi:</strong> 1.0.3 (4)</div>
           <div className="text-[#475569] dark:text-[#CBD5E1]"><strong>Author:</strong> harissabtulibur</div>
           <div className="text-[#64748B] text-xs leading-relaxed pt-1">
             Launcher Android ringan dan cepat dengan integrasi File Search, System Setting

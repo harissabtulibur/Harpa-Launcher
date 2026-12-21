@@ -1545,6 +1545,11 @@ class MainActivity : AppCompatActivity() {
         hudActionTargetApp = null
         hudActionTargetFromDock = false
         isInteractingWithHudSliders = false
+        binding.radialHudView.setHudAppearance(
+            currentSettings.hudSizePercent,
+            currentSettings.hudColorMode,
+            AccentColorHelper.getColorInt(currentSettings.accentColor)
+        )
         binding.radialHudView.resetToHomeWedges()
         binding.radialHudView.setOpenedByLongPress(rawX >= 0f && rawY >= 0f)
         isRadialHudOpen = true
@@ -1734,13 +1739,20 @@ class MainActivity : AppCompatActivity() {
                     )
                     renderPageIndicators(binding.desktopViewPager.currentItem, state.pages.size)
                 }
+                val dockLp = binding.dockContainer.layoutParams
+                val targetDockH = dp(if (effectiveMinimal) 82 else 72)
+                if (dockLp != null && dockLp.height != targetDockH) {
+                    dockLp.height = targetDockH
+                    binding.dockContainer.layoutParams = dockLp
+                }
                 dockAdapter.updateData(
                     apps = state.dockApps,
                     iconSizePercent = currentSettings.iconSize,
                     maxVisible = LauncherPreferences.MAX_DOCK_ICONS,
                     showAddSlot = state.dockApps.size < LauncherPreferences.MAX_DOCK_ICONS,
                     ultraMinimalMode = effectiveMinimal,
-                    accentColor = effectiveAccent
+                    accentColor = effectiveAccent,
+                    textModeFontSizeSp = currentSettings.textModeFontSizeSp
                 )
                 searchAdapter.updateConfig(
                     ultraMinimalMode = effectiveMinimal,
@@ -1780,6 +1792,7 @@ class MainActivity : AppCompatActivity() {
                     currentSettings.hiddenApps != settings.hiddenApps
                 val needsDesktopRebuild = needsFullAppReload ||
                     accentChanged ||
+                    currentSettings.textModeFontSizeSp != settings.textModeFontSizeSp ||
                     currentSettings.desktopGrid != settings.desktopGrid ||
                     currentSettings.iconSize != settings.iconSize ||
                     currentSettings.showLabels != settings.showLabels ||
@@ -1793,6 +1806,11 @@ class MainActivity : AppCompatActivity() {
                     currentSettings.dockApps != settings.dockApps
 
                 currentSettings = settings
+                binding.radialHudView.setHudAppearance(
+                    settings.hudSizePercent,
+                    settings.hudColorMode,
+                    AccentColorHelper.getColorInt(settings.accentColor)
+                )
                 applyThemeMode(settings.darkMode)
                 applyLauncherAppearance(settings)
                 pushBadgesToAdapters()
@@ -1983,7 +2001,8 @@ class MainActivity : AppCompatActivity() {
             badgesEnabled = currentSettings.notificationBadgesEnabled && !currentSettings.focusMode,
             ultraMinimalMode = currentSettings.ultraMinimalMode,
             monogramGridMode = false,
-            accentColor = currentSettings.accentColor
+            accentColor = currentSettings.accentColor,
+            textModeFontSizeSp = currentSettings.textModeFontSizeSp
         )
         binding.drawerLayout.drawerAppsRecyclerView.setItemViewCacheSize(
             if (currentSettings.ultraMinimalMode) 28 else 14
@@ -3268,6 +3287,11 @@ class MainActivity : AppCompatActivity() {
             RadialHudView.HudWedge("app_info", "Info", "Info Aplikasi", Color.parseColor("#94A3B8")),
             RadialHudView.HudWedge("app_hide", if (app.isHidden) "Tampil" else "Sembunyi", if (app.isHidden) "Tampilkan" else "Sembunyikan", Color.parseColor("#FB923C")),
             RadialHudView.HudWedge("app_uninstall", "Hapus", "Uninstall", Color.parseColor("#F87171"))
+        )
+        binding.radialHudView.setHudAppearance(
+            currentSettings.hudSizePercent,
+            currentSettings.hudColorMode,
+            AccentColorHelper.getColorInt(currentSettings.accentColor)
         )
         binding.radialHudView.setCustomWedges(actionWedges, app.label, "Tahan & Geser")
         binding.radialHudView.setOpenedByLongPress(true)

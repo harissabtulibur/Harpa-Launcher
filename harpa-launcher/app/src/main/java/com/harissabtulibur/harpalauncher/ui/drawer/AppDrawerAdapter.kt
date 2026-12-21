@@ -24,6 +24,7 @@ class AppDrawerAdapter(
     private var ultraMinimalMode: Boolean = false
     private var monogramGridMode: Boolean = false
     private var accentColor: String = "blue"
+    private var textModeFontSizeSp: Int = 17
     private var badgeCounts: Map<String, Int> = emptyMap()
 
     fun updateConfig(
@@ -33,9 +34,11 @@ class AppDrawerAdapter(
         badgesEnabled: Boolean = this.badgesEnabled,
         ultraMinimalMode: Boolean = this.ultraMinimalMode,
         monogramGridMode: Boolean = false,
-        accentColor: String = this.accentColor
+        accentColor: String = this.accentColor,
+        textModeFontSizeSp: Int = this.textModeFontSizeSp
     ) {
         val clamped = iconSizePercent.coerceIn(80, 140)
+        val clampedTextSp = textModeFontSizeSp.coerceIn(12, 26)
         val cleanAccent = com.harissabtulibur.harpalauncher.util.AccentColorHelper.sanitize(accentColor)
         val changed = this.drawerStyle != style ||
             this.iconSizePercent != clamped ||
@@ -43,7 +46,8 @@ class AppDrawerAdapter(
             this.badgesEnabled != badgesEnabled ||
             this.ultraMinimalMode != ultraMinimalMode ||
             this.monogramGridMode != monogramGridMode ||
-            this.accentColor != cleanAccent
+            this.accentColor != cleanAccent ||
+            this.textModeFontSizeSp != clampedTextSp
         this.drawerStyle = style
         this.iconSizePercent = clamped
         this.showLabels = showLabels
@@ -51,6 +55,7 @@ class AppDrawerAdapter(
         this.ultraMinimalMode = ultraMinimalMode
         this.monogramGridMode = monogramGridMode
         this.accentColor = cleanAccent
+        this.textModeFontSizeSp = clampedTextSp
         if (changed) notifyDataSetChanged()
     }
 
@@ -131,14 +136,14 @@ class AppDrawerAdapter(
             labelView.text = app.label
             val density = itemView.resources.displayMetrics.density
             if (ultraMinimalMode && !monogramGridMode) {
-                labelView.textSize = 17f
+                labelView.textSize = textModeFontSizeSp.toFloat()
                 labelView.setPadding(0, (2 * density).toInt(), 0, (2 * density).toInt())
                 itemView.setPadding((16 * density).toInt(), (10 * density).toInt(), (36 * density).toInt(), (10 * density).toInt())
                 itemView.layoutParams = itemView.layoutParams?.apply {
                     height = ViewGroup.LayoutParams.WRAP_CONTENT
                 }
             } else if (monogramGridMode) {
-                labelView.textSize = 11f
+                labelView.textSize = (textModeFontSizeSp * 0.68f).coerceIn(9f, 15f)
                 labelView.setPadding((2 * density).toInt(), 0, (2 * density).toInt(), 0)
                 itemView.setPadding(0, (8 * density).toInt(), 0, (8 * density).toInt())
                 itemView.layoutParams = itemView.layoutParams?.apply {

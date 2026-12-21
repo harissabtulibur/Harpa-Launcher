@@ -25,9 +25,12 @@ import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
+import android.content.res.ColorStateList
+import com.harissabtulibur.harpalauncher.HarpaLauncherApp
 import com.harissabtulibur.harpalauncher.data.FileCategory
 import com.harissabtulibur.harpalauncher.data.IndexedFileItem
 import com.harissabtulibur.harpalauncher.databinding.ActivityFileViewerBinding
+import com.harissabtulibur.harpalauncher.util.AccentColorHelper
 import com.harissabtulibur.harpalauncher.util.FileActionsHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -54,13 +57,24 @@ class FileViewerActivity : AppCompatActivity() {
     private var baseImageWidthPx: Int = 0
     private var baseImageHeightPx: Int = 0
     private val pptBodyViews = mutableListOf<TextView>()
+    private val pptTitleViews = mutableListOf<TextView>()
     private val tableCellViews = mutableListOf<TextView>()
+    private var tableHeaderRow: TableRow? = null
+    private var accentColorInt: Int = Color.parseColor("#3B82F6")
     private lateinit var scaleGestureDetector: ScaleGestureDetector
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityFileViewerBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        applyAccentTheme()
+        lifecycleScope.launch {
+            val savedAccent = runCatching {
+                (application as HarpaLauncherApp).preferences.getSettings().accentColor
+            }.getOrDefault("blue")
+            accentColorInt = AccentColorHelper.getColorInt(savedAccent)
+            applyAccentTheme()
+        }
 
         currentFile = IndexedFileItem(
             id = intent.getLongExtra(EXTRA_ID, 0L),
@@ -145,6 +159,15 @@ class FileViewerActivity : AppCompatActivity() {
             scaleGestureDetector.onTouchEvent(ev)
         }
         return super.dispatchTouchEvent(ev)
+    }
+
+    private fun applyAccentTheme() {
+        binding.viewerLoading.indeterminateTintList = ColorStateList.valueOf(accentColorInt)
+        binding.btnZoomReset.setTextColor(accentColorInt)
+        binding.btnViewerOpenFolder.setTextColor(Color.WHITE)
+        binding.btnViewerOpenExternal.setTextColor(Color.WHITE)
+        pptTitleViews.forEach { it.setTextColor(accentColorInt) }
+        tableHeaderRow?.setBackgroundColor(accentColorInt)
     }
 
     private fun applyZoom() {
@@ -482,6 +505,7 @@ class FileViewerActivity : AppCompatActivity() {
             val container = binding.viewerTextContainer
             container.removeAllViews()
             pptBodyViews.clear()
+            pptTitleViews.clear()
             val density = resources.displayMetrics.density
             fun dp(v: Int): Int = (v * density).toInt()
             slides.forEach { (num, text) ->
@@ -502,9 +526,10 @@ class FileViewerActivity : AppCompatActivity() {
                     this.text = "Slide $num"
                     textSize = 12f
                     typeface = Typeface.DEFAULT_BOLD
-                    setTextColor(Color.parseColor("#38BDF8"))
+                    setTextColor(accentColorInt)
                     setPadding(0, 0, 0, dp(6))
                 }
+                pptTitleViews.add(title)
                 val body = TextView(this@FileViewerActivity).apply {
                     this.text = text.ifBlank { "(Tanpa teks / hanya gambar)" }
                     textSize = 14f
@@ -578,6 +603,7 @@ class FileViewerActivity : AppCompatActivity() {
         val table = binding.viewerTableLayout
         table.removeAllViews()
         tableCellViews.clear()
+        tableHeaderRow = null
         val density = resources.displayMetrics.density
         fun dp(v: Int): Int = (v * density).toInt()
 
@@ -585,12 +611,13 @@ class FileViewerActivity : AppCompatActivity() {
             val row = TableRow(this).apply {
                 setBackgroundColor(
                     when {
-                        rIdx == 0 -> Color.parseColor("#1D4ED8")
+                        rIdx == 0 -> accentColorInt
                         rIdx % 2 == 0 -> Color.parseColor("#1E293B")
                         else -> Color.parseColor("#0F172A")
                     }
                 )
             }
+            if (rIdx == 0) tableHeaderRow = row
             cols.take(20).forEach { cellText ->
                 val tv = TextView(this).apply {
                     text = cellText

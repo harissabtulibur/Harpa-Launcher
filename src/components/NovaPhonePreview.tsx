@@ -999,7 +999,8 @@ export function NovaPhonePreview({
     const rect = phoneScreenRef.current.getBoundingClientRect();
     const x = clientX - rect.left;
     const y = clientY - rect.top;
-    const wheelSize = 236;
+    const hudScale = Math.min(1.3, Math.max(0.7, (config.hudSize ?? 100) / 100));
+    const wheelSize = Math.round(236 * hudScale);
     const half = wheelSize / 2;
     const cx = hudAnchorRef.current
       ? Math.min(Math.max(hudAnchorRef.current.x, half + 10), 326 - half - 10)
@@ -1010,7 +1011,7 @@ export function NovaPhonePreview({
     const dx = x - cx;
     const dy = y - cy;
     const dist = Math.hypot(dx, dy);
-    if (dist < 40 || dist > half * 1.25) return null;
+    if (dist < Math.round(wheelSize * 0.17) || dist > half * 1.25) return null;
     const wedges = getActiveHudWedges();
     let deg = (Math.atan2(dy, dx) * 180) / Math.PI + 90 + 360 / wedges.length / 2;
     while (deg < 0) deg += 360;
@@ -2437,77 +2438,112 @@ export function NovaPhonePreview({
               {config.dockEnabled && (
                 <div className="px-3">
                   <div className={`px-2 py-2 flex items-center justify-around gap-1 overflow-hidden ${dockBgStyle}`}>
-                    {dockApps.map((app) => (
-                      <button
-                        key={app.packageName}
-                        draggable={config.dockDraggable && !config.lockLayout}
-                        onDragStart={(e) => {
-                          if (!config.dockDraggable || config.lockLayout) return;
-                          setDraggedDockPkg(app.packageName);
-                          e.dataTransfer.setData('text/dock', app.packageName);
-                        }}
-                        onDragOver={(e) => {
-                          if (config.dockDraggable && !config.lockLayout && draggedDockPkg) e.preventDefault();
-                        }}
-                        onDrop={(e) => {
-                          e.preventDefault();
-                          const src = e.dataTransfer.getData('text/dock') || draggedDockPkg;
-                          if (src && src !== app.packageName && config.dockDraggable && !config.lockLayout) {
-                            setDockPkgs((prev) => {
-                              const next = [...prev];
-                              const fromIdx = next.indexOf(src);
-                              const toIdx = next.indexOf(app.packageName);
-                              if (fromIdx === -1 || toIdx === -1) return prev;
-                              next.splice(fromIdx, 1);
-                              next.splice(toIdx, 0, src);
-                              return next;
-                            });
-                            notify('Urutan Dock diperbarui');
-                          }
-                          setDraggedDockPkg(null);
-                        }}
-                        onDragEnd={() => setDraggedDockPkg(null)}
-                        onClick={() => trackAndOpenApp(app)}
-                        onContextMenu={(e) => {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          openAppHud(app, e.clientX, e.clientY);
-                        }}
-                        className={`shrink-0 flex items-center justify-center ${
-                          config.dockDraggable && !config.lockLayout ? 'cursor-grab active:cursor-grabbing' : ''
-                        }`}
-                        title={`${app.label} (${dockApps.length}/7)${config.lockLayout ? ' · Terkunci' : config.dockDraggable ? ' · Drag untuk urutkan' : ''}`}
-                      >
-                        {config.ultraMinimalMode ? (
-                          renderMonogramBox(app.label, dockAutoIconSize, {
-                            badge: renderGreenBadge(unreadBadges[app.packageName] || 0),
-                          })
-                        ) : (
-                          <div
-                            className={`relative ${iconRadiusClass} flex items-center justify-center shadow`}
-                            style={{
-                              backgroundColor: app.color,
-                              width: dockAutoIconSize,
-                              height: dockAutoIconSize,
-                            }}
-                          >
-                            {renderAppIcon(app.iconKey, dockSlotCount >= 7 ? 'w-4 h-4' : 'w-5 h-5')}
-                            {renderGreenBadge(unreadBadges[app.packageName] || 0)}
-                          </div>
-                        )}
-                      </button>
-                    ))}
+                    {dockApps.map((app) => {
+                      const modeTextSize = Math.min(26, Math.max(12, config.textModeFontSize ?? 17));
+                      const dockLabelSize = Math.min(12, Math.max(8, modeTextSize * 0.56));
+                      const monoSize = config.ultraMinimalMode
+                        ? Math.max(28, Math.round(dockAutoIconSize * 0.86))
+                        : dockAutoIconSize;
+                      return (
+                        <button
+                          key={app.packageName}
+                          draggable={config.dockDraggable && !config.lockLayout}
+                          onDragStart={(e) => {
+                            if (!config.dockDraggable || config.lockLayout) return;
+                            setDraggedDockPkg(app.packageName);
+                            e.dataTransfer.setData('text/dock', app.packageName);
+                          }}
+                          onDragOver={(e) => {
+                            if (config.dockDraggable && !config.lockLayout && draggedDockPkg) e.preventDefault();
+                          }}
+                          onDrop={(e) => {
+                            e.preventDefault();
+                            const src = e.dataTransfer.getData('text/dock') || draggedDockPkg;
+                            if (src && src !== app.packageName && config.dockDraggable && !config.lockLayout) {
+                              setDockPkgs((prev) => {
+                                const next = [...prev];
+                                const fromIdx = next.indexOf(src);
+                                const toIdx = next.indexOf(app.packageName);
+                                if (fromIdx === -1 || toIdx === -1) return prev;
+                                next.splice(fromIdx, 1);
+                                next.splice(toIdx, 0, src);
+                                return next;
+                              });
+                              notify('Urutan Dock diperbarui');
+                            }
+                            setDraggedDockPkg(null);
+                          }}
+                          onDragEnd={() => setDraggedDockPkg(null)}
+                          onClick={() => trackAndOpenApp(app)}
+                          onContextMenu={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            openAppHud(app, e.clientX, e.clientY);
+                          }}
+                          className={`${
+                            config.ultraMinimalMode
+                              ? 'flex-1 min-w-0 flex flex-col items-center justify-center gap-0.5'
+                              : 'shrink-0 flex items-center justify-center'
+                          } ${
+                            config.dockDraggable && !config.lockLayout ? 'cursor-grab active:cursor-grabbing' : ''
+                          }`}
+                          title={`${app.label} (${dockApps.length}/7)${config.lockLayout ? ' · Terkunci' : config.dockDraggable ? ' · Drag untuk urutkan' : ''}`}
+                        >
+                          {config.ultraMinimalMode ? (
+                            <>
+                              {renderMonogramBox(app.label, monoSize, {
+                                badge: renderGreenBadge(unreadBadges[app.packageName] || 0),
+                              })}
+                              <span
+                                className="w-full text-center text-white font-medium truncate leading-tight drop-shadow"
+                                style={{ fontSize: `${dockLabelSize}px` }}
+                              >
+                                {app.label}
+                              </span>
+                            </>
+                          ) : (
+                            <div
+                              className={`relative ${iconRadiusClass} flex items-center justify-center shadow`}
+                              style={{
+                                backgroundColor: app.color,
+                                width: dockAutoIconSize,
+                                height: dockAutoIconSize,
+                              }}
+                            >
+                              {renderAppIcon(app.iconKey, dockSlotCount >= 7 ? 'w-4 h-4' : 'w-5 h-5')}
+                              {renderGreenBadge(unreadBadges[app.packageName] || 0)}
+                            </div>
+                          )}
+                        </button>
+                      );
+                    })}
                     {dockApps.length < 7 && (
                       <button
                         onClick={() => setShowPinDockPicker(true)}
-                        className="shrink-0 rounded-xl bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition-colors"
-                        style={{
-                          width: Math.max(28, dockAutoIconSize - 4),
-                          height: Math.max(28, dockAutoIconSize - 4),
-                        }}
+                        className={`${
+                          config.ultraMinimalMode
+                            ? 'flex-1 min-w-0 flex flex-col items-center justify-center gap-0.5'
+                            : 'shrink-0 flex items-center justify-center'
+                        } text-white transition-colors`}
                         title={`Pin aplikasi ke Dock (${dockApps.length}/7)`}
                       >
-                        <Plus className="w-4 h-4" />
+                        <div
+                          className="rounded-xl bg-white/15 hover:bg-white/25 flex items-center justify-center"
+                          style={{
+                            width: Math.max(26, Math.round(dockAutoIconSize * (config.ultraMinimalMode ? 0.86 : 1)) - 4),
+                            height: Math.max(26, Math.round(dockAutoIconSize * (config.ultraMinimalMode ? 0.86 : 1)) - 4),
+                          }}
+                        >
+                          <Plus className="w-4 h-4" />
+                        </div>
+                        {config.ultraMinimalMode && (
+                          <span
+                            className="w-full text-center text-white/75 font-medium truncate leading-tight"
+                            style={{ fontSize: `${Math.min(12, Math.max(8, (config.textModeFontSize ?? 17) * 0.56))}px` }}
+                          >
+                            Tambah
+                          </span>
+                        )}
                       </button>
                     )}
                   </div>
@@ -2519,7 +2555,9 @@ export function NovaPhonePreview({
           {/* GTA 5-STYLE RADIAL HUD (Home + App Long-Press + Contextual Brightness/Volume Sliders) */}
           {showRadialHud && (() => {
             const activeWedges = getActiveHudWedges();
-            const wheelSize = 236;
+            const hudScale = Math.min(1.3, Math.max(0.7, (config.hudSize ?? 100) / 100));
+            const useAccentHud = (config.hudColorMode || 'random') === 'accent';
+            const wheelSize = Math.round(236 * hudScale);
             const half = wheelSize / 2;
             const clampedX = hudAnchor ? Math.min(Math.max(hudAnchor.x, half + 10), 326 - half - 10) : 163;
             const clampedY = hudAnchor ? Math.min(Math.max(hudAnchor.y, half + 32), 674 - half - 32) : 337;
@@ -2631,9 +2669,17 @@ export function NovaPhonePreview({
                         >
                           <path
                             d={describeArcSlice(150, 150, 56, 134, start, end)}
-                            fill={isActive ? wedge.color : 'rgba(30, 41, 59, 0.9)'}
-                            stroke="rgba(255,255,255,0.24)"
-                            strokeWidth={1.5}
+                            fill={
+                              isActive
+                                ? useAccentHud
+                                  ? accentHex
+                                  : wedge.color
+                                : useAccentHud
+                                  ? `${accentHex}2A`
+                                  : 'rgba(30, 41, 59, 0.9)'
+                            }
+                            stroke={useAccentHud ? `${accentHex}99` : 'rgba(255,255,255,0.24)'}
+                            strokeWidth={isActive ? 2.2 : 1.5}
                           />
                           <text
                             x={labelPos.x}
@@ -2654,8 +2700,8 @@ export function NovaPhonePreview({
                       cy={150}
                       r={52}
                       fill="rgba(15, 23, 42, 0.96)"
-                      stroke="rgba(255,255,255,0.26)"
-                      strokeWidth={1.5}
+                      stroke={useAccentHud ? `${accentHex}B3` : 'rgba(255,255,255,0.26)'}
+                      strokeWidth={1.8}
                       className="cursor-pointer"
                       onClick={closeHud}
                     />
@@ -2679,12 +2725,12 @@ export function NovaPhonePreview({
                       }}
                       className="px-3.5 py-1.5 rounded-full bg-white/95 text-[#0F172A] text-[11px] font-semibold shadow-lg flex items-center gap-1.5 hover:bg-white transition-colors"
                     >
-                      <SlidersHorizontal className="w-3.5 h-3.5 text-[#2563EB]" />
+                      <SlidersHorizontal className="w-3.5 h-3.5" style={{ color: accentHex }} />
                       <span>Edit Beranda Cepat</span>
                     </button>
                   )}
-                  <div className="text-[10.5px] text-slate-300 pointer-events-none">
-                    {hudActionApp ? `Menu HUD · ${hudActionApp.label}` : `Geser luar tetap aktif • Ketuk luar untuk tutup`}
+                  <div className="text-[10.5px] text-slate-300 pointer-events-none text-center px-3">
+                    {hudActionApp ? `Menu HUD · ${hudActionApp.label}` : 'Lepas di opsi untuk pilih • Lepas tanpa pilihan untuk tutup'}
                   </div>
                 </div>
               </div>
@@ -2806,7 +2852,12 @@ export function NovaPhonePreview({
                               }}
                               className="w-full px-2 py-2.5 text-left hover:bg-current/10 rounded-md"
                             >
-                              <span className="text-[15px] font-medium tracking-tight truncate block">{app.label}</span>
+                              <span
+                                className="font-medium tracking-tight truncate block"
+                                style={{ fontSize: `${Math.min(26, Math.max(12, config.textModeFontSize ?? 17)) - 2}px` }}
+                              >
+                                {app.label}
+                              </span>
                             </button>
                           );
                         })}
@@ -3680,7 +3731,7 @@ export function NovaPhonePreview({
                             <button
                               key={tile.id}
                               onClick={() => setSettingsCategory(tile.id)}
-                              className="p-2.5 rounded-xl bg-white dark:bg-[#111827] border border-[#E5E7EB] dark:border-[#1E293B] text-left flex flex-col gap-1.5 hover:border-[#2563EB]/50 transition-colors"
+                              className="p-2.5 rounded-xl bg-white dark:bg-[#111827] border border-[#E5E7EB] dark:border-[#1E293B] text-left flex flex-col gap-1.5 hover:border-[#2563EB]/50 hover:bg-slate-50 dark:hover:bg-slate-800/60 active:scale-[0.97] active:bg-slate-100 dark:active:bg-slate-800 transition-all"
                             >
                               <div className="w-7 h-7 rounded-lg bg-[#F1F5F9] dark:bg-[#1E293B] flex items-center justify-center">
                                 {tile.icon}
@@ -3717,7 +3768,7 @@ export function NovaPhonePreview({
                                   else if (tile.id === 'about') setScreen('about');
                                   else setSettingsCategory(tile.id);
                                 }}
-                                className="p-2.5 rounded-xl bg-white dark:bg-[#111827] border border-[#E5E7EB] dark:border-[#1E293B] text-left flex flex-col gap-1.5 hover:border-[#2563EB]/50 transition-colors"
+                                className="p-2.5 rounded-xl bg-white dark:bg-[#111827] border border-[#E5E7EB] dark:border-[#1E293B] text-left flex flex-col gap-1.5 hover:border-[#2563EB]/50 hover:bg-slate-50 dark:hover:bg-slate-800/60 active:scale-[0.97] active:bg-slate-100 dark:active:bg-slate-800 transition-all"
                               >
                                 <div className="w-7 h-7 rounded-lg bg-[#F1F5F9] dark:bg-[#1E293B] flex items-center justify-center">
                                   {tile.icon}
@@ -3814,6 +3865,21 @@ export function NovaPhonePreview({
                             style={{ accentColor: accentHex }}
                           />
                         </label>
+                        <div>
+                          <div className="flex justify-between mb-1">
+                            <span>Ukuran Huruf (Mode Teks)</span>
+                            <span className="tabular-nums font-mono">{config.textModeFontSize ?? 17}sp</span>
+                          </div>
+                          <input
+                            type="range"
+                            min={12}
+                            max={26}
+                            value={config.textModeFontSize ?? 17}
+                            onChange={(e) => onChangeConfig({ ...config, textModeFontSize: Number(e.target.value) })}
+                            className="w-full"
+                            style={{ accentColor: accentHex }}
+                          />
+                        </div>
 
                         <label className="flex items-center justify-between py-1 px-2 rounded-lg bg-[#F6F7F9] dark:bg-[#1E293B]/60">
                           <span className="font-semibold">Auto-Organize Kategori Drawer</span>
@@ -3892,6 +3958,21 @@ export function NovaPhonePreview({
                           <option value="bottom">Bawah (Ibu Jari)</option>
                         </select>
                       </label>
+                      <div>
+                        <div className="flex justify-between mb-1">
+                          <span>Ukuran Huruf (Mode Teks)</span>
+                          <span className="tabular-nums font-mono">{config.textModeFontSize ?? 17}sp</span>
+                        </div>
+                        <input
+                          type="range"
+                          min={12}
+                          max={26}
+                          value={config.textModeFontSize ?? 17}
+                          onChange={(e) => onChangeConfig({ ...config, textModeFontSize: Number(e.target.value) })}
+                          className="w-full"
+                          style={{ accentColor: accentHex }}
+                        />
+                      </div>
                       <button
                         onClick={() => {
                           setVaultPinInput('');
@@ -4030,6 +4111,35 @@ export function NovaPhonePreview({
                             );
                           })}
                         </div>
+                      </div>
+                      <div className="pt-2 border-t border-[#E5E7EB] dark:border-[#1E293B] space-y-2.5">
+                        <div className="text-[10px] font-bold uppercase tracking-wider text-[#64748B]">Menu HUD (Radial)</div>
+                        <div>
+                          <div className="flex justify-between mb-1">
+                            <span>Ukuran HUD</span>
+                            <span className="tabular-nums font-mono">{config.hudSize ?? 100}%</span>
+                          </div>
+                          <input
+                            type="range"
+                            min={70}
+                            max={130}
+                            value={config.hudSize ?? 100}
+                            onChange={(e) => onChangeConfig({ ...config, hudSize: Number(e.target.value) })}
+                            className="w-full"
+                            style={{ accentColor: accentHex }}
+                          />
+                        </div>
+                        <label className="flex items-center justify-between">
+                          <span>Warna Aksen HUD</span>
+                          <select
+                            value={config.hudColorMode || 'random'}
+                            onChange={(e) => onChangeConfig({ ...config, hudColorMode: e.target.value as 'random' | 'accent' })}
+                            className="text-xs px-2 py-1 rounded border border-[#E5E7EB] dark:border-[#1E293B] bg-transparent"
+                          >
+                            <option value="random">Random (Warna-warni)</option>
+                            <option value="accent">Ikuti Warna Aksen</option>
+                          </select>
+                        </label>
                       </div>
                     </section>
                   )}
@@ -5574,16 +5684,16 @@ export function NovaPhonePreview({
                 <div className="px-3 py-2 flex items-center gap-2 bg-[#1E293B]/70 border-b border-white/10">
                   <button
                     onClick={() => notify(`Membuka folder (termasuk Mi File Manager): ${viewerFile.folder}`)}
-                    className="flex-1 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-[11px] font-semibold flex items-center justify-center gap-1.5"
+                    className="flex-1 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 active:scale-[0.98] border border-white/70 text-white text-[11px] font-semibold flex items-center justify-center gap-1.5 transition"
                   >
-                    <FolderOpen className="w-3.5 h-3.5 text-[#FBBF24]" />
+                    <FolderOpen className="w-3.5 h-3.5 text-white" />
                     <span>Buka Folder</span>
                   </button>
                   <button
                     onClick={() => notify(`Chooser App Lain (+ Mi File Manager): ${viewerFile.name}`)}
-                    className="flex-1 py-1.5 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] text-[11px] font-semibold flex items-center justify-center gap-1.5"
+                    className="flex-1 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 active:scale-[0.98] border border-white/70 text-white text-[11px] font-semibold flex items-center justify-center gap-1.5 transition"
                   >
-                    <ExternalLink className="w-3.5 h-3.5" />
+                    <ExternalLink className="w-3.5 h-3.5 text-white" />
                     <span>App Lain</span>
                   </button>
                 </div>
@@ -5631,7 +5741,7 @@ export function NovaPhonePreview({
                   {isImage && (
                     <div className="h-full flex items-center justify-center">
                       <div className="w-full rounded-xl overflow-hidden border border-white/15 bg-slate-800 p-4 text-center space-y-2">
-                        <ImageIcon className="w-16 h-16 mx-auto text-[#38BDF8]" />
+                        <ImageIcon className="w-16 h-16 mx-auto" style={{ color: accentHex }} />
                         <div className="text-xs font-semibold">{viewerFile.name}</div>
                         <div className="text-[10.5px] text-slate-400">Image Viewer (read-only) · {viewerFile.size}</div>
                         <div className="text-[9.5px] text-emerald-300/90">RAM-only · tanpa cache atau penyimpanan lokal</div>
@@ -5642,7 +5752,7 @@ export function NovaPhonePreview({
                     <div className="bg-white text-slate-900 rounded-xl overflow-hidden text-[10.5px]">
                       <table className="w-full border-collapse">
                         <thead>
-                          <tr className="bg-[#16A34A] text-white">
+                          <tr className="text-white" style={{ backgroundColor: accentHex }}>
                             <th className="p-2 border border-white/20 text-left">Item</th>
                             <th className="p-2 border border-white/20 text-right">Qty</th>
                             <th className="p-2 border border-white/20 text-right">Nilai</th>
@@ -5659,7 +5769,7 @@ export function NovaPhonePreview({
                             <td className="p-2 border border-slate-200 text-right tabular-nums">4</td>
                             <td className="p-2 border border-slate-200 text-right tabular-nums">450.000</td>
                           </tr>
-                          <tr className="bg-emerald-50 font-bold">
+                          <tr className="bg-slate-100 font-bold">
                             <td className="p-2 border border-slate-200">Total</td>
                             <td className="p-2 border border-slate-200 text-right tabular-nums">16</td>
                             <td className="p-2 border border-slate-200 text-right tabular-nums">2.850.000</td>
@@ -5671,8 +5781,12 @@ export function NovaPhonePreview({
                   {isPpt && (
                     <div className="space-y-2.5">
                       {[1, 2, 3].map((slide) => (
-                        <div key={slide} className="rounded-xl bg-white text-slate-900 p-3.5 border-l-4 border-[#F97316] shadow">
-                          <div className="text-[10px] font-bold text-[#F97316] mb-1">SLIDE {slide}</div>
+                        <div
+                          key={slide}
+                          className="rounded-xl bg-white text-slate-900 p-3.5 border-l-4 shadow"
+                          style={{ borderLeftColor: accentHex }}
+                        >
+                          <div className="text-[10px] font-bold mb-1" style={{ color: accentHex }}>SLIDE {slide}</div>
                           <div className="text-xs font-bold mb-1">
                             {slide === 1 ? viewerFile.name.replace(/\.[^.]+$/, '') : `Poin Utama ${slide}`}
                           </div>
@@ -5685,7 +5799,7 @@ export function NovaPhonePreview({
                   )}
                   {isDoc && (
                     <div className="bg-white text-slate-900 rounded-xl p-4 space-y-2 shadow">
-                      <div className="text-[10px] uppercase tracking-wider text-[#2563EB] font-bold">DOCX Reader · Read-only</div>
+                      <div className="text-[10px] uppercase tracking-wider font-bold" style={{ color: accentHex }}>DOCX Reader · Read-only</div>
                       <div className="text-sm font-bold">{viewerFile.name.replace(/\.[^.]+$/, '')}</div>
                       <p className="text-[11px] leading-relaxed text-slate-700">
                         Paragraf dokumen diekstrak langsung dari word/document.xml untuk dibaca cepat tanpa meninggalkan launcher.
@@ -5727,7 +5841,8 @@ Isi teks file ditampilkan di sini secara ringan menggunakan monospace viewer.`}
                   </button>
                   <button
                     onClick={() => setViewerZoom(1)}
-                    className="ml-2 px-2.5 h-7 rounded-lg bg-[#38BDF8]/15 text-[#38BDF8] font-semibold text-[10.5px]"
+                    className="ml-2 px-2.5 h-7 rounded-lg font-semibold text-[10.5px]"
+                    style={{ backgroundColor: `${accentHex}26`, color: accentHex }}
                   >
                     Reset
                   </button>

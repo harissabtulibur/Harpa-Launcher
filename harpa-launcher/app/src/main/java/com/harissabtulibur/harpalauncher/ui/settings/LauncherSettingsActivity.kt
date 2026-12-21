@@ -279,6 +279,8 @@ class LauncherSettingsActivity : AppCompatActivity() {
         binding.switchWallpaperScrolling.isChecked = settings.wallpaperScrolling
         binding.switchAddNewApps.isChecked = settings.addNewAppsToHome
         binding.switchUltraMinimalMode.isChecked = settings.ultraMinimalMode
+        binding.seekTextModeFontSize.progress = (settings.textModeFontSizeSp - 12).coerceIn(0, 14)
+        binding.valTextModeFontSize.text = "${settings.textModeFontSizeSp} sp"
         binding.switchAutoOrganizeFolders.isChecked = settings.autoOrganizeFolders
         binding.valAppCategoriesCount.text = if (settings.appCategoryOverrides.isEmpty()) "Auto" else "${settings.appCategoryOverrides.size} diubah"
 
@@ -299,6 +301,9 @@ class LauncherSettingsActivity : AppCompatActivity() {
         val accentOpt = com.harissabtulibur.harpalauncher.util.AccentColorHelper.getOption(settings.accentColor)
         binding.valAccentColor.text = accentOpt.label
         binding.valAccentColor.setTextColor(com.harissabtulibur.harpalauncher.util.AccentColorHelper.getColorInt(settings.accentColor))
+        binding.seekHudSize.progress = (settings.hudSizePercent - 70).coerceIn(0, 60)
+        binding.valHudSize.text = "${settings.hudSizePercent}%"
+        binding.valHudColorMode.text = if (settings.hudColorMode == "accent") "Ikuti Aksen (${accentOpt.label})" else "Random"
         binding.valDarkMode.text = settings.darkMode.replace("_", " ").replaceFirstChar { it.uppercase() }
         binding.valDrawerBg.text = settings.drawerBackground.replaceFirstChar { it.uppercase() }
         binding.valSearchStyle.text = settings.searchBarStyle.replaceFirstChar { it.uppercase() }
@@ -377,6 +382,16 @@ class LauncherSettingsActivity : AppCompatActivity() {
         binding.switchWallpaperScrolling.setOnCheckedChangeListener { _, checked -> save { it.copy(wallpaperScrolling = checked) } }
         binding.switchAddNewApps.setOnCheckedChangeListener { _, checked -> save { it.copy(addNewAppsToHome = checked) } }
         binding.switchUltraMinimalMode.setOnCheckedChangeListener { _, checked -> save { it.copy(ultraMinimalMode = checked) } }
+        binding.seekTextModeFontSize.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                binding.valTextModeFontSize.text = "${12 + progress} sp"
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                val value = (12 + (seekBar?.progress ?: 5)).coerceIn(12, 26)
+                save { it.copy(textModeFontSizeSp = value) }
+            }
+        })
         binding.switchAutoOrganizeFolders.setOnCheckedChangeListener { _, checked -> save { it.copy(autoOrganizeFolders = checked) } }
         binding.rowManageAppCategories.setOnClickListener { showManageAppCategoriesDialog() }
 
@@ -482,6 +497,27 @@ class LauncherSettingsActivity : AppCompatActivity() {
                 .setTitle("Pilih Warna Aksen")
                 .setView(container)
                 .setNegativeButton("Tutup", null)
+                .show()
+        }
+        binding.seekHudSize.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                binding.valHudSize.text = "${70 + progress}%"
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                val value = (70 + (seekBar?.progress ?: 30)).coerceIn(70, 130)
+                save { it.copy(hudSizePercent = value) }
+            }
+        })
+        binding.rowHudColorMode.setOnClickListener {
+            val labels = arrayOf("Random (Warna-warni)", "Ikuti Warna Aksen (Dock & Tampilan)")
+            val values = arrayOf("random", "accent")
+            AlertDialog.Builder(this)
+                .setTitle("Warna Aksen HUD")
+                .setItems(labels) { _, idx ->
+                    save { it.copy(hudColorMode = values[idx]) }
+                }
+                .setNegativeButton("Batal", null)
                 .show()
         }
         binding.rowDarkMode.setOnClickListener {

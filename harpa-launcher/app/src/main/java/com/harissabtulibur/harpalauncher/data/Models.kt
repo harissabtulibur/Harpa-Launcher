@@ -227,6 +227,9 @@ data class LauncherSettings(
     val focusMode: Boolean = false,
     val autoOrganizeFolders: Boolean = false,
     val ultraMinimalMode: Boolean = false,
+    val textModeFontSizeSp: Int = 17,
+    val hudSizePercent: Int = 100,
+    val hudColorMode: String = "random",
     val appCategoryOverrides: Map<String, String> = emptyMap(),
     val accentColor: String = "blue"
 ) {

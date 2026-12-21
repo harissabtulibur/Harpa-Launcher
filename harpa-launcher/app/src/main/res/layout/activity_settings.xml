@@ -47,6 +47,7 @@
                 android:layout_marginEnd="6dp"
                 android:layout_marginBottom="8dp"
                 android:layout_weight="1"
+                android:background="?attr/selectableItemBackground"
                 android:clickable="true"
                 android:focusable="true"
                 android:gravity="center">
@@ -63,6 +64,7 @@
                 android:layout_marginStart="6dp"
                 android:layout_marginBottom="8dp"
                 android:layout_weight="1"
+                android:background="?attr/selectableItemBackground"
                 android:clickable="true"
                 android:focusable="true"
                 android:gravity="center">
@@ -87,6 +89,7 @@
                 android:layout_marginEnd="6dp"
                 android:layout_marginBottom="8dp"
                 android:layout_weight="1"
+                android:background="?attr/selectableItemBackground"
                 android:clickable="true"
                 android:focusable="true"
                 android:gravity="center">
@@ -103,6 +106,7 @@
                 android:layout_marginStart="6dp"
                 android:layout_marginBottom="8dp"
                 android:layout_weight="1"
+                android:background="?attr/selectableItemBackground"
                 android:clickable="true"
                 android:focusable="true"
                 android:gravity="center">
@@ -127,6 +131,7 @@
                 android:layout_marginEnd="6dp"
                 android:layout_marginBottom="8dp"
                 android:layout_weight="1"
+                android:background="?attr/selectableItemBackground"
                 android:clickable="true"
                 android:focusable="true"
                 android:gravity="center">
@@ -143,6 +148,7 @@
                 android:layout_marginStart="6dp"
                 android:layout_marginBottom="8dp"
                 android:layout_weight="1"
+                android:background="?attr/selectableItemBackground"
                 android:clickable="true"
                 android:focusable="true"
                 android:gravity="center">
@@ -167,6 +173,7 @@
                 android:layout_marginEnd="6dp"
                 android:layout_marginBottom="8dp"
                 android:layout_weight="1"
+                android:background="?attr/selectableItemBackground"
                 android:clickable="true"
                 android:focusable="true"
                 android:gravity="center">
@@ -183,6 +190,7 @@
                 android:layout_marginStart="6dp"
                 android:layout_marginBottom="8dp"
                 android:layout_weight="1"
+                android:background="?attr/selectableItemBackground"
                 android:clickable="true"
                 android:focusable="true"
                 android:gravity="center">
@@ -347,6 +355,19 @@
                     <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/switchUltraMinimalMode" android:layout_width="wrap_content" android:layout_height="wrap_content" />
                 </LinearLayout>
 
+                <LinearLayout style="@style/SettingsRowVertical">
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+                        <TextView style="@style/SettingsRowTitle" android:text="Ukuran Huruf (Mode Teks)" />
+                        <TextView android:id="@+id/valTextModeFontSize" style="@style/SettingsRowValue" android:text="17 sp" />
+                    </LinearLayout>
+                    <SeekBar
+                        android:id="@+id/seekTextModeFontSize"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:max="14"
+                        android:progress="5" />
+                </LinearLayout>
+
                 <LinearLayout style="@style/SettingsRow">
                     <TextView style="@style/SettingsRowTitle" android:text="Auto-Organize Folder Kategori (App Drawer)" />
                     <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/switchAutoOrganizeFolders" android:layout_width="wrap_content" android:layout_height="wrap_content" />
@@ -421,6 +442,26 @@
                 <LinearLayout android:id="@+id/rowAccentColor" style="@style/SettingsRow">
                     <TextView style="@style/SettingsRowTitle" android:text="Warna Aksen" />
                     <TextView android:id="@+id/valAccentColor" style="@style/SettingsRowValue" android:text="Biru" />
+                </LinearLayout>
+
+                <TextView style="@style/SettingsSectionHeader" android:text="Menu HUD (Radial)" />
+
+                <LinearLayout style="@style/SettingsRowVertical">
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+                        <TextView style="@style/SettingsRowTitle" android:text="Ukuran HUD" />
+                        <TextView android:id="@+id/valHudSize" style="@style/SettingsRowValue" android:text="100%" />
+                    </LinearLayout>
+                    <SeekBar
+                        android:id="@+id/seekHudSize"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:max="60"
+                        android:progress="30" />
+                </LinearLayout>
+
+                <LinearLayout android:id="@+id/rowHudColorMode" style="@style/SettingsRow">
+                    <TextView style="@style/SettingsRowTitle" android:text="Warna Aksen HUD" />
+                    <TextView android:id="@+id/valHudColorMode" style="@style/SettingsRowValue" android:text="Random" />
                 </LinearLayout>
 
                 <LinearLayout android:id="@+id/rowDarkMode" style="@style/SettingsRow">

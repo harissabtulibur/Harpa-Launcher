@@ -85,6 +85,9 @@ class LauncherPreferences(private val context: Context) {
         val FOCUS_MODE = booleanPreferencesKey("focus_mode")
         val AUTO_ORGANIZE_FOLDERS = booleanPreferencesKey("auto_organize_folders")
         val ULTRA_MINIMAL_MODE = booleanPreferencesKey("ultra_minimal_mode")
+        val TEXT_MODE_FONT_SIZE_SP = intPreferencesKey("text_mode_font_size_sp")
+        val HUD_SIZE_PERCENT = intPreferencesKey("hud_size_percent")
+        val HUD_COLOR_MODE = stringPreferencesKey("hud_color_mode")
         val APP_CATEGORY_OVERRIDES_JSON = stringPreferencesKey("app_category_overrides_json")
         val ACCENT_COLOR = stringPreferencesKey("accent_color")
     }
@@ -153,6 +156,9 @@ class LauncherPreferences(private val context: Context) {
             focusMode = prefs[Keys.FOCUS_MODE] ?: false,
             autoOrganizeFolders = prefs[Keys.AUTO_ORGANIZE_FOLDERS] ?: false,
             ultraMinimalMode = prefs[Keys.ULTRA_MINIMAL_MODE] ?: false,
+            textModeFontSizeSp = (prefs[Keys.TEXT_MODE_FONT_SIZE_SP] ?: 17).coerceIn(12, 26),
+            hudSizePercent = (prefs[Keys.HUD_SIZE_PERCENT] ?: 100).coerceIn(70, 130),
+            hudColorMode = if (prefs[Keys.HUD_COLOR_MODE] == "accent") "accent" else "random",
             appCategoryOverrides = decodeStringMap(prefs[Keys.APP_CATEGORY_OVERRIDES_JSON]),
             accentColor = prefs[Keys.ACCENT_COLOR] ?: "blue"
         )
@@ -182,6 +188,9 @@ class LauncherPreferences(private val context: Context) {
             prefs[Keys.FOCUS_MODE] = settings.focusMode
             prefs[Keys.AUTO_ORGANIZE_FOLDERS] = settings.autoOrganizeFolders
             prefs[Keys.ULTRA_MINIMAL_MODE] = settings.ultraMinimalMode
+            prefs[Keys.TEXT_MODE_FONT_SIZE_SP] = settings.textModeFontSizeSp.coerceIn(12, 26)
+            prefs[Keys.HUD_SIZE_PERCENT] = settings.hudSizePercent.coerceIn(70, 130)
+            prefs[Keys.HUD_COLOR_MODE] = if (settings.hudColorMode == "accent") "accent" else "random"
             prefs[Keys.APP_CATEGORY_OVERRIDES_JSON] = encodeStringMap(settings.appCategoryOverrides)
             prefs[Keys.ACCENT_COLOR] = com.harissabtulibur.harpalauncher.util.AccentColorHelper.sanitize(settings.accentColor)
             prefs[Keys.HOME_CLOCK_OFFSET_X] = settings.homeClockOffsetX

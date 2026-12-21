@@ -90,6 +90,9 @@ class SettingsExportImportManager(private val context: Context) {
             put("focusMode", settings.focusMode)
             put("autoOrganizeFolders", settings.autoOrganizeFolders)
             put("ultraMinimalMode", settings.ultraMinimalMode)
+            put("textModeFontSizeSp", settings.textModeFontSizeSp.coerceIn(12, 26))
+            put("hudSizePercent", settings.hudSizePercent.coerceIn(70, 130))
+            put("hudColorMode", if (settings.hudColorMode == "accent") "accent" else "random")
             put("appCategoryOverrides", catOverridesObj)
             put("accentColor", com.harissabtulibur.harpalauncher.util.AccentColorHelper.sanitize(settings.accentColor))
             put("homeClockOffsetX", settings.homeClockOffsetX)
@@ -278,6 +281,9 @@ class SettingsExportImportManager(private val context: Context) {
             focusMode = json.optBoolean("focusMode", false),
             autoOrganizeFolders = json.optBoolean("autoOrganizeFolders", false),
             ultraMinimalMode = json.optBoolean("ultraMinimalMode", false),
+            textModeFontSizeSp = json.optInt("textModeFontSizeSp", 17).coerceIn(12, 26),
+            hudSizePercent = json.optInt("hudSizePercent", 100).coerceIn(70, 130),
+            hudColorMode = if (json.optString("hudColorMode") == "accent") "accent" else "random",
             appCategoryOverrides = catOverrides,
             accentColor = com.harissabtulibur.harpalauncher.util.AccentColorHelper.sanitize(json.optString("accentColor", "blue")),
             homeClockOffsetX = json.optInt("homeClockOffsetX", 0),

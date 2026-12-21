@@ -22,6 +22,7 @@ class DockAdapter(
     private var showAddSlot: Boolean = true
     private var badgesEnabled: Boolean = true
     private var ultraMinimalMode: Boolean = false
+    private var textModeFontSizeSp: Int = 17
     private var accentColor: String = "blue"
     private var badgeCounts: Map<String, Int> = emptyMap()
 
@@ -31,10 +32,12 @@ class DockAdapter(
         maxVisible: Int,
         showAddSlot: Boolean = true,
         ultraMinimalMode: Boolean = false,
-        accentColor: String = "blue"
+        accentColor: String = "blue",
+        textModeFontSizeSp: Int = 17
     ) {
         val cappedApps = apps.take(MAX_DOCK_ICONS)
         val clampedSize = iconSizePercent.coerceIn(80, 140)
+        val clampedTextSp = textModeFontSizeSp.coerceIn(12, 26)
         val effectiveCap = maxVisible.coerceIn(1, MAX_DOCK_ICONS)
         val nextShowAdd = showAddSlot && cappedApps.size < MAX_DOCK_ICONS
         val cleanAccent = com.harissabtulibur.harpalauncher.util.AccentColorHelper.sanitize(accentColor)
@@ -43,12 +46,14 @@ class DockAdapter(
             this.maxVisible == effectiveCap &&
             this.showAddSlot == nextShowAdd &&
             this.ultraMinimalMode == ultraMinimalMode &&
+            this.textModeFontSizeSp == clampedTextSp &&
             this.accentColor == cleanAccent
         this.apps = cappedApps.toMutableList()
         this.iconSizePercent = clampedSize
         this.maxVisible = effectiveCap
         this.showAddSlot = nextShowAdd
         this.ultraMinimalMode = ultraMinimalMode
+        this.textModeFontSizeSp = clampedTextSp
         this.accentColor = cleanAccent
         if (!samePkgs || !sameCfg) notifyDataSetChanged()
     }
@@ -127,9 +132,10 @@ class DockAdapter(
 
         fun bindApp(app: AppInfo, autoBaseDp: Float) {
             val density = itemView.resources.displayMetrics.density
-            val scaledPx = ((autoBaseDp * iconSizePercent / 100f) * density)
+            val effectiveBase = if (ultraMinimalMode) (autoBaseDp * 0.86f).coerceAtLeast(28f) else autoBaseDp
+            val scaledPx = ((effectiveBase * iconSizePercent / 100f) * density)
                 .toInt()
-                .coerceIn((28 * density).toInt(), (58 * density).toInt())
+                .coerceIn((28 * density).toInt(), ((if (ultraMinimalMode) 48 else 58) * density).toInt())
             if (scaledPx != lastIconPx) {
                 lastIconPx = scaledPx
                 val lp = iconView.layoutParams
@@ -137,7 +143,6 @@ class DockAdapter(
                 lp.height = scaledPx
                 iconView.layoutParams = lp
             }
-            textLabelView.visibility = View.GONE
             iconView.visibility = View.VISIBLE
             iconView.alpha = 1f
             iconView.clearColorFilter()
@@ -147,8 +152,14 @@ class DockAdapter(
                         itemView.context, app.label, accentColor, scaledPx, isFolder = false
                     )
                 )
+                val dockLabelSp = (textModeFontSizeSp * 0.62f).coerceIn(8.5f, 13f)
+                textLabelView.text = app.label
+                textLabelView.textSize = dockLabelSp
+                textLabelView.alpha = 1f
+                textLabelView.visibility = View.VISIBLE
             } else {
                 iconView.setImageDrawable(app.icon)
+                textLabelView.visibility = View.GONE
             }
             bindBadge(app.packageName)
             itemView.contentDescription = app.label
@@ -179,7 +190,15 @@ class DockAdapter(
                 lp.height = sizePx
                 iconView.layoutParams = lp
             }
-            textLabelView.visibility = View.GONE
+            if (ultraMinimalMode) {
+                val dockLabelSp = (textModeFontSizeSp * 0.62f).coerceIn(8.5f, 13f)
+                textLabelView.text = "Tambah"
+                textLabelView.textSize = dockLabelSp
+                textLabelView.alpha = 0.7f
+                textLabelView.visibility = View.VISIBLE
+            } else {
+                textLabelView.visibility = View.GONE
+            }
             iconView.visibility = View.VISIBLE
             iconView.setImageResource(R.drawable.ic_add)
             iconView.alpha = 0.7f

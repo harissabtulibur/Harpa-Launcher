@@ -49,6 +49,9 @@ class RadialHudView @JvmOverloads constructor(
     private var anchorY: Float = -1f
     private var openedByLongPress: Boolean = false
     private var downOutsideWheel: Boolean = false
+    private var hudSizePercent: Int = 100
+    private var hudColorMode: String = "random"
+    private var accentColorInt: Int = Color.parseColor("#3B82F6")
     var onWedgeSelected: ((HudWedge) -> Unit)? = null
     var onDismissRequested: (() -> Unit)? = null
     var onBoundsComputed: ((cx: Float, cy: Float, outerRadius: Float) -> Unit)? = null
@@ -130,6 +133,18 @@ class RadialHudView @JvmOverloads constructor(
         invalidate()
     }
 
+    fun setHudAppearance(sizePercent: Int, colorMode: String, accentColor: Int) {
+        val nextSize = sizePercent.coerceIn(70, 130)
+        val nextMode = if (colorMode == "accent") "accent" else "random"
+        if (hudSizePercent != nextSize || hudColorMode != nextMode || accentColorInt != accentColor) {
+            hudSizePercent = nextSize
+            hudColorMode = nextMode
+            accentColorInt = accentColor
+            lastReportedCx = -1f
+            invalidate()
+        }
+    }
+
     fun setOpenedByLongPress(active: Boolean) {
         openedByLongPress = active
         downOutsideWheel = false
@@ -182,16 +197,14 @@ class RadialHudView @JvmOverloads constructor(
 
             MotionEvent.ACTION_UP -> {
                 val hit = hitTestWedge(localX, localY)
-                val wasOpeningGesture = openedByLongPress
-                val wasOutsideTap = downOutsideWheel
                 openedByLongPress = false
                 downOutsideWheel = false
+                selectedIndex = -1
                 if (hit >= 0) {
                     onWedgeSelected?.invoke(wedges[hit])
-                } else if (!wasOpeningGesture && wasOutsideTap) {
+                } else {
                     onDismissRequested?.invoke()
                 }
-                selectedIndex = -1
                 invalidate()
                 return true
             }
@@ -201,6 +214,7 @@ class RadialHudView @JvmOverloads constructor(
                 downOutsideWheel = false
                 selectedIndex = -1
                 invalidate()
+                onDismissRequested?.invoke()
                 return true
             }
         }
@@ -211,7 +225,9 @@ class RadialHudView @JvmOverloads constructor(
         super.onDraw(canvas)
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bgDimPaint)
 
-        outerRadius = min(width, height) * 0.34f
+        val scale = (hudSizePercent.coerceIn(70, 130) / 100f)
+        val maxSafeRadius = (min(width, height) * 0.44f).coerceAtLeast(1f)
+        outerRadius = (min(width, height) * 0.34f * scale).coerceAtMost(maxSafeRadius)
         innerRadius = outerRadius * 0.42f
 
         val pad = dp(18f)
@@ -238,22 +254,40 @@ class RadialHudView @JvmOverloads constructor(
         wedges.forEachIndexed { index, wedge ->
             val startAngle = startOffset + index * sweep
             val isSelected = index == selectedIndex
+            val effectiveAccent = if (hudColorMode == "accent") accentColorInt else wedge.accentColor
             wedgePaint.color = if (isSelected) {
                 Color.argb(
                     238,
-                    Color.red(wedge.accentColor),
-                    Color.green(wedge.accentColor),
-                    Color.blue(wedge.accentColor)
+                    Color.red(effectiveAccent),
+                    Color.green(effectiveAccent),
+                    Color.blue(effectiveAccent)
+                )
+            } else if (hudColorMode == "accent") {
+                Color.argb(
+                    168,
+                    Color.red(effectiveAccent) / 3,
+                    Color.green(effectiveAccent) / 3,
+                    Color.blue(effectiveAccent) / 3
                 )
             } else {
                 Color.parseColor("#CC1E293B")
             }
 
             canvas.drawArc(outerRect, startAngle, sweep - 2f, true, wedgePaint)
+            if (hudColorMode == "accent" && !isSelected) {
+                strokePaint.color = Color.argb(
+                    115,
+                    Color.red(effectiveAccent),
+                    Color.green(effectiveAccent),
+                    Color.blue(effectiveAccent)
+                )
+            } else {
+                strokePaint.color = Color.parseColor("#44FFFFFF")
+            }
             canvas.drawArc(outerRect, startAngle, sweep - 2f, true, strokePaint)
 
             if (isSelected) {
-                activeRingPaint.color = wedge.accentColor
+                activeRingPaint.color = effectiveAccent
                 canvas.drawArc(outerRect, startAngle, sweep - 2f, false, activeRingPaint)
             }
 
@@ -266,6 +300,11 @@ class RadialHudView @JvmOverloads constructor(
         }
 
         // Inner hub
+        strokePaint.color = if (hudColorMode == "accent") {
+            Color.argb(150, Color.red(accentColorInt), Color.green(accentColorInt), Color.blue(accentColorInt))
+        } else {
+            Color.parseColor("#44FFFFFF")
+        }
         canvas.drawCircle(cx, cy, innerRadius, centerFillPaint)
         canvas.drawCircle(cx, cy, innerRadius, strokePaint)
 
@@ -285,7 +324,7 @@ class RadialHudView @JvmOverloads constructor(
             (cy - outerRadius - dp(12f)).coerceAtLeast(paddingTop + dp(18f))
         }
         canvas.drawText(
-            "Geser luar tetap aktif • Ketuk luar untuk tutup",
+            "Lepas di opsi untuk pilih • Lepas tanpa pilihan untuk tutup",
             width / 2f,
             hintY,
             hintPaint
@@ -321,14 +360,13 @@ class RadialHudView @JvmOverloads constructor(
 
             MotionEvent.ACTION_UP -> {
                 val hit = hitTestWedge(event.x, event.y)
-                val wasOutsideTap = downOutsideWheel
                 downOutsideWheel = false
+                selectedIndex = -1
                 if (hit >= 0) {
                     onWedgeSelected?.invoke(wedges[hit])
-                } else if (wasOutsideTap) {
+                } else {
                     onDismissRequested?.invoke()
                 }
-                selectedIndex = -1
                 invalidate()
                 return true
             }
@@ -337,6 +375,7 @@ class RadialHudView @JvmOverloads constructor(
                 downOutsideWheel = false
                 selectedIndex = -1
                 invalidate()
+                onDismissRequested?.invoke()
                 return true
             }
         }

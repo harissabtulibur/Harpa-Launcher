@@ -528,6 +528,9 @@ export interface LauncherConfig {
   autoOrganizeFolders: boolean;
   customAppCategories: Record<string, Exclude<AppCategory, 'Semua'>>;
   ultraMinimalMode: boolean;
+  textModeFontSize?: number;
+  hudSize?: number;
+  hudColorMode?: 'random' | 'accent';
   quickBrightness: number;
   quickVolume: number;
 }
@@ -679,6 +682,9 @@ export const DEFAULT_LAUNCHER_CONFIG: LauncherConfig = {
   autoOrganizeFolders: false,
   customAppCategories: {},
   ultraMinimalMode: false,
+  textModeFontSize: 17,
+  hudSize: 100,
+  hudColorMode: 'random',
   quickBrightness: 100,
   quickVolume: 70,
 };

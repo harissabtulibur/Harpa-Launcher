@@ -279,8 +279,16 @@ class LauncherSettingsActivity : AppCompatActivity() {
         binding.switchWallpaperScrolling.isChecked = settings.wallpaperScrolling
         binding.switchAddNewApps.isChecked = settings.addNewAppsToHome
         binding.switchUltraMinimalMode.isChecked = settings.ultraMinimalMode
-        binding.seekTextModeFontSize.progress = (settings.textModeFontSizeSp - 12).coerceIn(0, 14)
+        binding.seekTextModeFontSize.progress = (settings.textModeFontSizeSp - 10).coerceIn(0, 90)
         binding.valTextModeFontSize.text = "${settings.textModeFontSizeSp} sp"
+        binding.seekDrawerTextSize.progress = (settings.drawerTextSizeSp - 8).coerceIn(0, 92)
+        binding.valDrawerTextSize.text = "${settings.drawerTextSizeSp} sp"
+        binding.seekDrawerSliderAnimSize.progress = (settings.drawerSliderAnimSizeSp - 10).coerceIn(0, 90)
+        binding.valDrawerSliderAnimSize.text = "${settings.drawerSliderAnimSizeSp} sp"
+        binding.seekDrawerTransparency.progress = settings.drawerTransparencyPercent.coerceIn(0, 100)
+        binding.valDrawerTransparency.text = "${settings.drawerTransparencyPercent}%"
+        binding.seekFolderTransparency.progress = settings.folderTransparencyPercent.coerceIn(0, 100)
+        binding.valFolderTransparency.text = "${settings.folderTransparencyPercent}%"
         binding.switchAutoOrganizeFolders.isChecked = settings.autoOrganizeFolders
         binding.valAppCategoriesCount.text = if (settings.appCategoryOverrides.isEmpty()) "Auto" else "${settings.appCategoryOverrides.size} diubah"
 
@@ -384,12 +392,52 @@ class LauncherSettingsActivity : AppCompatActivity() {
         binding.switchUltraMinimalMode.setOnCheckedChangeListener { _, checked -> save { it.copy(ultraMinimalMode = checked) } }
         binding.seekTextModeFontSize.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                binding.valTextModeFontSize.text = "${12 + progress} sp"
+                binding.valTextModeFontSize.text = "${10 + progress} sp"
             }
             override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
             override fun onStopTrackingTouch(seekBar: SeekBar?) {
-                val value = (12 + (seekBar?.progress ?: 5)).coerceIn(12, 26)
+                val value = (10 + (seekBar?.progress ?: 7)).coerceIn(10, 100)
                 save { it.copy(textModeFontSizeSp = value) }
+            }
+        })
+        binding.seekDrawerTextSize.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                binding.valDrawerTextSize.text = "${8 + progress} sp"
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                val value = (8 + (seekBar?.progress ?: 4)).coerceIn(8, 100)
+                save { it.copy(drawerTextSizeSp = value) }
+            }
+        })
+        binding.seekDrawerSliderAnimSize.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                binding.valDrawerSliderAnimSize.text = "${10 + progress} sp"
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                val value = (10 + (seekBar?.progress ?: 8)).coerceIn(10, 100)
+                save { it.copy(drawerSliderAnimSizeSp = value) }
+            }
+        })
+        binding.seekDrawerTransparency.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                binding.valDrawerTransparency.text = "${progress}%"
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                val value = (seekBar?.progress ?: 20).coerceIn(0, 100)
+                save { it.copy(drawerTransparencyPercent = value) }
+            }
+        })
+        binding.seekFolderTransparency.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                binding.valFolderTransparency.text = "${progress}%"
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                val value = (seekBar?.progress ?: 15).coerceIn(0, 100)
+                save { it.copy(folderTransparencyPercent = value) }
             }
         })
         binding.switchAutoOrganizeFolders.setOnCheckedChangeListener { _, checked -> save { it.copy(autoOrganizeFolders = checked) } }

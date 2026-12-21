@@ -529,6 +529,10 @@ export interface LauncherConfig {
   customAppCategories: Record<string, Exclude<AppCategory, 'Semua'>>;
   ultraMinimalMode: boolean;
   textModeFontSize?: number;
+  drawerTextSize?: number;
+  drawerSliderAnimSize?: number;
+  drawerTransparency?: number;
+  folderTransparency?: number;
   hudSize?: number;
   hudColorMode?: 'random' | 'accent';
   quickBrightness: number;
@@ -683,6 +687,10 @@ export const DEFAULT_LAUNCHER_CONFIG: LauncherConfig = {
   customAppCategories: {},
   ultraMinimalMode: false,
   textModeFontSize: 17,
+  drawerTextSize: 12,
+  drawerSliderAnimSize: 18,
+  drawerTransparency: 20,
+  folderTransparency: 15,
   hudSize: 100,
   hudColorMode: 'random',
   quickBrightness: 100,

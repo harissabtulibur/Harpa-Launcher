@@ -324,7 +324,7 @@ class RadialHudView @JvmOverloads constructor(
             (cy - outerRadius - dp(12f)).coerceAtLeast(paddingTop + dp(18f))
         }
         canvas.drawText(
-            "Lepas di opsi untuk pilih • Lepas tanpa pilihan untuk tutup",
+            "Lepas di opsi/slider • Ketuk luar untuk tutup",
             width / 2f,
             hintY,
             hintPaint

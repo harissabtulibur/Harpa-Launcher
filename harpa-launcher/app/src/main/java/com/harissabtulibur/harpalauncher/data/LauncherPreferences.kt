@@ -86,6 +86,10 @@ class LauncherPreferences(private val context: Context) {
         val AUTO_ORGANIZE_FOLDERS = booleanPreferencesKey("auto_organize_folders")
         val ULTRA_MINIMAL_MODE = booleanPreferencesKey("ultra_minimal_mode")
         val TEXT_MODE_FONT_SIZE_SP = intPreferencesKey("text_mode_font_size_sp")
+        val DRAWER_TEXT_SIZE_SP = intPreferencesKey("drawer_text_size_sp")
+        val DRAWER_SLIDER_ANIM_SIZE_SP = intPreferencesKey("drawer_slider_anim_size_sp")
+        val DRAWER_TRANSPARENCY_PERCENT = intPreferencesKey("drawer_transparency_percent")
+        val FOLDER_TRANSPARENCY_PERCENT = intPreferencesKey("folder_transparency_percent")
         val HUD_SIZE_PERCENT = intPreferencesKey("hud_size_percent")
         val HUD_COLOR_MODE = stringPreferencesKey("hud_color_mode")
         val APP_CATEGORY_OVERRIDES_JSON = stringPreferencesKey("app_category_overrides_json")
@@ -156,7 +160,11 @@ class LauncherPreferences(private val context: Context) {
             focusMode = prefs[Keys.FOCUS_MODE] ?: false,
             autoOrganizeFolders = prefs[Keys.AUTO_ORGANIZE_FOLDERS] ?: false,
             ultraMinimalMode = prefs[Keys.ULTRA_MINIMAL_MODE] ?: false,
-            textModeFontSizeSp = (prefs[Keys.TEXT_MODE_FONT_SIZE_SP] ?: 17).coerceIn(12, 26),
+            textModeFontSizeSp = (prefs[Keys.TEXT_MODE_FONT_SIZE_SP] ?: 17).coerceIn(10, 100),
+            drawerTextSizeSp = (prefs[Keys.DRAWER_TEXT_SIZE_SP] ?: 12).coerceIn(8, 100),
+            drawerSliderAnimSizeSp = (prefs[Keys.DRAWER_SLIDER_ANIM_SIZE_SP] ?: 18).coerceIn(10, 100),
+            drawerTransparencyPercent = (prefs[Keys.DRAWER_TRANSPARENCY_PERCENT] ?: 20).coerceIn(0, 100),
+            folderTransparencyPercent = (prefs[Keys.FOLDER_TRANSPARENCY_PERCENT] ?: 15).coerceIn(0, 100),
             hudSizePercent = (prefs[Keys.HUD_SIZE_PERCENT] ?: 100).coerceIn(70, 130),
             hudColorMode = if (prefs[Keys.HUD_COLOR_MODE] == "accent") "accent" else "random",
             appCategoryOverrides = decodeStringMap(prefs[Keys.APP_CATEGORY_OVERRIDES_JSON]),
@@ -188,7 +196,11 @@ class LauncherPreferences(private val context: Context) {
             prefs[Keys.FOCUS_MODE] = settings.focusMode
             prefs[Keys.AUTO_ORGANIZE_FOLDERS] = settings.autoOrganizeFolders
             prefs[Keys.ULTRA_MINIMAL_MODE] = settings.ultraMinimalMode
-            prefs[Keys.TEXT_MODE_FONT_SIZE_SP] = settings.textModeFontSizeSp.coerceIn(12, 26)
+            prefs[Keys.TEXT_MODE_FONT_SIZE_SP] = settings.textModeFontSizeSp.coerceIn(10, 100)
+            prefs[Keys.DRAWER_TEXT_SIZE_SP] = settings.drawerTextSizeSp.coerceIn(8, 100)
+            prefs[Keys.DRAWER_SLIDER_ANIM_SIZE_SP] = settings.drawerSliderAnimSizeSp.coerceIn(10, 100)
+            prefs[Keys.DRAWER_TRANSPARENCY_PERCENT] = settings.drawerTransparencyPercent.coerceIn(0, 100)
+            prefs[Keys.FOLDER_TRANSPARENCY_PERCENT] = settings.folderTransparencyPercent.coerceIn(0, 100)
             prefs[Keys.HUD_SIZE_PERCENT] = settings.hudSizePercent.coerceIn(70, 130)
             prefs[Keys.HUD_COLOR_MODE] = if (settings.hudColorMode == "accent") "accent" else "random"
             prefs[Keys.APP_CATEGORY_OVERRIDES_JSON] = encodeStringMap(settings.appCategoryOverrides)

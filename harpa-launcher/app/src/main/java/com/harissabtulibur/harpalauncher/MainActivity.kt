@@ -162,6 +162,7 @@ class MainActivity : AppCompatActivity() {
     private var lastSearchHasRealResults = false
     private var hasLoadedSettings = false
     private var isInteractingWithHudSliders = false
+    private var activeFloatingFolderId: String? = null
     private var isDraggingClock = false
     private var isClockEditMode = false
     private var isRecoveringFromBlank = false
@@ -514,6 +515,7 @@ class MainActivity : AppCompatActivity() {
                 if (ev.actionMasked == MotionEvent.ACTION_DOWN && insideCard) {
                     hudPointerLockActive = false
                     isInteractingWithHudSliders = true
+                    binding.radialHudView.clearSelection()
                     return super.dispatchTouchEvent(ev)
                 }
                 if (isInteractingWithHudSliders) {
@@ -522,7 +524,19 @@ class MainActivity : AppCompatActivity() {
                     }
                     return super.dispatchTouchEvent(ev)
                 }
-                if (!hudPointerLockActive && insideCard) {
+                if (insideCard) {
+                    binding.radialHudView.clearSelection()
+                    if (ev.actionMasked == MotionEvent.ACTION_UP) {
+                        // Finger released over slider card: keep HUD open and unlock for direct slider taps
+                        hudPointerLockActive = false
+                        return true
+                    }
+                    if (ev.actionMasked == MotionEvent.ACTION_MOVE) {
+                        return true
+                    }
+                    if (ev.actionMasked == MotionEvent.ACTION_CANCEL) {
+                        return true
+                    }
                     return super.dispatchTouchEvent(ev)
                 }
             }
@@ -1542,6 +1556,7 @@ class MainActivity : AppCompatActivity() {
     private fun openRadialHud(rawX: Float = -1f, rawY: Float = -1f) {
         if (isRadialHudOpen || isDraggingClock || isClockEditMode) return
         if (rawX >= 0f && rawY >= 0f && isTouchInsideClockArea(rawX, rawY)) return
+        if (activeFloatingFolderId != null) closeFloatingFolder()
         hudActionTargetApp = null
         hudActionTargetFromDock = false
         isInteractingWithHudSliders = false
@@ -1705,6 +1720,7 @@ class MainActivity : AppCompatActivity() {
             override fun handleOnBackPressed() {
                 when {
                     isRadialHudOpen -> closeRadialHud()
+                    activeFloatingFolderId != null -> closeFloatingFolder()
                     isSearchOpen -> closeUnifiedSearch()
                     isDrawerOpen -> closeDrawer()
                     else -> {
@@ -1793,6 +1809,10 @@ class MainActivity : AppCompatActivity() {
                 val needsDesktopRebuild = needsFullAppReload ||
                     accentChanged ||
                     currentSettings.textModeFontSizeSp != settings.textModeFontSizeSp ||
+                    currentSettings.drawerTextSizeSp != settings.drawerTextSizeSp ||
+                    currentSettings.drawerSliderAnimSizeSp != settings.drawerSliderAnimSizeSp ||
+                    currentSettings.drawerTransparencyPercent != settings.drawerTransparencyPercent ||
+                    currentSettings.folderTransparencyPercent != settings.folderTransparencyPercent ||
                     currentSettings.desktopGrid != settings.desktopGrid ||
                     currentSettings.iconSize != settings.iconSize ||
                     currentSettings.showLabels != settings.showLabels ||
@@ -2002,7 +2022,8 @@ class MainActivity : AppCompatActivity() {
             ultraMinimalMode = currentSettings.ultraMinimalMode,
             monogramGridMode = false,
             accentColor = currentSettings.accentColor,
-            textModeFontSizeSp = currentSettings.textModeFontSizeSp
+            textModeFontSizeSp = currentSettings.textModeFontSizeSp,
+            drawerTextSizeSp = currentSettings.drawerTextSizeSp
         )
         binding.drawerLayout.drawerAppsRecyclerView.setItemViewCacheSize(
             if (currentSettings.ultraMinimalMode) 28 else 14
@@ -2047,6 +2068,8 @@ class MainActivity : AppCompatActivity() {
         }
         val isTextMode = currentSettings.ultraMinimalMode
         val accentInt = AccentColorHelper.getColorInt(currentSettings.accentColor)
+        val animTargetSp = currentSettings.drawerSliderAnimSizeSp.coerceIn(10, 100).toFloat()
+        val useFloatingBubble = animTargetSp > 24f
         rail.layoutParams = rail.layoutParams?.apply {
             width = dp(if (isTextMode) 30 else 22)
         }
@@ -2085,16 +2108,31 @@ class MainActivity : AppCompatActivity() {
             val letter = letters[idx]
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
+                    if (useFloatingBubble) {
+                        bubble.text = letter
+                        bubble.textSize = animTargetSp
+                        bubble.background = android.graphics.drawable.GradientDrawable().apply {
+                            cornerRadius = dp(18).toFloat()
+                            setColor(Color.argb(230, Color.red(accentInt) / 3, Color.green(accentInt) / 3, Color.blue(accentInt) / 3))
+                            setStroke(dp(2), accentInt)
+                        }
+                        bubble.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+                        val maxY = (binding.drawerLayout.drawerAppsContainer.height - bubble.measuredHeight).coerceAtLeast(0).toFloat()
+                        bubble.translationY = (event.y - bubble.measuredHeight / 2f).coerceIn(0f, maxY)
+                        if (bubble.visibility != View.VISIBLE || bubble.alpha < 1f) {
+                            bubble.visibility = View.VISIBLE
+                            bubble.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(90L).start()
+                        }
+                    }
                     if (letter != lastLetter) {
                         lastLetter = letter
-                        if (isTextMode) {
-                            v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                            // In Mode Text only: smoothly enlarge the single active letter's font size on the rail
-                            railViews.forEachIndexed { rIdx, tv ->
-                                val isActive = rIdx == idx
-                                val targetSp = if (isActive) 18f else 9f
-                                tv.setTextColor(if (isActive) accentInt else Color.parseColor("#CCFFFFFF"))
-                                tv.setTypeface(null, if (isActive) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+                        v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        railViews.forEachIndexed { rIdx, tv ->
+                            val isActive = rIdx == idx
+                            val targetSp = if (isActive && !useFloatingBubble) animTargetSp else 9f
+                            tv.setTextColor(if (isActive) accentInt else Color.parseColor("#CCFFFFFF"))
+                            tv.setTypeface(null, if (isActive) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+                            if (!useFloatingBubble) {
                                 android.animation.ValueAnimator.ofFloat(
                                     tv.textSize / resources.displayMetrics.scaledDensity,
                                     targetSp
@@ -2113,10 +2151,15 @@ class MainActivity : AppCompatActivity() {
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     lastLetter = ""
-                    if (isTextMode) {
-                        railViews.forEach { tv ->
-                            tv.setTextColor(Color.parseColor("#CCFFFFFF"))
-                            tv.setTypeface(null, android.graphics.Typeface.NORMAL)
+                    if (useFloatingBubble && bubble.visibility == View.VISIBLE) {
+                        bubble.animate().alpha(0f).scaleX(0.6f).scaleY(0.6f).setDuration(140L).withEndAction {
+                            bubble.visibility = View.GONE
+                        }.start()
+                    }
+                    railViews.forEach { tv ->
+                        tv.setTextColor(Color.parseColor("#CCFFFFFF"))
+                        tv.setTypeface(null, android.graphics.Typeface.NORMAL)
+                        if (!useFloatingBubble) {
                             android.animation.ValueAnimator.ofFloat(
                                 tv.textSize / resources.displayMetrics.scaledDensity,
                                 9f
@@ -2199,13 +2242,21 @@ class MainActivity : AppCompatActivity() {
         binding.drawerLayout.drawerTabsContainer.visibility =
             if (settings.drawerTabBar) View.VISIBLE else View.GONE
 
-        val bgColor = when (settings.drawerBackground) {
+        val baseDrawerRgb = when (settings.drawerBackground) {
             "putih" -> Color.parseColor("#F8FAFC")
             "hitam" -> Color.parseColor("#0B0F17")
-            "transparan" -> Color.parseColor("#550F172A")
-            else -> Color.parseColor("#CC111827")
+            "transparan" -> Color.parseColor("#0F172A")
+            else -> Color.parseColor("#111827")
         }
+        val drawerAlpha = (((100 - settings.drawerTransparencyPercent.coerceIn(0, 100)) / 100f) * 255f).toInt().coerceIn(0, 255)
+        val bgColor = Color.argb(
+            drawerAlpha,
+            Color.red(baseDrawerRgb),
+            Color.green(baseDrawerRgb),
+            Color.blue(baseDrawerRgb)
+        )
         binding.drawerLayout.root.setBackgroundColor(bgColor)
+        applyFloatingFolderAppearance(settings)
 
         val accentInt = com.harissabtulibur.harpalauncher.util.AccentColorHelper.getColorInt(settings.accentColor)
         val accentTintList = android.content.res.ColorStateList.valueOf(accentInt)
@@ -2214,6 +2265,7 @@ class MainActivity : AppCompatActivity() {
         binding.hudBrightnessSeek.thumbTintList = accentTintList
         binding.hudVolumeSeek.progressTintList = accentTintList
         binding.hudVolumeSeek.thumbTintList = accentTintList
+        binding.btnFloatingFolderSave.setTextColor(accentInt)
         searchAdapter.updateConfig(settings.ultraMinimalMode, settings.accentColor)
     }
 
@@ -2260,6 +2312,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openDrawer() {
+        if (activeFloatingFolderId != null) closeFloatingFolder()
         isDrawerOpen = true
         // Instant toggle (no fade/translate lag on low-RAM phones!)
         binding.desktopTouchOverlay.visibility = View.INVISIBLE
@@ -2668,28 +2721,56 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun showFolderDialog(folder: DesktopFolder, apps: List<AppInfo>) {
-        val dialog = BottomSheetDialog(this)
-        val view = layoutInflater.inflate(R.layout.dialog_folder, null)
-        val titleInput = view.findViewById<EditText>(R.id.folderNameInput)
-        val saveBtn = view.findViewById<View>(R.id.btnSaveFolderName)
-        val rv = view.findViewById<RecyclerView>(R.id.folderAppsRecyclerView)
+    private fun applyFloatingFolderAppearance(settings: LauncherSettings = currentSettings) {
+        val transparency = settings.folderTransparencyPercent.coerceIn(0, 100)
+        val alpha = (((100 - transparency) / 100f) * 255f).toInt().coerceIn(0, 255)
+        val accentInt = AccentColorHelper.getColorInt(settings.accentColor)
+        val cardBg = android.graphics.drawable.GradientDrawable().apply {
+            cornerRadius = dp(22).toFloat()
+            setColor(Color.argb(alpha, 15, 23, 42))
+            setStroke(dp(1), Color.argb(120, Color.red(accentInt), Color.green(accentInt), Color.blue(accentInt)))
+        }
+        binding.floatingFolderCard.background = cardBg
+        val scrimAlpha = (((100 - transparency) / 100f) * 52f).toInt().coerceIn(0, 64)
+        binding.floatingFolderOverlay.setBackgroundColor(Color.argb(scrimAlpha, 0, 0, 0))
+    }
 
+    private fun closeFloatingFolder() {
+        activeFloatingFolderId = null
+        hideKeyboard(binding.floatingFolderNameInput)
+        binding.floatingFolderOverlay.visibility = View.GONE
+    }
+
+    private fun showFolderDialog(folder: DesktopFolder, apps: List<AppInfo>) {
+        activeFloatingFolderId = folder.id
+        applyFloatingFolderAppearance(currentSettings)
+
+        val titleInput = binding.floatingFolderNameInput
+        val rv = binding.floatingFolderAppsRecyclerView
         titleInput.setText(folder.name)
-        saveBtn.setOnClickListener {
+
+        binding.floatingFolderOverlay.setOnClickListener { closeFloatingFolder() }
+        binding.floatingFolderCard.setOnClickListener { /* Consume tap inside floating card */ }
+        binding.btnFloatingFolderClose.setOnClickListener { closeFloatingFolder() }
+        binding.btnFloatingFolderAdd.setOnClickListener {
+            closeFloatingFolder()
+            showAddAppToFolderPicker(folder)
+        }
+        binding.btnFloatingFolderSave.setOnClickListener {
             lifecycleScope.launch {
                 preferences.renameFolder(folder.id, titleInput.text.toString())
                 Toast.makeText(this@MainActivity, "Nama folder disimpan.", Toast.LENGTH_SHORT).show()
+                closeFloatingFolder()
             }
         }
 
         val adapter = AppDrawerAdapter(
             onAppClick = {
-                dialog.dismiss()
+                closeFloatingFolder()
                 launchApp(it)
             },
             onAppLongClick = { app ->
-                dialog.dismiss()
+                closeFloatingFolder()
                 lifecycleScope.launch {
                     preferences.removeAppFromFolder(folder.id, app.packageName)
                     Toast.makeText(this@MainActivity, "${app.label} dikeluarkan dari folder.", Toast.LENGTH_SHORT).show()
@@ -2697,13 +2778,24 @@ class MainActivity : AppCompatActivity() {
             },
             onArrowClick = { showAppInfoShortcutDialog(it) }
         )
-        adapter.updateConfig("vertical", 100, true)
+        adapter.updateConfig(
+            style = "vertical",
+            iconSizePercent = currentSettings.iconSize.coerceIn(80, 115),
+            showLabels = true,
+            badgesEnabled = currentSettings.notificationBadgesEnabled && !currentSettings.focusMode,
+            ultraMinimalMode = currentSettings.ultraMinimalMode,
+            monogramGridMode = currentSettings.ultraMinimalMode,
+            accentColor = currentSettings.accentColor,
+            textModeFontSizeSp = currentSettings.textModeFontSizeSp,
+            drawerTextSizeSp = currentSettings.drawerTextSizeSp.coerceIn(8, 22)
+        )
+        adapter.updateBadges(latestUnreadBadges, currentSettings.notificationBadgesEnabled && !currentSettings.focusMode)
         rv.layoutManager = GridLayoutManager(this, 4)
         rv.adapter = adapter
         adapter.submitList(apps)
 
-        dialog.setContentView(view)
-        dialog.show()
+        binding.floatingFolderOverlay.bringToFront()
+        binding.floatingFolderOverlay.visibility = View.VISIBLE
     }
 
     private fun showActivityDetailDialog(entry: ActivityEntryItem) {

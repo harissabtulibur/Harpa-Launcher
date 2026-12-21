@@ -90,7 +90,11 @@ class SettingsExportImportManager(private val context: Context) {
             put("focusMode", settings.focusMode)
             put("autoOrganizeFolders", settings.autoOrganizeFolders)
             put("ultraMinimalMode", settings.ultraMinimalMode)
-            put("textModeFontSizeSp", settings.textModeFontSizeSp.coerceIn(12, 26))
+            put("textModeFontSizeSp", settings.textModeFontSizeSp.coerceIn(10, 100))
+            put("drawerTextSizeSp", settings.drawerTextSizeSp.coerceIn(8, 100))
+            put("drawerSliderAnimSizeSp", settings.drawerSliderAnimSizeSp.coerceIn(10, 100))
+            put("drawerTransparencyPercent", settings.drawerTransparencyPercent.coerceIn(0, 100))
+            put("folderTransparencyPercent", settings.folderTransparencyPercent.coerceIn(0, 100))
             put("hudSizePercent", settings.hudSizePercent.coerceIn(70, 130))
             put("hudColorMode", if (settings.hudColorMode == "accent") "accent" else "random")
             put("appCategoryOverrides", catOverridesObj)
@@ -281,7 +285,11 @@ class SettingsExportImportManager(private val context: Context) {
             focusMode = json.optBoolean("focusMode", false),
             autoOrganizeFolders = json.optBoolean("autoOrganizeFolders", false),
             ultraMinimalMode = json.optBoolean("ultraMinimalMode", false),
-            textModeFontSizeSp = json.optInt("textModeFontSizeSp", 17).coerceIn(12, 26),
+            textModeFontSizeSp = json.optInt("textModeFontSizeSp", 17).coerceIn(10, 100),
+            drawerTextSizeSp = json.optInt("drawerTextSizeSp", 12).coerceIn(8, 100),
+            drawerSliderAnimSizeSp = json.optInt("drawerSliderAnimSizeSp", 18).coerceIn(10, 100),
+            drawerTransparencyPercent = json.optInt("drawerTransparencyPercent", 20).coerceIn(0, 100),
+            folderTransparencyPercent = json.optInt("folderTransparencyPercent", 15).coerceIn(0, 100),
             hudSizePercent = json.optInt("hudSizePercent", 100).coerceIn(70, 130),
             hudColorMode = if (json.optString("hudColorMode") == "accent") "accent" else "random",
             appCategoryOverrides = catOverrides,

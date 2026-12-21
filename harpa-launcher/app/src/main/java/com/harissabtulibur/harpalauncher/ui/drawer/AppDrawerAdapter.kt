@@ -25,6 +25,7 @@ class AppDrawerAdapter(
     private var monogramGridMode: Boolean = false
     private var accentColor: String = "blue"
     private var textModeFontSizeSp: Int = 17
+    private var drawerTextSizeSp: Int = 12
     private var badgeCounts: Map<String, Int> = emptyMap()
 
     fun updateConfig(
@@ -35,10 +36,12 @@ class AppDrawerAdapter(
         ultraMinimalMode: Boolean = this.ultraMinimalMode,
         monogramGridMode: Boolean = false,
         accentColor: String = this.accentColor,
-        textModeFontSizeSp: Int = this.textModeFontSizeSp
+        textModeFontSizeSp: Int = this.textModeFontSizeSp,
+        drawerTextSizeSp: Int = this.drawerTextSizeSp
     ) {
         val clamped = iconSizePercent.coerceIn(80, 140)
-        val clampedTextSp = textModeFontSizeSp.coerceIn(12, 26)
+        val clampedTextSp = textModeFontSizeSp.coerceIn(10, 100)
+        val clampedDrawerSp = drawerTextSizeSp.coerceIn(8, 100)
         val cleanAccent = com.harissabtulibur.harpalauncher.util.AccentColorHelper.sanitize(accentColor)
         val changed = this.drawerStyle != style ||
             this.iconSizePercent != clamped ||
@@ -47,7 +50,8 @@ class AppDrawerAdapter(
             this.ultraMinimalMode != ultraMinimalMode ||
             this.monogramGridMode != monogramGridMode ||
             this.accentColor != cleanAccent ||
-            this.textModeFontSizeSp != clampedTextSp
+            this.textModeFontSizeSp != clampedTextSp ||
+            this.drawerTextSizeSp != clampedDrawerSp
         this.drawerStyle = style
         this.iconSizePercent = clamped
         this.showLabels = showLabels
@@ -56,6 +60,7 @@ class AppDrawerAdapter(
         this.monogramGridMode = monogramGridMode
         this.accentColor = cleanAccent
         this.textModeFontSizeSp = clampedTextSp
+        this.drawerTextSizeSp = clampedDrawerSp
         if (changed) notifyDataSetChanged()
     }
 
@@ -143,19 +148,19 @@ class AppDrawerAdapter(
                     height = ViewGroup.LayoutParams.WRAP_CONTENT
                 }
             } else if (monogramGridMode) {
-                labelView.textSize = (textModeFontSizeSp * 0.68f).coerceIn(9f, 15f)
+                labelView.textSize = drawerTextSizeSp.coerceIn(8, 100).toFloat()
                 labelView.setPadding((2 * density).toInt(), 0, (2 * density).toInt(), 0)
                 itemView.setPadding(0, (8 * density).toInt(), 0, (8 * density).toInt())
                 itemView.layoutParams = itemView.layoutParams?.apply {
                     height = ViewGroup.LayoutParams.WRAP_CONTENT
                 }
             } else {
-                labelView.textSize = if (drawerStyle == "list") 15f else 11f
+                labelView.textSize = drawerTextSizeSp.toFloat()
                 if (drawerStyle == "list") {
                     labelView.setPadding(0, 0, 0, 0)
-                    itemView.setPadding((12 * density).toInt(), 0, (12 * density).toInt(), 0)
+                    itemView.setPadding((12 * density).toInt(), (6 * density).toInt(), (12 * density).toInt(), (6 * density).toInt())
                     itemView.layoutParams = itemView.layoutParams?.apply {
-                        height = (64 * density).toInt()
+                        height = if (drawerTextSizeSp > 24) ViewGroup.LayoutParams.WRAP_CONTENT else (64 * density).toInt()
                     }
                 } else {
                     labelView.setPadding((2 * density).toInt(), 0, (2 * density).toInt(), 0)

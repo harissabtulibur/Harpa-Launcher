@@ -37,7 +37,7 @@ class DockAdapter(
     ) {
         val cappedApps = apps.take(MAX_DOCK_ICONS)
         val clampedSize = iconSizePercent.coerceIn(80, 140)
-        val clampedTextSp = textModeFontSizeSp.coerceIn(12, 26)
+        val clampedTextSp = textModeFontSizeSp.coerceIn(10, 100)
         val effectiveCap = maxVisible.coerceIn(1, MAX_DOCK_ICONS)
         val nextShowAdd = showAddSlot && cappedApps.size < MAX_DOCK_ICONS
         val cleanAccent = com.harissabtulibur.harpalauncher.util.AccentColorHelper.sanitize(accentColor)

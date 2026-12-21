@@ -507,6 +507,7 @@ export function NovaPhonePreview({
   const [showViewerLocationModal, setShowViewerLocationModal] = useState(false);
   const [activeDrawerBubble, setActiveDrawerBubble] = useState<string | null>(null);
   const drawerBubbleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hudSlidersCardRef = useRef<HTMLDivElement | null>(null);
   const [clockEditMode, setClockEditMode] = useState(false);
   const clockHoldTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const clockResizeRef = useRef<{ startX: number; startY: number; origClock: number; origDate: number } | null>(null);
@@ -698,15 +699,11 @@ export function NovaPhonePreview({
   }, [placedWidgets]);
 
   const scrollDrawerToLetter = (letter: string) => {
-    if (config.ultraMinimalMode) {
-      setActiveDrawerBubble(letter);
-      if (drawerBubbleTimerRef.current) clearTimeout(drawerBubbleTimerRef.current);
-      drawerBubbleTimerRef.current = setTimeout(() => {
-        setActiveDrawerBubble(null);
-      }, 620);
-    } else {
+    setActiveDrawerBubble(letter);
+    if (drawerBubbleTimerRef.current) clearTimeout(drawerBubbleTimerRef.current);
+    drawerBubbleTimerRef.current = setTimeout(() => {
       setActiveDrawerBubble(null);
-    }
+    }, 620);
     const container = drawerScrollRef.current;
     if (!container) return;
     const target = container.querySelector(`[data-letter="${letter}"]`) as HTMLElement | null;
@@ -1643,6 +1640,20 @@ export function NovaPhonePreview({
       longPressTimer.current = null;
     }
     if (hudOpenRef.current) {
+      const sliderRect = hudSlidersCardRef.current?.getBoundingClientRect();
+      const overSliders =
+        sliderRect != null &&
+        e.clientX >= sliderRect.left &&
+        e.clientX <= sliderRect.right &&
+        e.clientY >= sliderRect.top &&
+        e.clientY <= sliderRect.bottom;
+      if (overSliders) {
+        setActiveHudWedge(null);
+        hudActiveWedgeRef.current = null;
+        gestureStartY.current = null;
+        gestureStartX.current = null;
+        return;
+      }
       const hit = hitTestHudClient(e.clientX, e.clientY);
       if (hit) executeHudWedge(hit);
       else closeHud();
@@ -1666,14 +1677,20 @@ export function NovaPhonePreview({
     }
   };
 
-  const drawerBgStyle =
+  const drawerAlpha = Math.max(0, Math.min(1, (100 - (config.drawerTransparency ?? 20)) / 100));
+  const drawerBaseRgb =
     config.drawerBackground === 'putih'
-      ? 'bg-slate-50/96 text-slate-900'
+      ? '248, 250, 252'
       : config.drawerBackground === 'hitam'
-      ? 'bg-[#0B0F17]/98 text-white'
+      ? '11, 15, 23'
       : config.drawerBackground === 'transparan'
-      ? 'bg-[#0F172A]/72 text-white'
-      : 'bg-[#111827]/88 text-white';
+      ? '15, 23, 42'
+      : '17, 24, 39';
+  const drawerBgStyle = config.drawerBackground === 'putih' ? 'text-slate-900' : 'text-white';
+  const drawerBgInlineStyle: React.CSSProperties = {
+    backgroundColor: `rgba(${drawerBaseRgb}, ${drawerAlpha})`,
+    backdropFilter: config.drawerBackground === 'blur' ? 'blur(12px)' : undefined,
+  };
 
   const dockBgStyle =
     config.dockBackground === 'none'
@@ -2572,6 +2589,7 @@ export function NovaPhonePreview({
               >
                 {!hudActionApp && (
                   <div
+                    ref={hudSlidersCardRef}
                     style={{ top: sliderTop }}
                     className="absolute left-5 right-5 rounded-2xl bg-[#0F172A]/95 border border-white/20 px-3.5 py-2.5 shadow-2xl space-y-2 text-white"
                     onClick={(e) => e.stopPropagation()}
@@ -2730,7 +2748,7 @@ export function NovaPhonePreview({
                     </button>
                   )}
                   <div className="text-[10.5px] text-slate-300 pointer-events-none text-center px-3">
-                    {hudActionApp ? `Menu HUD · ${hudActionApp.label}` : 'Lepas di opsi untuk pilih • Lepas tanpa pilihan untuk tutup'}
+                    {hudActionApp ? `Menu HUD · ${hudActionApp.label}` : 'Lepas di opsi/slider • Ketuk luar untuk tutup'}
                   </div>
                 </div>
               </div>
@@ -2741,6 +2759,7 @@ export function NovaPhonePreview({
           {screen === 'drawer' && (
             <div
               className={`absolute inset-0 z-20 pt-9 pb-7 flex flex-col ${drawerBgStyle}`}
+              style={drawerBgInlineStyle}
               onPointerDown={(e) => {
                 const atTop = !drawerScrollRef.current || drawerScrollRef.current.scrollTop <= 0;
                 if (atTop) drawerSwipeStartY.current = e.clientY;
@@ -2853,8 +2872,8 @@ export function NovaPhonePreview({
                               className="w-full px-2 py-2.5 text-left hover:bg-current/10 rounded-md"
                             >
                               <span
-                                className="font-medium tracking-tight truncate block"
-                                style={{ fontSize: `${Math.min(26, Math.max(12, config.textModeFontSize ?? 17)) - 2}px` }}
+                                className="font-medium tracking-tight truncate block leading-tight"
+                                style={{ fontSize: `${Math.min(100, Math.max(10, config.textModeFontSize ?? 17))}px` }}
                               >
                                 {app.label}
                               </span>
@@ -2878,7 +2897,12 @@ export function NovaPhonePreview({
                                 {renderAppIcon(app.iconKey)}
                               </div>
                               <div className="min-w-0">
-                                <div className="text-xs font-medium truncate">{app.label}</div>
+                                <div
+                                  className="font-medium truncate leading-tight"
+                                  style={{ fontSize: `${Math.min(100, Math.max(8, config.drawerTextSize ?? 12))}px` }}
+                                >
+                                  {app.label}
+                                </div>
                                 <div className="text-[10px] opacity-60 truncate">{app.packageName}</div>
                               </div>
                             </button>
@@ -2917,7 +2941,12 @@ export function NovaPhonePreview({
                               {renderGreenBadge(unreadBadges[app.packageName] || 0)}
                             </div>
                             {config.showLabels && (
-                              <span className="text-[10px] leading-tight truncate max-w-full px-0.5">{app.label}</span>
+                              <span
+                                className="leading-tight truncate max-w-full px-0.5"
+                                style={{ fontSize: `${Math.min(100, Math.max(8, config.drawerTextSize ?? 12))}px` }}
+                              >
+                                {app.label}
+                              </span>
                             )}
                           </button>
                         ))}
@@ -2956,42 +2985,58 @@ export function NovaPhonePreview({
                   )}
                 </div>
 
-                {/* A–Z Quick Scroll Index Rail with smooth single-letter enlarged bubble */}
+                {/* A–Z Quick Scroll Index Rail with adjustable animation size (10–100sp) */}
                 {drawerTab === 'APPS' && config.drawerStyle !== 'horizontal' && !drawerQuery.trim() && (() => {
                   const railLetters = Array.from(new Set(drawerAppsFiltered.map((a) => a.label.charAt(0).toUpperCase()))).sort();
+                  const animSize = Math.min(100, Math.max(10, config.drawerSliderAnimSize ?? 18));
+                  const useFloatingBubble = animSize > 24 && activeDrawerBubble !== null;
                   return (
-                    <div
-                      className={`absolute right-0.5 top-2 bottom-2 ${config.ultraMinimalMode ? 'w-7' : 'w-4'} flex flex-col items-center justify-center gap-px z-10 select-none`}
-                      onPointerMove={(e) => {
-                        if (e.buttons !== 1) return;
-                        const el = document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null;
-                        const letter = el?.getAttribute('data-rail-letter');
-                        if (letter) scrollDrawerToLetter(letter);
-                      }}
-                      onPointerLeave={() => {
-                        if (config.ultraMinimalMode) setActiveDrawerBubble(null);
-                      }}
-                    >
-                      {railLetters.map((letter) => {
-                        const isActive = config.ultraMinimalMode && activeDrawerBubble === letter;
-                        return (
-                          <button
-                            key={letter}
-                            data-rail-letter={letter}
-                            onClick={() => scrollDrawerToLetter(letter)}
-                            className="w-full h-3.5 font-bold flex items-center justify-center leading-none transition-all duration-150 ease-out"
-                            style={{
-                              fontSize: isActive ? '17px' : '8.5px',
-                              opacity: isActive ? 1 : 0.65,
-                              color: isActive ? accentHex : undefined,
-                            }}
-                            title={`Loncat ke ${letter}`}
-                          >
-                            {letter}
-                          </button>
-                        );
-                      })}
-                    </div>
+                    <>
+                      {useFloatingBubble && (
+                        <div
+                          className="absolute right-9 top-1/2 -translate-y-1/2 z-20 pointer-events-none px-4 py-2 rounded-2xl border-2 font-extrabold text-white shadow-2xl leading-none transition-all duration-100"
+                          style={{
+                            fontSize: `${animSize}px`,
+                            backgroundColor: `${accentHex}D9`,
+                            borderColor: '#FFFFFFB3',
+                          }}
+                        >
+                          {activeDrawerBubble}
+                        </div>
+                      )}
+                      <div
+                        className={`absolute right-0.5 top-2 bottom-2 ${config.ultraMinimalMode ? 'w-7' : 'w-4'} flex flex-col items-center justify-center gap-px z-10 select-none`}
+                        onPointerMove={(e) => {
+                          if (e.buttons !== 1) return;
+                          const el = document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null;
+                          const letter = el?.getAttribute('data-rail-letter');
+                          if (letter) scrollDrawerToLetter(letter);
+                        }}
+                        onPointerLeave={() => {
+                          setActiveDrawerBubble(null);
+                        }}
+                      >
+                        {railLetters.map((letter) => {
+                          const isActive = activeDrawerBubble === letter;
+                          return (
+                            <button
+                              key={letter}
+                              data-rail-letter={letter}
+                              onClick={() => scrollDrawerToLetter(letter)}
+                              className="w-full h-3.5 font-bold flex items-center justify-center leading-none transition-all duration-150 ease-out"
+                              style={{
+                                fontSize: isActive && animSize <= 24 ? `${animSize}px` : '8.5px',
+                                opacity: isActive ? 1 : 0.65,
+                                color: isActive ? accentHex : undefined,
+                              }}
+                              title={`Loncat ke ${letter}`}
+                            >
+                              {letter}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </>
                   );
                 })()}
               </div>
@@ -3872,10 +3917,25 @@ export function NovaPhonePreview({
                           </div>
                           <input
                             type="range"
-                            min={12}
-                            max={26}
+                            min={10}
+                            max={100}
                             value={config.textModeFontSize ?? 17}
                             onChange={(e) => onChangeConfig({ ...config, textModeFontSize: Number(e.target.value) })}
+                            className="w-full"
+                            style={{ accentColor: accentHex }}
+                          />
+                        </div>
+                        <div>
+                          <div className="flex justify-between mb-1">
+                            <span>Transparansi Folder Home</span>
+                            <span className="tabular-nums font-mono">{config.folderTransparency ?? 15}%</span>
+                          </div>
+                          <input
+                            type="range"
+                            min={0}
+                            max={100}
+                            value={config.folderTransparency ?? 15}
+                            onChange={(e) => onChangeConfig({ ...config, folderTransparency: Number(e.target.value) })}
                             className="w-full"
                             style={{ accentColor: accentHex }}
                           />
@@ -3960,15 +4020,60 @@ export function NovaPhonePreview({
                       </label>
                       <div>
                         <div className="flex justify-between mb-1">
+                          <span>Transparansi App Drawer</span>
+                          <span className="tabular-nums font-mono">{config.drawerTransparency ?? 20}%</span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0}
+                          max={100}
+                          value={config.drawerTransparency ?? 20}
+                          onChange={(e) => onChangeConfig({ ...config, drawerTransparency: Number(e.target.value) })}
+                          className="w-full"
+                          style={{ accentColor: accentHex }}
+                        />
+                      </div>
+                      <div>
+                        <div className="flex justify-between mb-1">
                           <span>Ukuran Huruf (Mode Teks)</span>
                           <span className="tabular-nums font-mono">{config.textModeFontSize ?? 17}sp</span>
                         </div>
                         <input
                           type="range"
-                          min={12}
-                          max={26}
+                          min={10}
+                          max={100}
                           value={config.textModeFontSize ?? 17}
                           onChange={(e) => onChangeConfig({ ...config, textModeFontSize: Number(e.target.value) })}
+                          className="w-full"
+                          style={{ accentColor: accentHex }}
+                        />
+                      </div>
+                      <div>
+                        <div className="flex justify-between mb-1">
+                          <span>Ukuran Huruf App Drawer</span>
+                          <span className="tabular-nums font-mono">{config.drawerTextSize ?? 12}sp</span>
+                        </div>
+                        <input
+                          type="range"
+                          min={8}
+                          max={100}
+                          value={config.drawerTextSize ?? 12}
+                          onChange={(e) => onChangeConfig({ ...config, drawerTextSize: Number(e.target.value) })}
+                          className="w-full"
+                          style={{ accentColor: accentHex }}
+                        />
+                      </div>
+                      <div>
+                        <div className="flex justify-between mb-1">
+                          <span>Animasi Slider A–Z Drawer</span>
+                          <span className="tabular-nums font-mono">{config.drawerSliderAnimSize ?? 18}sp</span>
+                        </div>
+                        <input
+                          type="range"
+                          min={10}
+                          max={100}
+                          value={config.drawerSliderAnimSize ?? 18}
+                          onChange={(e) => onChangeConfig({ ...config, drawerSliderAnimSize: Number(e.target.value) })}
                           className="w-full"
                           style={{ accentColor: accentHex }}
                         />
@@ -4416,59 +4521,85 @@ export function NovaPhonePreview({
             </div>
           )}
 
-          {/* FOLDER POPUP MODAL */}
-          {openFolder && (
-            <div className="absolute inset-0 z-30 bg-black/55 flex items-center justify-center p-4" onClick={() => setOpenFolderId(null)}>
-              <div className="w-full bg-white dark:bg-[#111827] text-[#111827] dark:text-[#F1F5F9] rounded-2xl p-4 space-y-3" onClick={(e) => e.stopPropagation()}>
-                <div className="flex items-center gap-2">
-                  <input
-                    value={folderNameDraft}
-                    onChange={(e) => setFolderNameDraft(e.target.value)}
-                    className="flex-1 text-sm font-bold bg-transparent border-b border-transparent focus:border-[#2563EB] focus:outline-none"
-                  />
-                  <button
-                    onClick={() => {
-                      setFolders((prev) =>
-                        prev.map((f) => (f.id === openFolder.id ? { ...f, name: folderNameDraft.trim() || f.name } : f))
+          {/* FLOATING HOME SCREEN FOLDER (non-popup glass card with transparency) */}
+          {openFolder && (() => {
+            const folderAlpha = Math.max(0, Math.min(1, (100 - (config.folderTransparency ?? 15)) / 100));
+            return (
+              <div
+                className="absolute inset-0 z-30 flex items-center justify-center p-5"
+                style={{ backgroundColor: `rgba(0, 0, 0, ${(folderAlpha * 0.28).toFixed(2)})` }}
+                onClick={() => setOpenFolderId(null)}
+              >
+                <div
+                  className="w-full text-white rounded-3xl p-4 space-y-3 shadow-2xl border backdrop-blur-md"
+                  style={{
+                    backgroundColor: `rgba(15, 23, 42, ${folderAlpha.toFixed(2)})`,
+                    borderColor: `${accentHex}88`,
+                  }}
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <div className="flex items-center gap-2">
+                    <input
+                      value={folderNameDraft}
+                      onChange={(e) => setFolderNameDraft(e.target.value)}
+                      className="flex-1 text-sm font-bold bg-transparent text-white border-b border-transparent focus:outline-none"
+                      style={{ borderBottomColor: `${accentHex}99` }}
+                    />
+                    <button
+                      onClick={() => {
+                        setFolders((prev) =>
+                          prev.map((f) => (f.id === openFolder.id ? { ...f, name: folderNameDraft.trim() || f.name } : f))
+                        );
+                        notify('Nama folder disimpan');
+                      }}
+                      className="text-xs font-semibold px-2 py-1 rounded-lg hover:bg-white/10"
+                      style={{ color: accentHex }}
+                    >
+                      Simpan
+                    </button>
+                    <button
+                      onClick={() => setOpenFolderId(null)}
+                      className="w-7 h-7 rounded-full hover:bg-white/10 flex items-center justify-center text-white/80"
+                      aria-label="Tutup folder"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                  <div className="border-t border-white/15 pt-3 grid grid-cols-4 gap-3">
+                    {openFolder.packageNames.map((pkg) => {
+                      const app = INITIAL_APPS.find((a) => a.packageName === pkg);
+                      if (!app) return null;
+                      return (
+                        <div key={pkg} className="flex flex-col items-center gap-1 relative">
+                          <button
+                            onClick={() => {
+                              trackAndOpenApp(app);
+                              setOpenFolderId(null);
+                            }}
+                            className={`w-11 h-11 ${iconRadiusClass} flex items-center justify-center shadow`}
+                            style={{ backgroundColor: app.color }}
+                          >
+                            {renderAppIcon(app.iconKey)}
+                          </button>
+                          <button
+                            onClick={() => removeAppFromFolder(openFolder.id, pkg)}
+                            className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-slate-900/90 border border-white/30 text-white flex items-center justify-center text-[9px]"
+                            title="Keluarkan dari folder"
+                          >
+                            <X className="w-2.5 h-2.5" />
+                          </button>
+                          <span className="text-[10px] text-white/95 truncate max-w-full">{app.label}</span>
+                        </div>
                       );
-                      notify('Nama folder disimpan');
-                    }}
-                    className="text-xs font-semibold text-[#2563EB]"
-                  >
-                    Simpan
-                  </button>
-                </div>
-                <div className="grid grid-cols-4 gap-3">
-                  {openFolder.packageNames.map((pkg) => {
-                    const app = INITIAL_APPS.find((a) => a.packageName === pkg);
-                    if (!app) return null;
-                    return (
-                      <div key={pkg} className="flex flex-col items-center gap-1 relative">
-                        <button
-                          onClick={() => {
-                            trackAndOpenApp(app);
-                            setOpenFolderId(null);
-                          }}
-                          className={`w-11 h-11 ${iconRadiusClass} flex items-center justify-center shadow`}
-                          style={{ backgroundColor: app.color }}
-                        >
-                          {renderAppIcon(app.iconKey)}
-                        </button>
-                        <button
-                          onClick={() => removeAppFromFolder(openFolder.id, pkg)}
-                          className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-slate-900 text-white flex items-center justify-center text-[9px]"
-                          title="Keluarkan dari folder"
-                        >
-                          <X className="w-2.5 h-2.5" />
-                        </button>
-                        <span className="text-[10px] truncate max-w-full">{app.label}</span>
-                      </div>
-                    );
-                  })}
+                    })}
+                  </div>
+                  <div className="text-[10px] text-center text-white/65 pt-0.5">
+                    Ketuk ikon × untuk keluarkan • Ketuk luar untuk tutup
+                  </div>
                 </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {/* MY APPS GRID POPUP (thumb-reachable bottom / lower / center) */}
           {showMyAppsModal && (

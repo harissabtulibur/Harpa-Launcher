@@ -30,20 +30,30 @@ class RadialHudView @JvmOverloads constructor(
         val accentColor: Int
     )
 
-    private val wedges = listOf(
+    private val defaultHomeWedges = listOf(
         HudWedge("settings", "Pengaturan", "Setelan Launcher", Color.parseColor("#38BDF8")),
         HudWedge("widgets", "Widget", "Daftar Widget", Color.parseColor("#A78BFA")),
         HudWedge("search", "Search", "Cari Cepat", Color.parseColor("#34D399")),
         HudWedge("my_apps", "My Apps", "Grid Popup", Color.parseColor("#FBBF24")),
+        HudWedge("quick_notes", "Notes", "Quick Notes", Color.parseColor("#2DD4BF")),
         HudWedge("wallpaper", "Wallpaper", "Ganti Latar", Color.parseColor("#F472B6")),
         HudWedge("quick_actions", "Actions", "Aksi Cepat", Color.parseColor("#FB923C"))
     )
+
+    private var wedges: List<HudWedge> = defaultHomeWedges
+    private var centerTitle: String = "HUD MENU"
+    private var centerSubtitle: String = "Pilih Opsi"
 
     private var selectedIndex: Int = -1
     private var anchorX: Float = -1f
     private var anchorY: Float = -1f
     var onWedgeSelected: ((HudWedge) -> Unit)? = null
     var onDismissRequested: (() -> Unit)? = null
+    var onBoundsComputed: ((cx: Float, cy: Float, outerRadius: Float) -> Unit)? = null
+
+    private var lastReportedCx: Float = -1f
+    private var lastReportedCy: Float = -1f
+    private var lastReportedRadius: Float = -1f
 
     private val bgDimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.parseColor("#BB070B14")
@@ -67,13 +77,13 @@ class RadialHudView @JvmOverloads constructor(
     }
     private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
-        textSize = sp(11.5f)
+        textSize = sp(11f)
         textAlign = Paint.Align.CENTER
         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
     }
     private val subLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.parseColor("#CBD5E1")
-        textSize = sp(10f)
+        textSize = sp(9.5f)
         textAlign = Paint.Align.CENTER
     }
     private val hintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -88,10 +98,33 @@ class RadialHudView @JvmOverloads constructor(
     private var outerRadius = 0f
     private var innerRadius = 0f
 
+    fun resetToHomeWedges() {
+        wedges = defaultHomeWedges
+        centerTitle = "HUD MENU"
+        centerSubtitle = "Pilih Opsi"
+        selectedIndex = -1
+        lastReportedCx = -1f
+        invalidate()
+    }
+
+    fun setCustomWedges(
+        customWedges: List<HudWedge>,
+        title: String,
+        subtitle: String
+    ) {
+        wedges = customWedges.ifEmpty { defaultHomeWedges }
+        centerTitle = if (title.length > 12) title.take(11) + "…" else title
+        centerSubtitle = if (subtitle.length > 16) subtitle.take(15) + "…" else subtitle
+        selectedIndex = -1
+        lastReportedCx = -1f
+        invalidate()
+    }
+
     fun setAnchorPoint(x: Float, y: Float) {
         anchorX = x
         anchorY = y
         selectedIndex = -1
+        lastReportedCx = -1f
         invalidate()
     }
 
@@ -156,6 +189,13 @@ class RadialHudView @JvmOverloads constructor(
         cx = if (anchorX >= 0f) anchorX.coerceIn(minCx, maxCx) else width / 2f
         cy = if (anchorY >= 0f) anchorY.coerceIn(minCy, maxCy) else height / 2f
 
+        if (cx != lastReportedCx || cy != lastReportedCy || outerRadius != lastReportedRadius) {
+            lastReportedCx = cx
+            lastReportedCy = cy
+            lastReportedRadius = outerRadius
+            onBoundsComputed?.invoke(cx, cy, outerRadius)
+        }
+
         outerRect.set(cx - outerRadius, cy - outerRadius, cx + outerRadius, cy + outerRadius)
 
         val sweep = 360f / wedges.size
@@ -184,7 +224,7 @@ class RadialHudView @JvmOverloads constructor(
             }
 
             val midRad = Math.toRadians((startAngle + sweep / 2f).toDouble())
-            val textR = (outerRadius + innerRadius) * 0.52f
+            val textR = (outerRadius + innerRadius) * 0.54f
             val tx = cx + (cos(midRad) * textR).toFloat()
             val ty = cy + (sin(midRad) * textR).toFloat() + sp(4f)
             labelPaint.color = if (isSelected) Color.parseColor("#0B0F17") else Color.WHITE
@@ -201,13 +241,17 @@ class RadialHudView @JvmOverloads constructor(
             canvas.drawText(current.label, cx, cy - dp(3f), labelPaint)
             canvas.drawText(current.subtitle, cx, cy + dp(13f), subLabelPaint)
         } else {
-            canvas.drawText("HUD MENU", cx, cy - dp(3f), labelPaint)
-            canvas.drawText("Pilih Opsi", cx, cy + dp(13f), subLabelPaint)
+            canvas.drawText(centerTitle, cx, cy - dp(3f), labelPaint)
+            canvas.drawText(centerSubtitle, cx, cy + dp(13f), subLabelPaint)
         }
 
-        val hintY = (cy + outerRadius + dp(26f)).coerceAtMost(height - paddingBottom - dp(12f))
+        val hintY = if (cy >= height / 2f) {
+            (cy + outerRadius + dp(20f)).coerceAtMost(height - paddingBottom - dp(10f))
+        } else {
+            (cy - outerRadius - dp(12f)).coerceAtLeast(paddingTop + dp(18f))
+        }
         canvas.drawText(
-            "Geser langsung & lepas untuk memilih • Ketuk luar tutup",
+            "Geser & lepas untuk memilih • Ketuk luar tutup",
             width / 2f,
             hintY,
             hintPaint

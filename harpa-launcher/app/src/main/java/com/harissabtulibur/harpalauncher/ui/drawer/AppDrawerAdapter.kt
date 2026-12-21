@@ -65,7 +65,7 @@ class AppDrawerAdapter(
     }
 
     override fun getItemViewType(position: Int): Int =
-        if (drawerStyle == "list") VIEW_TYPE_LIST else VIEW_TYPE_GRID
+        if (ultraMinimalMode || drawerStyle == "list") VIEW_TYPE_LIST else VIEW_TYPE_GRID
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): AppViewHolder {
         val layout = if (viewType == VIEW_TYPE_LIST) R.layout.item_app_list else R.layout.item_app_icon
@@ -94,9 +94,10 @@ class AppDrawerAdapter(
         private var lastIconPx: Int = -1
 
         fun bind(app: AppInfo) {
+            val isListLayout = ultraMinimalMode || drawerStyle == "list"
             iconView.setImageDrawable(app.icon)
             iconView.visibility = if (ultraMinimalMode) View.GONE else View.VISIBLE
-            val baseDp = if (drawerStyle == "list") 40 else 48
+            val baseDp = if (isListLayout) 40 else 48
             val scaledPx = ((baseDp * iconSizePercent / 100f) * itemView.resources.displayMetrics.density).toInt()
             if (scaledPx != lastIconPx) {
                 lastIconPx = scaledPx
@@ -107,12 +108,40 @@ class AppDrawerAdapter(
             }
 
             labelView.text = app.label
-            labelView.textSize = if (ultraMinimalMode) 15f else if (drawerStyle == "list") 15f else 11f
+            val density = itemView.resources.displayMetrics.density
+            if (ultraMinimalMode) {
+                labelView.textSize = 17f
+                labelView.setPadding((6 * density).toInt(), (4 * density).toInt(), (6 * density).toInt(), (4 * density).toInt())
+                itemView.setPadding((14 * density).toInt(), (8 * density).toInt(), (14 * density).toInt(), (8 * density).toInt())
+                itemView.layoutParams = itemView.layoutParams?.apply {
+                    height = ViewGroup.LayoutParams.WRAP_CONTENT
+                }
+            } else {
+                labelView.textSize = if (drawerStyle == "list") 15f else 11f
+                if (drawerStyle == "list") {
+                    labelView.setPadding(0, 0, 0, 0)
+                    itemView.setPadding((12 * density).toInt(), 0, (12 * density).toInt(), 0)
+                    itemView.layoutParams = itemView.layoutParams?.apply {
+                        height = (64 * density).toInt()
+                    }
+                } else {
+                    labelView.setPadding((2 * density).toInt(), 0, (2 * density).toInt(), 0)
+                    itemView.setPadding(0, (8 * density).toInt(), 0, (8 * density).toInt())
+                    itemView.layoutParams = itemView.layoutParams?.apply {
+                        height = ViewGroup.LayoutParams.WRAP_CONTENT
+                    }
+                }
+            }
             val labelVis = if (ultraMinimalMode || showLabels || drawerStyle == "list") View.VISIBLE else View.GONE
             if (labelView.visibility != labelVis) labelView.visibility = labelVis
             packageView?.text = app.packageName
             packageView?.visibility = if (ultraMinimalMode) View.GONE else View.VISIBLE
-            bindBadge(app.packageName)
+            arrowView?.visibility = if (ultraMinimalMode) View.GONE else View.VISIBLE
+            if (ultraMinimalMode) {
+                badgeView?.visibility = View.GONE
+            } else {
+                bindBadge(app.packageName)
+            }
 
             itemView.setOnClickListener { onAppClick(app) }
             itemView.setOnLongClickListener {

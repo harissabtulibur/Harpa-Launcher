@@ -11,7 +11,7 @@ object AppConstants {
     const val DESCRIPTION =
         "Launcher Android ringan, cepat, dan hemat RAM dengan pencarian terpadu File Search (Internal, SD Card & USB OTG), Widget Home Screen, System Setting Activity, serta backup/restore layout lengkap."
     const val BACKUP_FILE_NAME = "harpa-launcher-backup.json"
-    const val BACKUP_SCHEMA_VERSION = 2
+    const val BACKUP_SCHEMA_VERSION = 3
 
     val SUPPORTED_FILE_EXTENSIONS = setOf(
         "jpg", "jpeg", "png", "webp", "gif", "heic", "bmp", "svg",

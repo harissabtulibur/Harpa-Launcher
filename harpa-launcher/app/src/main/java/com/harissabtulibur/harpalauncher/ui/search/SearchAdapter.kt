@@ -123,7 +123,7 @@ class SearchAdapter(
                 is SearchResultItem.App -> {
                     icon.setImageDrawable(item.app.icon)
                     title.text = item.app.label
-                    subtitle.text = "${item.app.packageName} · Ketuk: Normal / Split Screen"
+                    subtitle.text = "${item.app.packageName} · Ketuk: Buka · Tahan: Menu HUD"
                     itemView.setOnClickListener { onAppClick(item.app) }
                     arrow.setOnClickListener { onAppArrowClick(item.app) }
                     itemView.setOnLongClickListener {

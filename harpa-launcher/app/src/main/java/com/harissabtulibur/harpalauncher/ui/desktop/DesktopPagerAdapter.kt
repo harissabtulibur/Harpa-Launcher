@@ -78,7 +78,7 @@ class DesktopPagerAdapter(
         this.widgetsByPage = widgetsByPage
         this.showAddPage = showAddPage
         this.lockLayout = lockLayout
-        this.ultraMinimalMode = ultraMinimalMode
+        this.ultraMinimalMode = false
         notifyDataSetChanged()
     }
 

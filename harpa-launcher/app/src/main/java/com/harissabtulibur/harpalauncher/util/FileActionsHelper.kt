@@ -18,6 +18,18 @@ import java.util.Locale
 object FileActionsHelper {
 
     fun openFile(context: Context, item: IndexedFileItem) {
+        if (com.harissabtulibur.harpalauncher.ui.viewer.FileViewerActivity.isSupported(item)) {
+            runCatching {
+                context.startActivity(
+                    com.harissabtulibur.harpalauncher.ui.viewer.FileViewerActivity.createIntent(context, item)
+                )
+                return
+            }
+        }
+        openExternal(context, item)
+    }
+
+    fun openExternal(context: Context, item: IndexedFileItem) {
         val uri = resolveShareableUri(context, item) ?: run {
             Toast.makeText(context, "File tidak ditemukan atau izin penyimpanan belum aktif.", Toast.LENGTH_SHORT).show()
             return
@@ -27,7 +39,7 @@ object FileActionsHelper {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         try {
-            context.startActivity(intent)
+            context.startActivity(Intent.createChooser(intent, "Buka ${item.name} dengan..."))
         } catch (_: ActivityNotFoundException) {
             Toast.makeText(context, "Tidak ada aplikasi untuk membuka .${item.extension}", Toast.LENGTH_SHORT).show()
         } catch (_: SecurityException) {

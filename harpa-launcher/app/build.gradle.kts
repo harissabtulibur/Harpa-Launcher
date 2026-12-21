@@ -117,6 +117,9 @@ dependencies {
     // DataStore Preferences (Settings)
     implementation("androidx.datastore:datastore-preferences:$dataStoreVersion")
 
+    // WorkManager (Periodic background file indexing)
+    implementation("androidx.work:work-runtime-ktx:2.9.1")
+
     // Kotlin Coroutines
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:$coroutinesVersion")
 

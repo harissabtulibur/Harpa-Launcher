@@ -82,6 +82,7 @@ class LauncherPreferences(private val context: Context) {
         val FOCUS_MODE = booleanPreferencesKey("focus_mode")
         val AUTO_ORGANIZE_FOLDERS = booleanPreferencesKey("auto_organize_folders")
         val ULTRA_MINIMAL_MODE = booleanPreferencesKey("ultra_minimal_mode")
+        val APP_CATEGORY_OVERRIDES_JSON = stringPreferencesKey("app_category_overrides_json")
     }
 
     val settingsFlow: Flow<LauncherSettings> = context.launcherDataStore.data.map { prefs ->
@@ -143,7 +144,8 @@ class LauncherPreferences(private val context: Context) {
             lockLayout = prefs[Keys.LOCK_LAYOUT] ?: false,
             focusMode = prefs[Keys.FOCUS_MODE] ?: false,
             autoOrganizeFolders = prefs[Keys.AUTO_ORGANIZE_FOLDERS] ?: false,
-            ultraMinimalMode = prefs[Keys.ULTRA_MINIMAL_MODE] ?: false
+            ultraMinimalMode = prefs[Keys.ULTRA_MINIMAL_MODE] ?: false,
+            appCategoryOverrides = decodeStringMap(prefs[Keys.APP_CATEGORY_OVERRIDES_JSON])
         )
     }
 
@@ -171,6 +173,7 @@ class LauncherPreferences(private val context: Context) {
             prefs[Keys.FOCUS_MODE] = settings.focusMode
             prefs[Keys.AUTO_ORGANIZE_FOLDERS] = settings.autoOrganizeFolders
             prefs[Keys.ULTRA_MINIMAL_MODE] = settings.ultraMinimalMode
+            prefs[Keys.APP_CATEGORY_OVERRIDES_JSON] = encodeStringMap(settings.appCategoryOverrides)
             prefs[Keys.HOME_CLOCK_OFFSET_X] = settings.homeClockOffsetX
             prefs[Keys.HOME_CLOCK_OFFSET_Y] = settings.homeClockOffsetY
             prefs[Keys.MY_APPS_GRID_COLUMNS] = settings.myAppsGridColumns.coerceIn(3, 5)
@@ -221,6 +224,18 @@ class LauncherPreferences(private val context: Context) {
             val updated = current.hiddenApps.toMutableSet()
             if (!updated.add(packageName)) updated.remove(packageName)
             current.copy(hiddenApps = updated)
+        }
+    }
+
+    suspend fun setAppCategory(packageName: String, category: String) {
+        updateSettings { current ->
+            val updated = current.appCategoryOverrides.toMutableMap()
+            if (category.isBlank() || category == "Auto") {
+                updated.remove(packageName)
+            } else {
+                updated[packageName] = category.trim()
+            }
+            current.copy(appCategoryOverrides = updated)
         }
     }
 
@@ -828,6 +843,27 @@ class LauncherPreferences(private val context: Context) {
                 )
             }
         }.getOrDefault(emptyList())
+    }
+
+    private fun encodeStringMap(map: Map<String, String>): String {
+        val obj = JSONObject()
+        map.forEach { (k, v) ->
+            if (k.isNotBlank() && v.isNotBlank()) obj.put(k, v)
+        }
+        return obj.toString()
+    }
+
+    private fun decodeStringMap(raw: String?): Map<String, String> {
+        if (raw.isNullOrBlank()) return emptyMap()
+        return runCatching {
+            val obj = JSONObject(raw)
+            val map = linkedMapOf<String, String>()
+            obj.keys().forEach { key ->
+                val v = obj.optString(key).trim()
+                if (key.isNotBlank() && v.isNotBlank()) map[key] = v
+            }
+            map
+        }.getOrDefault(emptyMap())
     }
 
     companion object {

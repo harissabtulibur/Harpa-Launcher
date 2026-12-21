@@ -315,16 +315,6 @@
                     <TextView style="@style/SettingsRowTitle" android:text="Tambah Ikon Aplikasi Baru ke Home" />
                     <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/switchAddNewApps" android:layout_width="wrap_content" android:layout_height="wrap_content" />
                 </LinearLayout>
-
-                <LinearLayout style="@style/SettingsRow">
-                    <TextView style="@style/SettingsRowTitle" android:text="Mode Teks (Ultra-Minimalist)" />
-                    <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/switchUltraMinimalMode" android:layout_width="wrap_content" android:layout_height="wrap_content" />
-                </LinearLayout>
-
-                <LinearLayout style="@style/SettingsRow">
-                    <TextView style="@style/SettingsRowTitle" android:text="Auto-Organize Folder Kategori" />
-                    <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/switchAutoOrganizeFolders" android:layout_width="wrap_content" android:layout_height="wrap_content" />
-                </LinearLayout>
             </LinearLayout>
 
             <!-- SECTION: APP DRAWER -->
@@ -350,6 +340,21 @@
                 <LinearLayout android:id="@+id/rowDrawerBg" style="@style/SettingsRow">
                     <TextView style="@style/SettingsRowTitle" android:text="Drawer Background" />
                     <TextView android:id="@+id/valDrawerBg" style="@style/SettingsRowValue" android:text="Blur" />
+                </LinearLayout>
+
+                <LinearLayout style="@style/SettingsRow">
+                    <TextView style="@style/SettingsRowTitle" android:text="Mode Teks Ultra-Minimalis (Khusus Drawer)" />
+                    <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/switchUltraMinimalMode" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                </LinearLayout>
+
+                <LinearLayout style="@style/SettingsRow">
+                    <TextView style="@style/SettingsRowTitle" android:text="Auto-Organize Folder Kategori (App Drawer)" />
+                    <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/switchAutoOrganizeFolders" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                </LinearLayout>
+
+                <LinearLayout android:id="@+id/rowManageAppCategories" style="@style/SettingsRow">
+                    <TextView style="@style/SettingsRowTitle" android:text="Edit Kategori Aplikasi (Drawer)" />
+                    <TextView android:id="@+id/valAppCategoriesCount" style="@style/SettingsRowValue" android:text="Auto" />
                 </LinearLayout>
 
                 <LinearLayout style="@style/SettingsRow">

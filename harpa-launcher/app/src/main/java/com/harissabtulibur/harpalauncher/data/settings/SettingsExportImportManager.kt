@@ -8,15 +8,25 @@ import com.harissabtulibur.harpalauncher.data.DesktopFolder
 import com.harissabtulibur.harpalauncher.data.LauncherSettings
 import com.harissabtulibur.harpalauncher.data.PinnedActivityItem
 import com.harissabtulibur.harpalauncher.data.PlacedWidgetItem
+import com.harissabtulibur.harpalauncher.data.db.QuickNoteEntity
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
 
+data class LauncherBackupBundle(
+    val settings: LauncherSettings,
+    val quickNotes: List<QuickNoteEntity> = emptyList(),
+    val hasQuickNotesField: Boolean = false
+)
+
 class SettingsExportImportManager(private val context: Context) {
 
-    fun exportToJsonString(settings: LauncherSettings): String {
+    fun exportToJsonString(
+        settings: LauncherSettings,
+        quickNotes: List<QuickNoteEntity> = emptyList()
+    ): String {
         val foldersArr = JSONArray()
         settings.folders.forEach { f ->
             foldersArr.put(JSONObject().apply {
@@ -46,6 +56,21 @@ class SettingsExportImportManager(private val context: Context) {
             })
         }
 
+        val notesArr = JSONArray()
+        quickNotes.forEach { n ->
+            notesArr.put(JSONObject().apply {
+                put("id", n.id)
+                put("title", n.title)
+                put("content", n.content)
+                put("updatedAt", n.updatedAt)
+            })
+        }
+
+        val catOverridesObj = JSONObject()
+        settings.appCategoryOverrides.forEach { (pkg, cat) ->
+            catOverridesObj.put(pkg, cat)
+        }
+
         val json = JSONObject().apply {
             put("version", AppConstants.BACKUP_SCHEMA_VERSION)
             put("appName", AppConstants.APP_NAME)
@@ -65,6 +90,7 @@ class SettingsExportImportManager(private val context: Context) {
             put("focusMode", settings.focusMode)
             put("autoOrganizeFolders", settings.autoOrganizeFolders)
             put("ultraMinimalMode", settings.ultraMinimalMode)
+            put("appCategoryOverrides", catOverridesObj)
             put("homeClockOffsetX", settings.homeClockOffsetX)
             put("homeClockOffsetY", settings.homeClockOffsetY)
             put("myAppsGridColumns", settings.myAppsGridColumns)
@@ -121,12 +147,17 @@ class SettingsExportImportManager(private val context: Context) {
             put("folders", foldersArr)
             put("hudQuickApps", JSONArray(settings.hudQuickApps))
             put("customSearchKeywords", customKwArr)
+            put("quickNotes", notesArr)
         }
         return json.toString(2)
     }
 
-    fun writeSettingsToUri(uri: Uri, settings: LauncherSettings): Result<Unit> = runCatching {
-        val content = exportToJsonString(settings)
+    fun writeSettingsToUri(
+        uri: Uri,
+        settings: LauncherSettings,
+        quickNotes: List<QuickNoteEntity> = emptyList()
+    ): Result<Unit> = runCatching {
+        val content = exportToJsonString(settings, quickNotes)
         context.contentResolver.openOutputStream(uri)?.use { stream ->
             OutputStreamWriter(stream, Charsets.UTF_8).use { writer ->
                 writer.write(content)
@@ -136,13 +167,19 @@ class SettingsExportImportManager(private val context: Context) {
     }
 
     fun readSettingsFromUri(uri: Uri): Result<LauncherSettings> = runCatching {
+        readBackupBundleFromUri(uri).getOrThrow().settings
+    }
+
+    fun readBackupBundleFromUri(uri: Uri): Result<LauncherBackupBundle> = runCatching {
         val raw = context.contentResolver.openInputStream(uri)?.use { stream ->
             BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { it.readText() }
         } ?: error("Tidak dapat membaca file JSON.")
-        parseJson(raw)
+        parseBackupBundle(raw)
     }
 
-    fun parseJson(raw: String): LauncherSettings {
+    fun parseJson(raw: String): LauncherSettings = parseBackupBundle(raw).settings
+
+    fun parseBackupBundle(raw: String): LauncherBackupBundle {
         val json = JSONObject(raw)
         if (!json.has("version")) {
             error("Format JSON tidak valid: field 'version' tidak ditemukan.")
@@ -198,11 +235,33 @@ class SettingsExportImportManager(private val context: Context) {
             placementsMap[key] = placementsObj.optInt(key, 0)
         }
 
+        val catOverrides = mutableMapOf<String, String>()
+        val catOverridesObj = json.optJSONObject("appCategoryOverrides")
+        catOverridesObj?.keys()?.forEach { pkg ->
+            val cat = catOverridesObj.optString(pkg).trim()
+            if (pkg.isNotBlank() && cat.isNotBlank()) catOverrides[pkg] = cat
+        }
+
+        val hasNotes = json.has("quickNotes")
+        val notesArr = json.optJSONArray("quickNotes") ?: JSONArray()
+        val notes = (0 until notesArr.length()).mapNotNull { i ->
+            val obj = notesArr.optJSONObject(i) ?: return@mapNotNull null
+            val title = obj.optString("title").trim()
+            val content = obj.optString("content")
+            if (title.isBlank() && content.isBlank()) null
+            else QuickNoteEntity(
+                id = obj.optLong("id", 0L),
+                title = title.ifBlank { "Catatan Tanpa Judul" },
+                content = content,
+                updatedAt = obj.optLong("updatedAt", System.currentTimeMillis())
+            )
+        }
+
         val rawSearchStyle = json.optString("searchBarStyle", "pill")
         val popupPos = json.optString("myAppsPopupPosition", "bottom")
         val validPopupPos = if (popupPos in setOf("bottom", "lower", "center")) popupPos else "bottom"
 
-        return LauncherSettings(
+        val parsedSettings = LauncherSettings(
             desktopGrid = sanitizedGrid,
             snapToGrid = json.optBoolean("snapToGrid", true),
             iconSize = json.optInt("iconSize", 100).coerceIn(80, 140),
@@ -218,6 +277,7 @@ class SettingsExportImportManager(private val context: Context) {
             focusMode = json.optBoolean("focusMode", false),
             autoOrganizeFolders = json.optBoolean("autoOrganizeFolders", false),
             ultraMinimalMode = json.optBoolean("ultraMinimalMode", false),
+            appCategoryOverrides = catOverrides,
             homeClockOffsetX = json.optInt("homeClockOffsetX", 0),
             homeClockOffsetY = json.optInt("homeClockOffsetY", 0),
             myAppsGridColumns = json.optInt("myAppsGridColumns", 4).coerceIn(3, 5),
@@ -277,6 +337,12 @@ class SettingsExportImportManager(private val context: Context) {
             folders = folders,
             hudQuickApps = json.optStringArray("hudQuickApps"),
             customSearchKeywords = customKeywords
+        )
+
+        return LauncherBackupBundle(
+            settings = parsedSettings,
+            quickNotes = notes,
+            hasQuickNotesField = hasNotes
         )
     }
 

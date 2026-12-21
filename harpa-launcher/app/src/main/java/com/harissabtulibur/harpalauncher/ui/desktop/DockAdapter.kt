@@ -44,7 +44,7 @@ class DockAdapter(
         this.iconSizePercent = clampedSize
         this.maxVisible = effectiveCap
         this.showAddSlot = nextShowAdd
-        this.ultraMinimalMode = ultraMinimalMode
+        this.ultraMinimalMode = false
         if (!samePkgs || !sameCfg) notifyDataSetChanged()
     }
 

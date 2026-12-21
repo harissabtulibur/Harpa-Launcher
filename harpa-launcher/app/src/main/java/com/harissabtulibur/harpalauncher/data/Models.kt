@@ -226,7 +226,8 @@ data class LauncherSettings(
     val lockLayout: Boolean = false,
     val focusMode: Boolean = false,
     val autoOrganizeFolders: Boolean = false,
-    val ultraMinimalMode: Boolean = false
+    val ultraMinimalMode: Boolean = false,
+    val appCategoryOverrides: Map<String, String> = emptyMap()
 ) {
     val desktopColumns: Int
         get() = desktopGrid.substringBefore("x").toIntOrNull()?.coerceIn(4, 6) ?: 5

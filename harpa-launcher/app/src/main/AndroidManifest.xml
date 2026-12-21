@@ -103,6 +103,23 @@
             android:parentActivityName=".MainActivity"
             android:theme="@style/Theme.HarisLauncher.Settings" />
 
+        <!-- Built-in Read-Only File Viewer Activity -->
+        <activity
+            android:name=".ui.viewer.FileViewerActivity"
+            android:exported="false"
+            android:label="Harpa Viewer"
+            android:parentActivityName=".MainActivity"
+            android:theme="@style/Theme.HarisLauncher.Settings" />
+
+        <!-- Quick Notes Activity (Notepad++-inspired local Room CRUD) -->
+        <activity
+            android:name=".ui.notes.QuickNotesActivity"
+            android:exported="false"
+            android:label="Quick Notes"
+            android:parentActivityName=".MainActivity"
+            android:theme="@style/Theme.HarisLauncher.Settings"
+            android:windowSoftInputMode="adjustResize" />
+
         <!-- FileProvider for opening and sharing indexed files safely -->
         <provider
             android:name="androidx.core.content.FileProvider"

@@ -13,13 +13,16 @@ import androidx.core.graphics.drawable.toBitmap
 
 object IconShapeHelper {
 
-    // Ultra-light bounded icon cache (~2.5 MB max, capped at 1/28 heap) for silky scroll on low-RAM phones
-    private val maxCacheBytes = ((Runtime.getRuntime().maxMemory() / 28L).toInt())
-        .coerceIn(1 * 1024 * 1024, 5 * 1024 * 1024 / 2)
+    // Bounded in-memory LRU caches sized proportionally to heap so icons stay hot without reloading from PackageManager
+    private val maxCacheBytes = ((Runtime.getRuntime().maxMemory() / 12L).toInt())
+        .coerceIn(4 * 1024 * 1024, 16 * 1024 * 1024)
 
-    private val iconCache = object : LruCache<String, Bitmap>(maxCacheBytes) {
+    private val bitmapCache = object : LruCache<String, Bitmap>(maxCacheBytes) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
     }
+
+    // Raw drawable cache (used for "system" theme and fast lookups across Home/Drawer/Dock/Search)
+    private val rawDrawableCache = LruCache<String, Drawable>(240)
 
     fun getCachedOrLoad(
         context: Context,
@@ -27,15 +30,28 @@ object IconShapeHelper {
         cacheKey: String,
         loader: () -> Drawable
     ): Drawable {
-        if (shape != "system") {
-            val fullKey = "$shape:$cacheKey"
-            iconCache.get(fullKey)?.let { cached ->
-                if (!cached.isRecycled) {
-                    return BitmapDrawable(context.resources, cached)
-                }
+        val fullKey = "$shape:$cacheKey"
+        if (shape == "system") {
+            rawDrawableCache.get(fullKey)?.let { return it }
+            val loaded = loader()
+            rawDrawableCache.put(fullKey, loaded)
+            return loaded
+        }
+        bitmapCache.get(fullKey)?.let { cached ->
+            if (!cached.isRecycled) {
+                return BitmapDrawable(context.resources, cached)
             }
         }
         return applyShape(context, loader(), shape, cacheKey)
+    }
+
+    fun getCachedOnly(context: Context, shape: String, cacheKey: String): Drawable? {
+        val fullKey = "$shape:$cacheKey"
+        if (shape == "system") {
+            return rawDrawableCache.get(fullKey)
+        }
+        val bmp = bitmapCache.get(fullKey) ?: return null
+        return if (!bmp.isRecycled) BitmapDrawable(context.resources, bmp) else null
     }
 
     fun applyShape(
@@ -44,18 +60,22 @@ object IconShapeHelper {
         shape: String,
         cacheKey: String? = null
     ): Drawable {
-        if (shape == "system") return source
+        if (shape == "system") {
+            if (!cacheKey.isNullOrBlank()) {
+                rawDrawableCache.put("$shape:$cacheKey", source)
+            }
+            return source
+        }
         val fullKey = if (!cacheKey.isNullOrBlank()) "$shape:$cacheKey" else null
         if (fullKey != null) {
-            iconCache.get(fullKey)?.let { cached ->
+            bitmapCache.get(fullKey)?.let { cached ->
                 if (!cached.isRecycled) {
                     return BitmapDrawable(context.resources, cached)
                 }
             }
         }
 
-        // Compact icon bitmaps (max 84px) cut launcher RAM and GPU upload time dramatically
-        val sizePx = (44 * context.resources.displayMetrics.density).toInt().coerceIn(60, 84)
+        val sizePx = (48 * context.resources.displayMetrics.density).toInt().coerceIn(72, 112)
         val rawBitmap = source.toBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
         val output = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(output)
@@ -77,16 +97,18 @@ object IconShapeHelper {
         }
 
         if (fullKey != null) {
-            iconCache.put(fullKey, output)
+            bitmapCache.put(fullKey, output)
         }
         return BitmapDrawable(context.resources, output)
     }
 
     fun trimCache() {
-        iconCache.trimToSize(maxCacheBytes / 2)
+        bitmapCache.trimToSize(maxCacheBytes / 2)
+        rawDrawableCache.trimToSize(100)
     }
 
     fun clearCache() {
-        iconCache.evictAll()
+        bitmapCache.evictAll()
+        rawDrawableCache.evictAll()
     }
 }

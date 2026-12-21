@@ -83,6 +83,7 @@ import com.harissabtulibur.harpalauncher.data.SearchFilter
 import com.harissabtulibur.harpalauncher.data.SearchResultItem
 import com.harissabtulibur.harpalauncher.data.WidgetInfoItem
 import com.harissabtulibur.harpalauncher.data.contacts.ContactSearchRepository
+import com.harissabtulibur.harpalauncher.data.indexer.FileIndexWorker
 import com.harissabtulibur.harpalauncher.data.indexer.FileIndexer
 import com.harissabtulibur.harpalauncher.data.system.ActivityLauncherRepository
 import com.harissabtulibur.harpalauncher.data.system.SystemSettingMap
@@ -92,18 +93,23 @@ import com.harissabtulibur.harpalauncher.system.NovaActionManager
 import com.harissabtulibur.harpalauncher.system.PackageChangeReceiver
 import com.harissabtulibur.harpalauncher.system.PermissionHelper
 import com.harissabtulibur.harpalauncher.system.SystemTelemetryMonitor
+import com.harissabtulibur.harpalauncher.ui.LauncherHomeViewModel
 import com.harissabtulibur.harpalauncher.ui.desktop.DesktopPagerAdapter
 import com.harissabtulibur.harpalauncher.ui.desktop.DockAdapter
 import com.harissabtulibur.harpalauncher.ui.drawer.AppDrawerAdapter
 import com.harissabtulibur.harpalauncher.ui.drawer.WidgetsAdapter
 import com.harissabtulibur.harpalauncher.ui.help.HelpActivity
+import com.harissabtulibur.harpalauncher.ui.hud.RadialHudView
+import com.harissabtulibur.harpalauncher.ui.notes.QuickNotesActivity
 import com.harissabtulibur.harpalauncher.ui.search.SearchAdapter
 import com.harissabtulibur.harpalauncher.ui.settings.LauncherSettingsActivity
+import com.harissabtulibur.harpalauncher.util.AppCategoryHelper
 import com.harissabtulibur.harpalauncher.util.FileActionsHelper
 import com.harissabtulibur.harpalauncher.util.IconShapeHelper
 import com.harissabtulibur.harpalauncher.util.FuzzySearchHelper
 import com.harissabtulibur.harpalauncher.util.QuickCalcHelper
 import com.harissabtulibur.harpalauncher.util.QuickConvertHelper
+import androidx.lifecycle.ViewModelProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -123,6 +129,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var telemetryMonitor: SystemTelemetryMonitor
     private lateinit var fileIndexer: FileIndexer
     private lateinit var novaActionManager: NovaActionManager
+    private lateinit var homeViewModel: LauncherHomeViewModel
 
     private lateinit var desktopAdapter: DesktopPagerAdapter
     private lateinit var dockAdapter: DockAdapter
@@ -135,9 +142,15 @@ class MainActivity : AppCompatActivity() {
     private var allWidgets: List<WidgetInfoItem> = emptyList()
     private var activeFilter: SearchFilter = SearchFilter.ALL
     private var activeDrawerTab: String = "apps"
+    private var activeDrawerCategory: String = "Semua"
     private var isDrawerOpen = false
     private var isSearchOpen = false
     private var isRadialHudOpen = false
+    private var hudActionTargetApp: AppInfo? = null
+    private var hudActionTargetFromDock: Boolean = false
+    private var hudPointerLockActive: Boolean = false
+    private var lastTouchRawX: Float = -1f
+    private var lastTouchRawY: Float = -1f
     private var searchJob: Job? = null
     private var activeSearchCommand: String? = null
     private var isUpdatingSearchInput = false
@@ -252,21 +265,28 @@ class MainActivity : AppCompatActivity() {
 
         appWidgetManager = AppWidgetManager.getInstance(this)
         appWidgetHost = AppWidgetHost(this, APPWIDGET_HOST_ID)
+        homeViewModel = ViewModelProvider(this)[LauncherHomeViewModel::class.java]
 
+        // Render cached ViewModel apps & placeholder grid immediately so Home never flashes blank
+        allInstalledApps = homeViewModel.cachedApps
         setupAdapters()
         setupDockDragReorder()
         setupDraggableClock()
         setupSearchBarAndFilters()
         setupDrawerControls()
         setupRadialHud()
+        setupHudSliders()
         setupGestures()
         setupBackNavigation()
+        observeHomeViewModel()
         observeSettings()
         observeTelemetryAndNotifications()
         observePackageChanges()
         updateHomeClock()
 
         requestInitialPermissionsIfNeeded()
+        // Schedule non-blocking periodic file indexing via WorkManager (never blocks onCreate/onResume!)
+        FileIndexWorker.schedulePeriodic(this)
         lifecycleScope.launch { activityRepository.ensureIndexedInBackground() }
     }
 
@@ -295,16 +315,13 @@ class MainActivity : AppCompatActivity() {
         scheduleNextClockTick()
         telemetryMonitor.start()
         autoIndexOnFirstPermissionGrant()
+        // Never relaunch heavy FileIndexer synchronously in onResume — delegate strictly to WorkManager!
         if (currentSettings.fileSearchEnabled) {
-            fileIndexer.registerObserver(currentSettings.indexedFolders, currentSettings.safStorageTreeUris)
-            lifecycleScope.launch {
-                val count = runCatching { fileIndexer.getIndexedCount() }.getOrDefault(0)
-                val hasRemovableMounted = FileIndexer.getConnectedStorageVolumes(this@MainActivity).any { it.isRemovable && it.isMounted }
-                val remCount = if (hasRemovableMounted) runCatching { fileIndexer.getRemovableIndexedCount() }.getOrDefault(0) else -1
-                if (count == 0 || (hasRemovableMounted && remCount == 0)) {
-                    fileIndexer.indexAllMedia(currentSettings.indexedFolders, currentSettings.safStorageTreeUris)
-                }
-            }
+            FileIndexWorker.schedulePeriodic(this)
+        }
+        // Only reload if ViewModel has no cached apps yet (instant resume after Clear Recent / switching apps!)
+        if (homeViewModel.cachedApps.isEmpty()) {
+            homeViewModel.loadAppsIfNeeded(currentSettings, force = false)
         }
         recoverFromBlankIfNeeded()
     }
@@ -362,7 +379,7 @@ class MainActivity : AppCompatActivity() {
         val dockEmpty = currentSettings.dockEnabled &&
             (binding.dockRecyclerView.adapter == null ||
                 (currentSettings.dockApps.isNotEmpty() && dockAdapter.itemCount == 0))
-        val appsEmpty = allInstalledApps.isEmpty()
+        val appsEmpty = allInstalledApps.isEmpty() && homeViewModel.cachedApps.isEmpty()
 
         if (pagerEmpty || dockEmpty || appsEmpty) {
             isRecoveringFromBlank = true
@@ -372,27 +389,25 @@ class MainActivity : AppCompatActivity() {
             if (binding.dockRecyclerView.adapter == null) {
                 binding.dockRecyclerView.adapter = dockAdapter
             }
-            if (currentSettings.performanceMode == "light" || currentSettings.loadingIndicatorMode == "popup") {
-                showLoadingPopup("Memulihkan Layar Utama", "Memuat ulang ikon Home & Dock...")
+            // Show instant placeholder grid immediately while ViewModel loads real icons off the main thread
+            if (desktopAdapter.itemCount == 0) {
+                val pageSize = (currentSettings.desktopColumns * currentSettings.desktopRows).coerceAtLeast(16)
+                val placeholderPage = (0 until pageSize).map { DesktopItem.EmptySlot(it) }
+                desktopAdapter.updateData(
+                    pages = listOf(placeholderPage),
+                    columns = currentSettings.desktopColumns,
+                    rows = currentSettings.desktopRows,
+                    iconSizePercent = currentSettings.iconSize,
+                    showLabels = currentSettings.showLabels,
+                    snapToGrid = currentSettings.snapToGrid,
+                    widgetsByPage = emptyMap(),
+                    showAddPage = false,
+                    lockLayout = currentSettings.lockLayout,
+                    ultraMinimalMode = false
+                )
             }
-            lifecycleScope.launch {
-                try {
-                    val loaded = runCatching {
-                        appRepository.loadInstalledApps(
-                            hiddenPackages = currentSettings.hiddenApps,
-                            homePackages = currentSettings.homeApps.toSet(),
-                            iconTheme = currentSettings.iconTheme
-                        )
-                    }.getOrDefault(emptyList()).map { app ->
-                        app.copy(launchCount = currentSettings.launchCounts[app.packageName] ?: 0)
-                    }
-                    allInstalledApps = loaded
-                    rebuildDesktopAndDock()
-                } finally {
-                    hideLoadingPopup()
-                    isRecoveringFromBlank = false
-                }
-            }
+            homeViewModel.loadAppsIfNeeded(currentSettings, force = appsEmpty)
+            isRecoveringFromBlank = false
         }
     }
 
@@ -422,7 +437,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        lastTouchRawX = ev.rawX
+        lastTouchRawY = ev.rawY
         if (isRadialHudOpen) {
+            // Allow interactive sliding on Brightness & Volume card without closing HUD
+            if (binding.hudSlidersCard.visibility == View.VISIBLE &&
+                isTouchInsideView(binding.hudSlidersCard, ev.rawX, ev.rawY)
+            ) {
+                hudPointerLockActive = false
+                return super.dispatchTouchEvent(ev)
+            }
             return binding.radialHudView.handleForwardedTouch(ev.rawX, ev.rawY, ev.actionMasked)
         }
         if (isDraggingClock) {
@@ -646,7 +670,10 @@ class MainActivity : AppCompatActivity() {
                     ContactSearchRepository.openPresetKeywordAction(this, smart.targetType, smart.query)
                 }
             },
-            onAppClick = { app -> showLaunchModeDialog(app) },
+            onAppClick = { app ->
+                closeUnifiedSearch()
+                launchApp(app, AppLaunchMode.NORMAL)
+            },
             onAppArrowClick = { app -> showAppInfoShortcutDialog(app) },
             onAppLongClick = { app -> showAppContextMenu(app, fromDock = false) },
             onActivityClick = { entry -> showActivityDetailDialog(entry) },
@@ -1137,25 +1164,124 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupRadialHud() {
         binding.radialHudView.onDismissRequested = { closeRadialHud() }
+        binding.radialHudView.onBoundsComputed = { _, cy, outerRadius ->
+            positionHudSlidersCard(cy, outerRadius)
+        }
         binding.radialHudView.onWedgeSelected = { wedge ->
+            val targetApp = hudActionTargetApp
+            val fromDock = hudActionTargetFromDock
             closeRadialHud()
-            when (wedge.id) {
-                "settings" -> startActivity(Intent(this, LauncherSettingsActivity::class.java))
-                "widgets" -> {
-                    openDrawer()
-                    switchDrawerTab("widgets")
+            if (targetApp != null) {
+                handleAppHudAction(wedge.id, targetApp, fromDock)
+            } else {
+                when (wedge.id) {
+                    "settings" -> startActivity(Intent(this, LauncherSettingsActivity::class.java))
+                    "widgets" -> {
+                        openDrawer()
+                        switchDrawerTab("widgets")
+                    }
+                    "search" -> openUnifiedSearch()
+                    "my_apps" -> showMyAppsFloatingPopup()
+                    "quick_notes" -> startActivity(Intent(this, QuickNotesActivity::class.java))
+                    "wallpaper" -> runCatching { startActivity(Intent(Intent.ACTION_SET_WALLPAPER)) }
+                    "quick_actions" -> showQuickActionsDialog()
                 }
-                "search" -> openUnifiedSearch()
-                "my_apps" -> showMyAppsFloatingPopup()
-                "wallpaper" -> runCatching { startActivity(Intent(Intent.ACTION_SET_WALLPAPER)) }
-                "quick_actions" -> showQuickActionsDialog()
             }
+        }
+    }
+
+    private fun setupHudSliders() {
+        val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        binding.hudVolumeSeek.max = maxVol
+
+        binding.hudBrightnessSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                val pct = (10 + progress).coerceIn(10, 100)
+                binding.hudBrightnessLabel.text = "Kecerahan: $pct%"
+                if (fromUser) {
+                    val lp = window.attributes
+                    lp.screenBrightness = pct / 100f
+                    window.attributes = lp
+                    if (Settings.System.canWrite(this@MainActivity)) {
+                        runCatching {
+                            Settings.System.putInt(
+                                contentResolver,
+                                Settings.System.SCREEN_BRIGHTNESS,
+                                (pct * 255 / 100).coerceIn(15, 255)
+                            )
+                        }
+                    }
+                }
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) = Unit
+            override fun onStopTrackingTouch(sb: SeekBar?) = Unit
+        })
+
+        binding.hudVolumeSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                val mv = binding.hudVolumeSeek.max.coerceAtLeast(1)
+                binding.hudVolumeLabel.text = "Volume Media: ${(progress * 100) / mv}%"
+                if (fromUser) {
+                    runCatching {
+                        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, progress, 0)
+                    }
+                }
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) = Unit
+            override fun onStopTrackingTouch(sb: SeekBar?) = Unit
+        })
+    }
+
+    private fun syncHudSliderValues() {
+        val currentWinBrightness = window.attributes.screenBrightness
+        val initialBrightPct = if (currentWinBrightness in 0.05f..1f) {
+            (currentWinBrightness * 100f).toInt()
+        } else {
+            runCatching {
+                (Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS) * 100 / 255)
+            }.getOrDefault(75)
+        }.coerceIn(10, 100)
+        binding.hudBrightnessSeek.progress = initialBrightPct - 10
+        binding.hudBrightnessLabel.text = "Kecerahan: $initialBrightPct%"
+
+        val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        val curVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).coerceIn(0, maxVol)
+        binding.hudVolumeSeek.max = maxVol
+        binding.hudVolumeSeek.progress = curVol
+        binding.hudVolumeLabel.text = "Volume Media: ${(curVol * 100) / maxVol}%"
+    }
+
+    private fun positionHudSlidersCard(hudCenterY: Float, outerRadius: Float) {
+        if (!isRadialHudOpen || hudActionTargetApp != null) {
+            binding.hudSlidersCard.visibility = View.GONE
+            return
+        }
+        val card = binding.hudSlidersCard
+        card.visibility = View.VISIBLE
+        card.post {
+            val parentHeight = binding.rootLauncher.height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
+            val cardHeight = card.height.takeIf { it > 0 } ?: dp(112)
+            val gap = dp(18).toFloat()
+            val showAbove = hudCenterY >= parentHeight / 2f
+            val targetY = if (showAbove) {
+                (hudCenterY - outerRadius - cardHeight - gap).coerceAtLeast(dp(36).toFloat())
+            } else {
+                (hudCenterY + outerRadius + gap).coerceAtMost((parentHeight - cardHeight - dp(24)).toFloat())
+            }
+            card.y = targetY
         }
     }
 
     private fun openRadialHud(rawX: Float = -1f, rawY: Float = -1f) {
         if (isRadialHudOpen) return
+        hudActionTargetApp = null
+        hudActionTargetFromDock = false
+        binding.radialHudView.resetToHomeWedges()
         isRadialHudOpen = true
+        hudPointerLockActive = true
+        syncHudSliderValues()
         if (rawX >= 0f && rawY >= 0f) {
             val loc = IntArray(2)
             binding.radialHudView.getLocationOnScreen(loc)
@@ -1166,11 +1292,17 @@ class MainActivity : AppCompatActivity() {
         binding.radialHudView.bringToFront()
         binding.radialHudView.alpha = 1f
         binding.radialHudView.visibility = View.VISIBLE
+        binding.hudSlidersCard.bringToFront()
+        binding.hudSlidersCard.visibility = View.VISIBLE
     }
 
     private fun closeRadialHud() {
         isRadialHudOpen = false
+        hudPointerLockActive = false
+        hudActionTargetApp = null
+        hudActionTargetFromDock = false
         binding.radialHudView.visibility = View.GONE
+        binding.hudSlidersCard.visibility = View.GONE
     }
 
     private fun switchDrawerTab(tab: String) {
@@ -1297,11 +1429,44 @@ class MainActivity : AppCompatActivity() {
         })
     }
 
+    private fun observeHomeViewModel() {
+        lifecycleScope.launch {
+            homeViewModel.state.collectLatest { state ->
+                allInstalledApps = state.apps
+                if (state.pages.isNotEmpty()) {
+                    desktopAdapter.updateData(
+                        pages = state.pages,
+                        columns = currentSettings.desktopColumns,
+                        rows = currentSettings.desktopRows,
+                        iconSizePercent = currentSettings.iconSize,
+                        showLabels = currentSettings.showLabels,
+                        snapToGrid = currentSettings.snapToGrid,
+                        widgetsByPage = state.widgetsByPage,
+                        showAddPage = state.pageCount < 8,
+                        lockLayout = currentSettings.lockLayout,
+                        ultraMinimalMode = false
+                    )
+                    renderPageIndicators(binding.desktopViewPager.currentItem, state.pages.size)
+                }
+                dockAdapter.updateData(
+                    apps = state.dockApps,
+                    iconSizePercent = currentSettings.iconSize,
+                    maxVisible = LauncherPreferences.MAX_DOCK_ICONS,
+                    showAddSlot = state.dockApps.size < LauncherPreferences.MAX_DOCK_ICONS,
+                    ultraMinimalMode = false
+                )
+                pushBadgesToAdapters()
+                filterDrawerApps(binding.drawerLayout.drawerSearchInput.text?.toString().orEmpty())
+            }
+        }
+    }
+
     private fun observeSettings() {
         lifecycleScope.launch {
             preferences.settingsFlow.collectLatest { settings ->
+                val themeChanged = lastLoadedIconTheme != settings.iconTheme
                 val needsFullAppReload = allInstalledApps.isEmpty() ||
-                    lastLoadedIconTheme != settings.iconTheme ||
+                    themeChanged ||
                     currentSettings.hiddenApps != settings.hiddenApps
                 val needsDesktopRebuild = needsFullAppReload ||
                     currentSettings.desktopGrid != settings.desktopGrid ||
@@ -1323,13 +1488,11 @@ class MainActivity : AppCompatActivity() {
 
                 if (needsFullAppReload) {
                     lastLoadedIconTheme = settings.iconTheme
-                    reloadApps()
+                    homeViewModel.loadAppsIfNeeded(settings, force = themeChanged || allInstalledApps.isEmpty())
                 } else if (needsDesktopRebuild) {
-                    rebuildDesktopAndDock()
-                }
-
-                if (settings.fileSearchEnabled) {
-                    fileIndexer.registerObserver(settings.indexedFolders, settings.safStorageTreeUris)
+                    homeViewModel.rebuildHomeState(settings)
+                } else {
+                    filterDrawerApps(binding.drawerLayout.drawerSearchInput.text?.toString().orEmpty())
                 }
             }
         }
@@ -1400,132 +1563,76 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun reloadApps() {
-        lifecycleScope.launch {
-            val loaded = runCatching {
-                appRepository.loadInstalledApps(
-                    hiddenPackages = currentSettings.hiddenApps,
-                    homePackages = currentSettings.homeApps.toSet(),
-                    iconTheme = currentSettings.iconTheme
-                )
-            }.getOrDefault(emptyList()).map { app ->
-                app.copy(launchCount = currentSettings.launchCounts[app.packageName] ?: 0)
-            }
-            allInstalledApps = loaded
-            rebuildDesktopAndDock()
-        }
+        homeViewModel.loadAppsIfNeeded(currentSettings, force = true)
     }
 
     private fun rebuildDesktopAndDock() {
-        val visibleApps = allInstalledApps.filterNot { it.packageName in currentSettings.hiddenApps }
-        val folderedPkgs = currentSettings.folders.flatMap { it.packageNames }.toSet()
+        homeViewModel.rebuildHomeState(currentSettings)
+    }
 
-        val pageSize = (currentSettings.desktopColumns * currentSettings.desktopRows).coerceAtLeast(16)
-        val slottedItems = mutableMapOf<Int, DesktopItem>()
-        val unplaced = mutableListOf<DesktopItem>()
+    private fun renderDrawerCategoryChips(visibleApps: List<AppInfo>) {
+        val scroll = binding.drawerLayout.drawerCategoryScroll
+        val chips = binding.drawerLayout.drawerCategoryChips
+        if (!currentSettings.autoOrganizeFolders || currentSettings.ultraMinimalMode) {
+            scroll.visibility = View.GONE
+            activeDrawerCategory = "Semua"
+            return
+        }
+        scroll.visibility = View.VISIBLE
+        chips.removeAllViews()
 
-        currentSettings.folders.forEach { folder ->
-            val folderApps = folder.packageNames.mapNotNull { pkg -> visibleApps.find { it.packageName == pkg } }
-            if (folderApps.isNotEmpty()) {
-                val slot = currentSettings.homePlacements[folder.id]
-                val item = DesktopItem.Folder(folder, folderApps)
-                if (slot != null && slot >= 0 && !slottedItems.containsKey(slot)) {
-                    slottedItems[slot] = item
-                } else {
-                    unplaced.add(item)
+        val counts = mutableMapOf<String, Int>()
+        visibleApps.forEach { app ->
+            val cat = AppCategoryHelper.resolveCategory(app.packageName, app.label, currentSettings.appCategoryOverrides)
+            counts[cat] = (counts[cat] ?: 0) + 1
+        }
+        val categories = AppCategoryHelper.DEFAULT_CATEGORIES.filter { it == "Semua" || (counts[it] ?: 0) > 0 }
+        if (activeDrawerCategory !in categories) activeDrawerCategory = "Semua"
+
+        categories.forEach { cat ->
+            val selected = cat == activeDrawerCategory
+            val labelText = if (cat == "Semua") "Semua (${visibleApps.size})" else "$cat (${counts[cat] ?: 0})"
+            val chip = TextView(this).apply {
+                text = labelText
+                textSize = 11.5f
+                setTextColor(if (selected) Color.parseColor("#0B0F17") else Color.WHITE)
+                setPadding(dp(11), dp(5), dp(11), dp(5))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(16).toFloat()
+                    setColor(if (selected) Color.parseColor("#38BDF8") else Color.parseColor("#33FFFFFF"))
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { marginEnd = dp(6) }
+                setOnClickListener {
+                    activeDrawerCategory = cat
+                    filterDrawerApps(binding.drawerLayout.drawerSearchInput.text?.toString().orEmpty())
                 }
             }
+            chips.addView(chip)
         }
-
-        currentSettings.homeApps
-            .filterNot { it in folderedPkgs }
-            .mapNotNull { pkg -> visibleApps.find { it.packageName == pkg } }
-            .forEach { app ->
-                val slot = currentSettings.homePlacements[app.packageName]
-                val item = DesktopItem.SingleApp(app)
-                if (slot != null && slot >= 0 && !slottedItems.containsKey(slot)) {
-                    slottedItems[slot] = item
-                } else {
-                    unplaced.add(item)
-                }
-            }
-
-        currentSettings.pinnedActivities.forEach { shortcut ->
-            val icon = visibleApps.find { it.packageName == shortcut.packageName }?.icon
-                ?: runCatching {
-                    IconShapeHelper.getCachedOrLoad(this, currentSettings.iconTheme, "sc:${shortcut.packageName}") {
-                        packageManager.getApplicationIcon(shortcut.packageName)
-                    }
-                }.getOrNull()
-            val slot = currentSettings.homePlacements[shortcut.id]
-            val item = DesktopItem.ActivityShortcut(shortcut, icon)
-            if (slot != null && slot >= 0 && !slottedItems.containsKey(slot)) {
-                slottedItems[slot] = item
-            } else {
-                unplaced.add(item)
-            }
-        }
-
-        var cursorSlot = 0
-        for (item in unplaced) {
-            while (slottedItems.containsKey(cursorSlot)) cursorSlot++
-            slottedItems[cursorSlot] = item
-        }
-
-        val maxSlot = slottedItems.keys.maxOrNull() ?: 0
-        val maxWidgetPage = currentSettings.placedWidgets.maxOfOrNull { it.pageIndex } ?: 0
-        val pageCount = maxOf(
-            currentSettings.homePageCount,
-            (maxSlot / pageSize) + 1,
-            maxWidgetPage + 1
-        ).coerceIn(1, 8)
-        val pages = (0 until pageCount).map { pageIdx ->
-            val base = pageIdx * pageSize
-            (0 until pageSize).map { offset ->
-                val globalSlot = base + offset
-                slottedItems[globalSlot] ?: DesktopItem.EmptySlot(globalSlot)
-            }
-        }
-        val widgetsByPage = currentSettings.placedWidgets.groupBy { w ->
-            w.pageIndex.coerceIn(0, pageCount - 1)
-        }
-
-        desktopAdapter.updateData(
-            pages = pages,
-            columns = currentSettings.desktopColumns,
-            rows = currentSettings.desktopRows,
-            iconSizePercent = currentSettings.iconSize,
-            showLabels = currentSettings.showLabels,
-            snapToGrid = currentSettings.snapToGrid,
-            widgetsByPage = widgetsByPage,
-            showAddPage = pageCount < 8,
-            lockLayout = currentSettings.lockLayout,
-            ultraMinimalMode = currentSettings.ultraMinimalMode
-        )
-        renderPageIndicators(binding.desktopViewPager.currentItem, pages.size)
-
-        val dockApps = currentSettings.dockApps
-            .take(LauncherPreferences.MAX_DOCK_ICONS)
-            .mapNotNull { pkg -> visibleApps.find { it.packageName == pkg } }
-        dockAdapter.updateData(
-            apps = dockApps,
-            iconSizePercent = currentSettings.iconSize,
-            maxVisible = LauncherPreferences.MAX_DOCK_ICONS,
-            showAddSlot = dockApps.size < LauncherPreferences.MAX_DOCK_ICONS,
-            ultraMinimalMode = currentSettings.ultraMinimalMode
-        )
-        pushBadgesToAdapters()
-        filterDrawerApps(binding.drawerLayout.drawerSearchInput.text?.toString().orEmpty())
     }
 
     private fun filterDrawerApps(query: String) {
         val visible = allInstalledApps
             .filterNot { it.packageName in currentSettings.hiddenApps }
             .sortedBy { it.label.lowercase(Locale.ROOT) }
-        val filtered = if (query.isBlank()) {
+        renderDrawerCategoryChips(visible)
+
+        val categoryFiltered = if (currentSettings.autoOrganizeFolders && !currentSettings.ultraMinimalMode && activeDrawerCategory != "Semua") {
+            visible.filter {
+                AppCategoryHelper.resolveCategory(it.packageName, it.label, currentSettings.appCategoryOverrides) == activeDrawerCategory
+            }
+        } else {
             visible
+        }
+
+        val filtered = if (query.isBlank()) {
+            categoryFiltered
         } else {
             val q = query.trim().lowercase(Locale.ROOT)
-            visible
+            categoryFiltered
                 .map { app ->
                     val labelScore = FuzzySearchHelper.fuzzyScore(q, app.label)
                     val pkgMatch = if (app.packageName.lowercase(Locale.ROOT).contains(q)) 60 else 0
@@ -2706,27 +2813,50 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showAppContextMenu(app: AppInfo, fromDock: Boolean = false) {
-        val dialog = BottomSheetDialog(this)
-        val view = layoutInflater.inflate(R.layout.dialog_app_actions, null)
-        view.findViewById<ImageView>(R.id.actionAppIcon).setImageDrawable(app.icon)
-        view.findViewById<TextView>(R.id.actionAppTitle).text = app.label
-        view.findViewById<TextView>(R.id.actionAppPackage).text = app.packageName
-
-        view.findViewById<View>(R.id.btnActionOpen).setOnClickListener {
-            dialog.dismiss()
-            launchApp(app, AppLaunchMode.NORMAL)
-        }
-        view.findViewById<View>(R.id.btnActionSplitScreen).setOnClickListener {
-            dialog.dismiss()
-            launchApp(app, AppLaunchMode.SPLIT_SCREEN)
-        }
-
+        // Dismiss soft keyboard so App Action Radial HUD is never obscured when opened from Search
+        hideKeyboard(binding.root)
+        // Aesthetic Radial HUD menu for app long-press (no ugly popup window!)
+        hudActionTargetApp = app
+        hudActionTargetFromDock = fromDock
         val isPinnedDock = fromDock || app.packageName in currentSettings.dockApps
-        val dockBtn = view.findViewById<TextView>(R.id.btnActionToggleDock)
-        dockBtn.text = if (isPinnedDock) "Unpin dari Dock" else "Pin ke Dock"
-        dockBtn.setOnClickListener {
-            dialog.dismiss()
-            lifecycleScope.launch {
+        val actionWedges = listOf(
+            RadialHudView.HudWedge("app_open", "Buka", "Mode Normal", Color.parseColor("#34D399")),
+            RadialHudView.HudWedge("app_split", "Split", "Split Screen", Color.parseColor("#38BDF8")),
+            RadialHudView.HudWedge("app_dock", if (isPinnedDock) "Unpin" else "Dock", if (isPinnedDock) "Lepas Dock" else "Pin Dock", Color.parseColor("#FBBF24")),
+            RadialHudView.HudWedge("app_home", "Home", "Tambah Home", Color.parseColor("#A78BFA")),
+            RadialHudView.HudWedge("app_info", "Info", "Info Aplikasi", Color.parseColor("#94A3B8")),
+            RadialHudView.HudWedge("app_hide", if (app.isHidden) "Tampil" else "Sembunyi", if (app.isHidden) "Tampilkan" else "Sembunyikan", Color.parseColor("#FB923C")),
+            RadialHudView.HudWedge("app_uninstall", "Hapus", "Uninstall", Color.parseColor("#F87171"))
+        )
+        binding.radialHudView.setCustomWedges(actionWedges, app.label, "Tahan & Geser")
+        binding.hudSlidersCard.visibility = View.GONE
+        isRadialHudOpen = true
+        hudPointerLockActive = true
+
+        val loc = IntArray(2)
+        binding.radialHudView.getLocationOnScreen(loc)
+        if (lastTouchRawX >= 0f && lastTouchRawY >= 0f) {
+            binding.radialHudView.setAnchorPoint(lastTouchRawX - loc[0], lastTouchRawY - loc[1])
+        } else {
+            binding.radialHudView.setAnchorPoint(-1f, -1f)
+        }
+        binding.radialHudView.bringToFront()
+        binding.radialHudView.alpha = 1f
+        binding.radialHudView.visibility = View.VISIBLE
+    }
+
+    private fun handleAppHudAction(actionId: String, app: AppInfo, fromDock: Boolean) {
+        val isPinnedDock = fromDock || app.packageName in currentSettings.dockApps
+        when (actionId) {
+            "app_open" -> {
+                if (isSearchOpen) closeUnifiedSearch()
+                launchApp(app, AppLaunchMode.NORMAL)
+            }
+            "app_split" -> {
+                if (isSearchOpen) closeUnifiedSearch()
+                launchApp(app, AppLaunchMode.SPLIT_SCREEN)
+            }
+            "app_dock" -> lifecycleScope.launch {
                 if (isPinnedDock) {
                     preferences.unpinDockApp(app.packageName)
                     Toast.makeText(this@MainActivity, "${app.label} di-unpin dari Dock.", Toast.LENGTH_SHORT).show()
@@ -2739,28 +2869,12 @@ class MainActivity : AppCompatActivity() {
                     ).show()
                 }
             }
-        }
-
-        view.findViewById<View>(R.id.btnActionInfo).setOnClickListener {
-            dialog.dismiss()
-            showAppInfoShortcutDialog(app)
-        }
-        view.findViewById<View>(R.id.btnActionUninstall).setOnClickListener {
-            dialog.dismiss()
-            appRepository.requestUninstall(app.packageName)
-        }
-        view.findViewById<View>(R.id.btnActionAddToHome).setOnClickListener {
-            dialog.dismiss()
-            lifecycleScope.launch {
+            "app_home" -> lifecycleScope.launch {
                 preferences.addHomeApp(app.packageName)
                 Toast.makeText(this@MainActivity, "${app.label} ditambahkan ke Home.", Toast.LENGTH_SHORT).show()
             }
-        }
-        val hideLabel = view.findViewById<TextView>(R.id.labelActionHide)
-        hideLabel.text = if (app.isHidden) "Tampilkan" else "Sembunyikan"
-        view.findViewById<View>(R.id.btnActionHide).setOnClickListener {
-            dialog.dismiss()
-            lifecycleScope.launch {
+            "app_info" -> showAppInfoShortcutDialog(app)
+            "app_hide" -> lifecycleScope.launch {
                 preferences.toggleHiddenApp(app.packageName)
                 Toast.makeText(
                     this@MainActivity,
@@ -2768,9 +2882,8 @@ class MainActivity : AppCompatActivity() {
                     Toast.LENGTH_SHORT
                 ).show()
             }
+            "app_uninstall" -> appRepository.requestUninstall(app.packageName)
         }
-        dialog.setContentView(view)
-        dialog.show()
     }
 
     private fun showAppInfoShortcutDialog(app: AppInfo) {
@@ -2778,8 +2891,11 @@ class MainActivity : AppCompatActivity() {
         val view = layoutInflater.inflate(R.layout.dialog_app_info_shortcut, null)
         view.findViewById<ImageView>(R.id.infoAppIcon).setImageDrawable(app.icon)
         view.findViewById<TextView>(R.id.infoAppName).text = app.label
+        val version = app.versionName.ifBlank {
+            runCatching { packageManager.getPackageInfo(app.packageName, 0).versionName.orEmpty() }.getOrDefault("")
+        }
         view.findViewById<TextView>(R.id.infoAppMeta).text =
-            "${app.packageName}${if (app.versionName.isNotBlank()) " · v${app.versionName}" else ""}"
+            "${app.packageName}${if (version.isNotBlank()) " · v$version" else ""}"
 
         val shortcutsContainer = view.findViewById<LinearLayout>(R.id.infoShortcutsContainer)
         val shortcuts = appRepository.getAppShortcuts(app.packageName)
@@ -3024,10 +3140,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun startBackgroundFileIndexing() {
         if (!currentSettings.fileSearchEnabled) return
-        lifecycleScope.launch {
-            fileIndexer.registerObserver(currentSettings.indexedFolders, currentSettings.safStorageTreeUris)
-            fileIndexer.indexAllMedia(currentSettings.indexedFolders, currentSettings.safStorageTreeUris)
-        }
+        FileIndexWorker.enqueueOneTimeIfNeeded(this, replace = false)
+        FileIndexWorker.schedulePeriodic(this)
     }
 
     private fun showKeyboard(view: View) {

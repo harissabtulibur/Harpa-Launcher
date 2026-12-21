@@ -1,0 +1,619 @@
+package com.harissabtulibur.harpalauncher.ui.viewer
+
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.graphics.pdf.PdfRenderer
+import android.net.Uri
+import android.os.Bundle
+import android.os.ParcelFileDescriptor
+import android.util.Xml
+import android.view.Gravity
+import android.view.View
+import android.widget.LinearLayout
+import android.widget.TableRow
+import android.widget.TextView
+import android.widget.Toast
+import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
+import com.harissabtulibur.harpalauncher.data.FileCategory
+import com.harissabtulibur.harpalauncher.data.IndexedFileItem
+import com.harissabtulibur.harpalauncher.databinding.ActivityFileViewerBinding
+import com.harissabtulibur.harpalauncher.util.FileActionsHelper
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.xmlpull.v1.XmlPullParser
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.io.InputStream
+import java.util.Locale
+import java.util.zip.ZipInputStream
+
+class FileViewerActivity : AppCompatActivity() {
+
+    private lateinit var binding: ActivityFileViewerBinding
+    private lateinit var currentFile: IndexedFileItem
+
+    private var pdfDescriptor: ParcelFileDescriptor? = null
+    private var pdfRenderer: PdfRenderer? = null
+    private var pdfPageIndex: Int = 0
+    private var currentPdfBitmap: Bitmap? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        binding = ActivityFileViewerBinding.inflate(layoutInflater)
+        setContentView(binding.root)
+
+        currentFile = IndexedFileItem(
+            id = intent.getLongExtra(EXTRA_ID, 0L),
+            name = intent.getStringExtra(EXTRA_NAME).orEmpty().ifBlank { "File" },
+            path = intent.getStringExtra(EXTRA_PATH).orEmpty(),
+            mimeType = intent.getStringExtra(EXTRA_MIME).orEmpty(),
+            extension = intent.getStringExtra(EXTRA_EXT).orEmpty().lowercase(Locale.ROOT),
+            category = FileCategory.OTHER,
+            sizeBytes = intent.getLongExtra(EXTRA_SIZE, 0L),
+            dateModified = intent.getLongExtra(EXTRA_DATE, 0L),
+            folderName = intent.getStringExtra(EXTRA_FOLDER).orEmpty(),
+            contentUri = intent.getStringExtra(EXTRA_URI).orEmpty()
+        )
+
+        binding.viewerFileName.text = currentFile.name
+        binding.viewerFileMeta.text =
+            "Read-only · ${FileActionsHelper.formatSize(currentFile.sizeBytes)} · ${currentFile.folderName}"
+
+        binding.btnViewerBack.setOnClickListener { finish() }
+        binding.btnViewerOpenFolder.setOnClickListener {
+            FileActionsHelper.openContainingFolder(this, currentFile)
+        }
+        binding.btnViewerOpenExternal.setOnClickListener {
+            FileActionsHelper.openExternal(this, currentFile)
+        }
+        binding.btnPdfPrev.setOnClickListener {
+            if (pdfPageIndex > 0) {
+                pdfPageIndex--
+                renderPdfPage()
+            }
+        }
+        binding.btnPdfNext.setOnClickListener {
+            val count = pdfRenderer?.pageCount ?: 0
+            if (pdfPageIndex < count - 1) {
+                pdfPageIndex++
+                renderPdfPage()
+            }
+        }
+
+        loadFileContent()
+    }
+
+    override fun onDestroy() {
+        currentPdfBitmap?.recycle()
+        currentPdfBitmap = null
+        runCatching { pdfRenderer?.close() }
+        runCatching { pdfDescriptor?.close() }
+        super.onDestroy()
+    }
+
+    private fun openInputStream(): InputStream? {
+        if (currentFile.contentUri.startsWith("content://")) {
+            return runCatching { contentResolver.openInputStream(Uri.parse(currentFile.contentUri)) }.getOrNull()
+        }
+        val f = File(currentFile.path)
+        if (f.exists() && f.canRead()) {
+            return runCatching { f.inputStream() }.getOrNull()
+        }
+        if (currentFile.contentUri.isNotBlank()) {
+            return runCatching { contentResolver.openInputStream(Uri.parse(currentFile.contentUri)) }.getOrNull()
+        }
+        return null
+    }
+
+    private fun openParcelDescriptor(): ParcelFileDescriptor? {
+        if (currentFile.contentUri.startsWith("content://")) {
+            return runCatching { contentResolver.openFileDescriptor(Uri.parse(currentFile.contentUri), "r") }.getOrNull()
+        }
+        val f = File(currentFile.path)
+        if (f.exists() && f.canRead()) {
+            return runCatching { ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY) }.getOrNull()
+        }
+        return null
+    }
+
+    private fun loadFileContent() {
+        binding.viewerLoading.visibility = View.VISIBLE
+        val ext = currentFile.extension.ifBlank {
+            currentFile.name.substringAfterLast('.', "").lowercase(Locale.ROOT)
+        }
+
+        when (ext) {
+            "pdf" -> loadPdf()
+            "jpg", "jpeg", "png", "webp", "gif", "bmp" -> loadImage()
+            "docx" -> loadDocx()
+            "doc" -> loadLegacyDocFallback()
+            "pptx" -> loadPptx()
+            "ppt" -> loadLegacyDocFallback("Format .ppt lama dideteksi (preview teks mentah). Gunakan tombol 'App Lain' untuk tampilan slide penuh.")
+            "xlsx" -> loadXlsx()
+            "csv" -> loadCsv()
+            "xls" -> loadLegacyDocFallback("Format .xls lama dideteksi (preview teks mentah). Gunakan tombol 'App Lain' untuk tabel penuh.")
+            else -> loadPlainText()
+        }
+    }
+
+    private fun loadPdf() {
+        lifecycleScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    val pfd = openParcelDescriptor() ?: return@runCatching false
+                    pdfDescriptor = pfd
+                    pdfRenderer = PdfRenderer(pfd)
+                    (pdfRenderer?.pageCount ?: 0) > 0
+                }.getOrDefault(false)
+            }
+            binding.viewerLoading.visibility = View.GONE
+            if (!ok) {
+                showFallbackError("Tidak dapat memuat PDF secara lokal. Tekan 'App Lain' untuk membukanya.")
+                return@launch
+            }
+            binding.viewerImageScroll.visibility = View.VISIBLE
+            binding.viewerPdfControls.visibility = View.VISIBLE
+            pdfPageIndex = 0
+            renderPdfPage()
+        }
+    }
+
+    private fun renderPdfPage() {
+        val renderer = pdfRenderer ?: return
+        val total = renderer.pageCount
+        if (total <= 0) return
+        val idx = pdfPageIndex.coerceIn(0, total - 1)
+        binding.viewerPdfPageLabel.text = "${idx + 1} / $total"
+        binding.btnPdfPrev.isEnabled = idx > 0
+        binding.btnPdfNext.isEnabled = idx < total - 1
+
+        lifecycleScope.launch {
+            val bmp = withContext(Dispatchers.IO) {
+                runCatching {
+                    renderer.openPage(idx).use { page ->
+                        val targetWidth = resources.displayMetrics.widthPixels.coerceIn(720, 1440)
+                        val scale = targetWidth.toFloat() / page.width.coerceAtLeast(1)
+                        val targetHeight = (page.height * scale).toInt().coerceIn(400, 2400)
+                        val bitmap = Bitmap.createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888)
+                        bitmap.eraseColor(Color.WHITE)
+                        page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                        bitmap
+                    }
+                }.getOrNull()
+            }
+            if (bmp != null) {
+                val prev = currentPdfBitmap
+                currentPdfBitmap = bmp
+                binding.viewerImageView.setImageBitmap(bmp)
+                if (prev != null && prev !== bmp && !prev.isRecycled) prev.recycle()
+            }
+        }
+    }
+
+    private fun loadImage() {
+        lifecycleScope.launch {
+            val bitmap = withContext(Dispatchers.IO) {
+                runCatching {
+                    val bytes = openInputStream()?.use { it.readBytes() } ?: return@runCatching null
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                    val maxDim = 1800
+                    var sample = 1
+                    while (bounds.outWidth / sample > maxDim || bounds.outHeight / sample > maxDim) {
+                        sample *= 2
+                    }
+                    val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+                }.getOrNull()
+            }
+            binding.viewerLoading.visibility = View.GONE
+            if (bitmap == null) {
+                showFallbackError("Gagal membaca gambar. Coba tombol 'App Lain'.")
+                return@launch
+            }
+            binding.viewerImageScroll.visibility = View.VISIBLE
+            binding.viewerImageView.setImageBitmap(bitmap)
+        }
+    }
+
+    private fun loadPlainText() {
+        lifecycleScope.launch {
+            val text = withContext(Dispatchers.IO) {
+                runCatching {
+                    openInputStream()?.bufferedReader(Charsets.UTF_8)?.use { reader ->
+                        val buf = CharArray(120_000)
+                        val read = reader.read(buf)
+                        if (read <= 0) "(File kosong)"
+                        else {
+                            val str = String(buf, 0, read)
+                            if (read == buf.size) "$str\n\n...(dipotong untuk performa, buka dengan App Lain untuk melihat penuh)"
+                            else str
+                        }
+                    }
+                }.getOrNull()
+            }
+            binding.viewerLoading.visibility = View.GONE
+            if (text == null) {
+                showFallbackError("Tidak dapat membaca teks file ini.")
+                return@launch
+            }
+            binding.viewerTextScroll.visibility = View.VISIBLE
+            binding.viewerTextContent.text = text
+        }
+    }
+
+    private fun loadDocx() {
+        lifecycleScope.launch {
+            val text = withContext(Dispatchers.IO) {
+                runCatching {
+                    var docXmlBytes: ByteArray? = null
+                    openInputStream()?.use { stream ->
+                        ZipInputStream(stream).use { zis ->
+                            while (true) {
+                                val entry = zis.nextEntry ?: break
+                                if (entry.name.equals("word/document.xml", true)) {
+                                    docXmlBytes = zis.readBytes()
+                                    break
+                                }
+                            }
+                        }
+                    }
+                    val xmlBytes = docXmlBytes ?: return@runCatching null
+                    extractParagraphText(xmlBytes, "t", "p")
+                }.getOrNull()
+            }
+            binding.viewerLoading.visibility = View.GONE
+            if (text.isNullOrBlank()) {
+                showFallbackError("Dokumen DOCX kosong atau tidak terbaca. Gunakan tombol 'App Lain'.")
+                return@launch
+            }
+            binding.viewerTextScroll.visibility = View.VISIBLE
+            binding.viewerTextContent.typeface = Typeface.SANS_SERIF
+            binding.viewerTextContent.textSize = 14f
+            binding.viewerTextContent.text = text
+        }
+    }
+
+    private fun loadLegacyDocFallback(note: String = "Format .doc lama (biner) — preview teks terbaik. Gunakan 'App Lain' untuk tampilan lengkap.") {
+        lifecycleScope.launch {
+            val text = withContext(Dispatchers.IO) {
+                runCatching {
+                    val bytes = openInputStream()?.use { stream ->
+                        val maxBytes = 250_000
+                        val buf = ByteArray(maxBytes)
+                        val len = stream.read(buf)
+                        if (len > 0) buf.copyOf(len) else ByteArray(0)
+                    } ?: return@runCatching null
+                    val sb = StringBuilder()
+                    var run = StringBuilder()
+                    for (b in bytes) {
+                        val c = b.toInt() and 0xFF
+                        if (c in 32..126 || c == 10 || c == 13 || c == 9) {
+                            run.append(c.toChar())
+                        } else {
+                            if (run.length >= 6) sb.append(run.toString().trim()).append("\n")
+                            run = StringBuilder()
+                        }
+                    }
+                    if (run.length >= 6) sb.append(run.toString().trim())
+                    "$note\n\n${sb.toString().take(40_000)}"
+                }.getOrNull()
+            }
+            binding.viewerLoading.visibility = View.GONE
+            if (text.isNullOrBlank()) {
+                showFallbackError("Tidak dapat mempratinjau file ini. Tekan 'App Lain'.")
+                return@launch
+            }
+            binding.viewerTextScroll.visibility = View.VISIBLE
+            binding.viewerTextContent.text = text
+        }
+    }
+
+    private fun loadPptx() {
+        lifecycleScope.launch {
+            val slides = withContext(Dispatchers.IO) {
+                runCatching {
+                    val slideMap = sortedMapOf<Int, String>()
+                    openInputStream()?.use { stream ->
+                        ZipInputStream(stream).use { zis ->
+                            while (true) {
+                                val entry = zis.nextEntry ?: break
+                                val match = Regex("^ppt/slides/slide(\\d+)\\.xml$").matchEntire(entry.name)
+                                if (match != null) {
+                                    val num = match.groupValues[1].toIntOrNull() ?: 0
+                                    val content = extractParagraphText(zis.readBytes(), "t", "p")
+                                    slideMap[num] = content
+                                }
+                            }
+                        }
+                    }
+                    slideMap.entries.map { it.key to it.value }
+                }.getOrDefault(emptyList())
+            }
+            binding.viewerLoading.visibility = View.GONE
+            if (slides.isEmpty()) {
+                showFallbackError("Presentasi PPTX tidak terbaca. Tekan 'App Lain'.")
+                return@launch
+            }
+            binding.viewerTextScroll.visibility = View.VISIBLE
+            val container = binding.viewerTextContainer
+            container.removeAllViews()
+            val density = resources.displayMetrics.density
+            fun dp(v: Int): Int = (v * density).toInt()
+            slides.forEach { (num, text) ->
+                val card = LinearLayout(this@FileViewerActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(14), dp(12), dp(14), dp(12))
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(12).toFloat()
+                        setColor(Color.parseColor("#1E293B"))
+                        setStroke(dp(1), Color.parseColor("#334155"))
+                    }
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { bottomMargin = dp(12) }
+                }
+                val title = TextView(this@FileViewerActivity).apply {
+                    this.text = "Slide $num"
+                    textSize = 12f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(Color.parseColor("#38BDF8"))
+                    setPadding(0, 0, 0, dp(6))
+                }
+                val body = TextView(this@FileViewerActivity).apply {
+                    this.text = text.ifBlank { "(Tanpa teks / hanya gambar)" }
+                    textSize = 14f
+                    setTextColor(Color.parseColor("#E2E8F0"))
+                    setTextIsSelectable(true)
+                }
+                card.addView(title)
+                card.addView(body)
+                container.addView(card)
+            }
+        }
+    }
+
+    private fun loadXlsx() {
+        lifecycleScope.launch {
+            val rows = withContext(Dispatchers.IO) {
+                runCatching {
+                    var sharedStringsBytes: ByteArray? = null
+                    var sheetBytes: ByteArray? = null
+                    openInputStream()?.use { stream ->
+                        ZipInputStream(stream).use { zis ->
+                            while (true) {
+                                val entry = zis.nextEntry ?: break
+                                when {
+                                    entry.name.equals("xl/sharedStrings.xml", true) ->
+                                        sharedStringsBytes = zis.readBytes()
+                                    entry.name.equals("xl/worksheets/sheet1.xml", true) ->
+                                        sheetBytes = zis.readBytes()
+                                }
+                            }
+                        }
+                    }
+                    val sBytes = sheetBytes ?: return@runCatching emptyList()
+                    val sharedStrings = sharedStringsBytes?.let { parseSharedStrings(it) }.orEmpty()
+                    parseXlsxSheet(sBytes, sharedStrings)
+                }.getOrDefault(emptyList())
+            }
+            binding.viewerLoading.visibility = View.GONE
+            if (rows.isEmpty()) {
+                showFallbackError("Spreadsheet XLSX kosong atau tidak terbaca. Tekan 'App Lain'.")
+                return@launch
+            }
+            renderTableRows(rows)
+        }
+    }
+
+    private fun loadCsv() {
+        lifecycleScope.launch {
+            val rows = withContext(Dispatchers.IO) {
+                runCatching {
+                    openInputStream()?.bufferedReader(Charsets.UTF_8)?.useLines { lines ->
+                        lines.take(200).map { line ->
+                            line.split(',').map { it.trim().removeSurrounding("\"") }
+                        }.toList()
+                    }.orEmpty()
+                }.getOrDefault(emptyList())
+            }
+            binding.viewerLoading.visibility = View.GONE
+            if (rows.isEmpty()) {
+                showFallbackError("File CSV kosong atau tidak terbaca.")
+                return@launch
+            }
+            renderTableRows(rows)
+        }
+    }
+
+    private fun renderTableRows(rows: List<List<String>>) {
+        binding.viewerTableScroll.visibility = View.VISIBLE
+        val table = binding.viewerTableLayout
+        table.removeAllViews()
+        val density = resources.displayMetrics.density
+        fun dp(v: Int): Int = (v * density).toInt()
+
+        rows.take(150).forEachIndexed { rIdx, cols ->
+            val row = TableRow(this).apply {
+                setBackgroundColor(
+                    when {
+                        rIdx == 0 -> Color.parseColor("#1D4ED8")
+                        rIdx % 2 == 0 -> Color.parseColor("#1E293B")
+                        else -> Color.parseColor("#0F172A")
+                    }
+                )
+            }
+            cols.take(20).forEach { cellText ->
+                val tv = TextView(this).apply {
+                    text = cellText
+                    textSize = 12f
+                    setTextColor(Color.WHITE)
+                    typeface = if (rIdx == 0) Typeface.DEFAULT_BOLD else Typeface.MONOSPACE
+                    setPadding(dp(10), dp(7), dp(10), dp(7))
+                    gravity = Gravity.START
+                    maxWidth = dp(220)
+                }
+                row.addView(tv)
+            }
+            table.addView(row)
+        }
+    }
+
+    private fun extractParagraphText(xmlBytes: ByteArray, textTag: String, paraTag: String): String {
+        val parser = Xml.newPullParser()
+        parser.setInput(ByteArrayInputStream(xmlBytes), "UTF-8")
+        val sb = StringBuilder()
+        var inText = false
+        var event = parser.eventType
+        while (event != XmlPullParser.END_DOCUMENT) {
+            when (event) {
+                XmlPullParser.START_TAG -> {
+                    if (parser.name == textTag) inText = true
+                }
+                XmlPullParser.TEXT -> {
+                    if (inText) sb.append(parser.text.orEmpty())
+                }
+                XmlPullParser.END_TAG -> {
+                    if (parser.name == textTag) inText = false
+                    else if (parser.name == paraTag && sb.isNotEmpty() && !sb.endsWith("\n")) {
+                        sb.append("\n")
+                    }
+                }
+            }
+            event = parser.next()
+        }
+        return sb.toString().lines().filter { it.isNotBlank() }.joinToString("\n\n")
+    }
+
+    private fun parseSharedStrings(xmlBytes: ByteArray): List<String> {
+        val parser = Xml.newPullParser()
+        parser.setInput(ByteArrayInputStream(xmlBytes), "UTF-8")
+        val list = mutableListOf<String>()
+        var inSi = false
+        var inT = false
+        val current = StringBuilder()
+        var event = parser.eventType
+        while (event != XmlPullParser.END_DOCUMENT) {
+            when (event) {
+                XmlPullParser.START_TAG -> {
+                    if (parser.name == "si") {
+                        inSi = true
+                        current.setLength(0)
+                    } else if (inSi && parser.name == "t") {
+                        inT = true
+                    }
+                }
+                XmlPullParser.TEXT -> {
+                    if (inSi && inT) current.append(parser.text.orEmpty())
+                }
+                XmlPullParser.END_TAG -> {
+                    if (parser.name == "t") inT = false
+                    else if (parser.name == "si") {
+                        list.add(current.toString())
+                        inSi = false
+                    }
+                }
+            }
+            event = parser.next()
+        }
+        return list
+    }
+
+    private fun parseXlsxSheet(xmlBytes: ByteArray, sharedStrings: List<String>): List<List<String>> {
+        val parser = Xml.newPullParser()
+        parser.setInput(ByteArrayInputStream(xmlBytes), "UTF-8")
+        val rows = mutableListOf<List<String>>()
+        var currentRow = mutableListOf<String>()
+        var cellType = ""
+        var inVal = false
+        var inInlineT = false
+        val cellText = StringBuilder()
+
+        var event = parser.eventType
+        while (event != XmlPullParser.END_DOCUMENT) {
+            when (event) {
+                XmlPullParser.START_TAG -> when (parser.name) {
+                    "row" -> currentRow = mutableListOf()
+                    "c" -> {
+                        cellType = parser.getAttributeValue(null, "t").orEmpty()
+                        cellText.setLength(0)
+                    }
+                    "v" -> inVal = true
+                    "t" -> inInlineT = true
+                }
+                XmlPullParser.TEXT -> {
+                    if (inVal || inInlineT) cellText.append(parser.text.orEmpty())
+                }
+                XmlPullParser.END_TAG -> when (parser.name) {
+                    "v" -> inVal = false
+                    "t" -> inInlineT = false
+                    "c" -> {
+                        val raw = cellText.toString()
+                        val resolved = if (cellType == "s") {
+                            raw.toIntOrNull()?.let { sharedStrings.getOrNull(it) } ?: raw
+                        } else raw
+                        currentRow.add(resolved)
+                    }
+                    "row" -> {
+                        if (currentRow.any { it.isNotBlank() }) rows.add(currentRow)
+                    }
+                }
+            }
+            event = parser.next()
+        }
+        return rows
+    }
+
+    private fun showFallbackError(msg: String) {
+        binding.viewerErrorText.text = msg
+        binding.viewerErrorText.visibility = View.VISIBLE
+        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+    }
+
+    companion object {
+        private const val EXTRA_ID = "file_id"
+        private const val EXTRA_NAME = "file_name"
+        private const val EXTRA_PATH = "file_path"
+        private const val EXTRA_MIME = "file_mime"
+        private const val EXTRA_EXT = "file_ext"
+        private const val EXTRA_SIZE = "file_size"
+        private const val EXTRA_DATE = "file_date"
+        private const val EXTRA_FOLDER = "file_folder"
+        private const val EXTRA_URI = "file_uri"
+
+        private val SUPPORTED_EXTENSIONS = setOf(
+            "pdf", "doc", "docx", "ppt", "pptx", "xls", "xlsx", "csv",
+            "jpg", "jpeg", "png", "webp", "gif", "bmp",
+            "txt", "md", "json", "log", "xml", "html", "vcf"
+        )
+
+        fun isSupported(item: IndexedFileItem): Boolean {
+            val ext = item.extension.ifBlank {
+                item.name.substringAfterLast('.', "")
+            }.lowercase(Locale.ROOT)
+            return ext in SUPPORTED_EXTENSIONS
+        }
+
+        fun createIntent(context: Context, item: IndexedFileItem): Intent {
+            return Intent(context, FileViewerActivity::class.java).apply {
+                putExtra(EXTRA_ID, item.id)
+                putExtra(EXTRA_NAME, item.name)
+                putExtra(EXTRA_PATH, item.path)
+                putExtra(EXTRA_MIME, item.mimeType)
+                putExtra(EXTRA_EXT, item.extension)
+                putExtra(EXTRA_SIZE, item.sizeBytes)
+                putExtra(EXTRA_DATE, item.dateModified)
+                putExtra(EXTRA_FOLDER, item.folderName)
+                putExtra(EXTRA_URI, item.contentUri)
+            }
+        }
+    }
+}

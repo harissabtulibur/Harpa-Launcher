@@ -40,7 +40,6 @@ class AppRepository(private val context: Context) {
                 val shapedIcon = IconShapeHelper.getCachedOrLoad(context, iconTheme, cacheKey) {
                     info.loadIcon(pm)
                 }
-                val pkgInfo = runCatching { pm.getPackageInfo(pkg, 0) }.getOrNull()
 
                 AppInfo(
                     label = info.loadLabel(pm)?.toString()?.trim().orEmpty().ifEmpty { pkg },
@@ -49,8 +48,8 @@ class AppRepository(private val context: Context) {
                     icon = shapedIcon,
                     isHidden = pkg in hiddenPackages,
                     isOnHome = pkg in homePackages,
-                    installTime = pkgInfo?.firstInstallTime ?: 0L,
-                    versionName = pkgInfo?.versionName.orEmpty()
+                    installTime = 0L,
+                    versionName = ""
                 )
             }
             .distinctBy { "${it.packageName}/${it.activityName}" }

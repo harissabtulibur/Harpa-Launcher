@@ -102,6 +102,25 @@
             android:textStyle="bold" />
     </LinearLayout>
 
+    <!-- Auto-Organize Category Bar (shown when autoOrganizeFolders is ON) -->
+    <HorizontalScrollView
+        android:id="@+id/drawerCategoryScroll"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:layout_marginBottom="2dp"
+        android:paddingHorizontal="12dp"
+        android:scrollbars="none"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:id="@+id/drawerCategoryChips"
+            android:layout_width="wrap_content"
+            android:layout_height="34dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal" />
+    </HorizontalScrollView>
+
     <!-- Apps Container with Right-Edge A–Z Quick Scroll Index Rail -->
     <FrameLayout
         android:id="@+id/drawerAppsContainer"
@@ -153,7 +172,7 @@
         android:layout_width="match_parent"
         android:layout_height="36dp"
         android:gravity="center"
-        android:text="Harpa Launcher · v1.0.2 (3)"
+        android:text="Harpa Launcher · v1.0.3 (4)"
         android:textColor="#99FFFFFF"
         android:textSize="11sp" />
 </LinearLayout>

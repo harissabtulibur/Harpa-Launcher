@@ -54,22 +54,26 @@ class LauncherSettingsActivity : AppCompatActivity() {
             openReleasesAfterExport = false
             return@registerForActivityResult
         }
-        val result = exportImportManager.writeSettingsToUri(uri, settings)
-        result.onSuccess {
-            Toast.makeText(
-                this,
-                "Backup berhasil disimpan (${AppConstants.BACKUP_FILE_NAME})",
-                Toast.LENGTH_LONG
-            ).show()
-            if (openReleasesAfterExport) {
-                openReleasesAfterExport = false
-                runCatching {
-                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(AppConstants.GITHUB_RELEASES_URL)))
+        lifecycleScope.launch {
+            val app = application as HarisLauncherApp
+            val notes = runCatching { app.fileDatabase.quickNoteDao().getAllNotes() }.getOrDefault(emptyList())
+            val result = exportImportManager.writeSettingsToUri(uri, settings, notes)
+            result.onSuccess {
+                Toast.makeText(
+                    this@LauncherSettingsActivity,
+                    "Backup berhasil disimpan (${AppConstants.BACKUP_FILE_NAME}, ${notes.size} catatan)",
+                    Toast.LENGTH_LONG
+                ).show()
+                if (openReleasesAfterExport) {
+                    openReleasesAfterExport = false
+                    runCatching {
+                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(AppConstants.GITHUB_RELEASES_URL)))
+                    }
                 }
+            }.onFailure { err ->
+                openReleasesAfterExport = false
+                Toast.makeText(this@LauncherSettingsActivity, "Gagal export: ${err.message}", Toast.LENGTH_LONG).show()
             }
-        }.onFailure { err ->
-            openReleasesAfterExport = false
-            Toast.makeText(this, "Gagal export: ${err.message}", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -77,13 +81,19 @@ class LauncherSettingsActivity : AppCompatActivity() {
         ActivityResultContracts.GetContent()
     ) { uri ->
         if (uri == null) return@registerForActivityResult
-        val result = exportImportManager.readSettingsFromUri(uri)
-        result.onSuccess { imported ->
+        val result = exportImportManager.readBackupBundleFromUri(uri)
+        result.onSuccess { bundle ->
             lifecycleScope.launch {
-                preferences.saveSettings(imported)
+                preferences.saveSettings(bundle.settings)
+                if (bundle.hasQuickNotesField) {
+                    val app = application as HarisLauncherApp
+                    runCatching {
+                        app.fileDatabase.quickNoteDao().replaceAll(bundle.quickNotes)
+                    }
+                }
                 Toast.makeText(
                     this@LauncherSettingsActivity,
-                    "Backup layout & pengaturan berhasil di-import!",
+                    "Backup layout, pengaturan & ${bundle.quickNotes.size} catatan berhasil di-import!",
                     Toast.LENGTH_LONG
                 ).show()
                 restartLauncher()
@@ -241,6 +251,7 @@ class LauncherSettingsActivity : AppCompatActivity() {
         binding.switchAddNewApps.isChecked = settings.addNewAppsToHome
         binding.switchUltraMinimalMode.isChecked = settings.ultraMinimalMode
         binding.switchAutoOrganizeFolders.isChecked = settings.autoOrganizeFolders
+        binding.valAppCategoriesCount.text = if (settings.appCategoryOverrides.isEmpty()) "Auto" else "${settings.appCategoryOverrides.size} diubah"
 
         binding.valDrawerStyle.text = settings.drawerStyle.replaceFirstChar { it.uppercase() }
         binding.valDrawerGrid.text = "${settings.drawerGrid} kolom"
@@ -335,6 +346,7 @@ class LauncherSettingsActivity : AppCompatActivity() {
         binding.switchAddNewApps.setOnCheckedChangeListener { _, checked -> save { it.copy(addNewAppsToHome = checked) } }
         binding.switchUltraMinimalMode.setOnCheckedChangeListener { _, checked -> save { it.copy(ultraMinimalMode = checked) } }
         binding.switchAutoOrganizeFolders.setOnCheckedChangeListener { _, checked -> save { it.copy(autoOrganizeFolders = checked) } }
+        binding.rowManageAppCategories.setOnClickListener { showManageAppCategoriesDialog() }
 
         // App Drawer
         binding.rowDrawerStyle.setOnClickListener {
@@ -943,6 +955,55 @@ class LauncherSettingsActivity : AppCompatActivity() {
         bindUI()
         lifecycleScope.launch {
             preferences.saveSettings(settings)
+        }
+    }
+
+    private fun showManageAppCategoriesDialog() {
+        lifecycleScope.launch {
+            val apps = appRepository.loadInstalledApps(
+                hiddenPackages = emptySet(),
+                homePackages = emptySet(),
+                iconTheme = settings.iconTheme
+            ).sortedBy { it.label.lowercase() }
+            if (apps.isEmpty()) {
+                Toast.makeText(this@LauncherSettingsActivity, "Tidak ada aplikasi terpasang.", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            val labels = apps.map { app ->
+                val cat = com.harissabtulibur.harpalauncher.util.AppCategoryHelper.resolveCategory(
+                    app.packageName,
+                    app.label,
+                    settings.appCategoryOverrides
+                )
+                "${app.label} — [$cat]"
+            }.toTypedArray()
+
+            AlertDialog.Builder(this@LauncherSettingsActivity)
+                .setTitle("Edit Kategori Aplikasi")
+                .setItems(labels) { _, which ->
+                    val chosenApp = apps[which]
+                    val options = (listOf("Auto") + com.harissabtulibur.harpalauncher.util.AppCategoryHelper.ASSIGNABLE_CATEGORIES).toTypedArray()
+                    AlertDialog.Builder(this@LauncherSettingsActivity)
+                        .setTitle("Kategori untuk ${chosenApp.label}")
+                        .setItems(options) { _, catIdx ->
+                            val selectedCat = options[catIdx]
+                            save { cur ->
+                                val next = cur.appCategoryOverrides.toMutableMap()
+                                if (selectedCat == "Auto") next.remove(chosenApp.packageName)
+                                else next[chosenApp.packageName] = selectedCat
+                                cur.copy(appCategoryOverrides = next)
+                            }
+                            Toast.makeText(
+                                this@LauncherSettingsActivity,
+                                "${chosenApp.label} → $selectedCat",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                        .setNegativeButton("Batal", null)
+                        .show()
+                }
+                .setNegativeButton("Tutup", null)
+                .show()
         }
     }
 

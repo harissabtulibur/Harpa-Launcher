@@ -91,6 +91,7 @@ class SettingsExportImportManager(private val context: Context) {
             put("autoOrganizeFolders", settings.autoOrganizeFolders)
             put("ultraMinimalMode", settings.ultraMinimalMode)
             put("appCategoryOverrides", catOverridesObj)
+            put("accentColor", com.harissabtulibur.harpalauncher.util.AccentColorHelper.sanitize(settings.accentColor))
             put("homeClockOffsetX", settings.homeClockOffsetX)
             put("homeClockOffsetY", settings.homeClockOffsetY)
             put("myAppsGridColumns", settings.myAppsGridColumns)
@@ -278,6 +279,7 @@ class SettingsExportImportManager(private val context: Context) {
             autoOrganizeFolders = json.optBoolean("autoOrganizeFolders", false),
             ultraMinimalMode = json.optBoolean("ultraMinimalMode", false),
             appCategoryOverrides = catOverrides,
+            accentColor = com.harissabtulibur.harpalauncher.util.AccentColorHelper.sanitize(json.optString("accentColor", "blue")),
             homeClockOffsetX = json.optInt("homeClockOffsetX", 0),
             homeClockOffsetY = json.optInt("homeClockOffsetY", 0),
             myAppsGridColumns = json.optInt("myAppsGridColumns", 4).coerceIn(3, 5),

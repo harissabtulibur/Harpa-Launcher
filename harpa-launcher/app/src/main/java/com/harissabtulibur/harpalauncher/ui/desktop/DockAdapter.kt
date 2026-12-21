@@ -22,6 +22,7 @@ class DockAdapter(
     private var showAddSlot: Boolean = true
     private var badgesEnabled: Boolean = true
     private var ultraMinimalMode: Boolean = false
+    private var accentColor: String = "blue"
     private var badgeCounts: Map<String, Int> = emptyMap()
 
     fun updateData(
@@ -29,22 +30,26 @@ class DockAdapter(
         iconSizePercent: Int,
         maxVisible: Int,
         showAddSlot: Boolean = true,
-        ultraMinimalMode: Boolean = false
+        ultraMinimalMode: Boolean = false,
+        accentColor: String = "blue"
     ) {
         val cappedApps = apps.take(MAX_DOCK_ICONS)
         val clampedSize = iconSizePercent.coerceIn(80, 140)
         val effectiveCap = maxVisible.coerceIn(1, MAX_DOCK_ICONS)
         val nextShowAdd = showAddSlot && cappedApps.size < MAX_DOCK_ICONS
+        val cleanAccent = com.harissabtulibur.harpalauncher.util.AccentColorHelper.sanitize(accentColor)
         val samePkgs = this.apps.map { it.packageName } == cappedApps.map { it.packageName }
         val sameCfg = this.iconSizePercent == clampedSize &&
             this.maxVisible == effectiveCap &&
             this.showAddSlot == nextShowAdd &&
-            this.ultraMinimalMode == ultraMinimalMode
+            this.ultraMinimalMode == ultraMinimalMode &&
+            this.accentColor == cleanAccent
         this.apps = cappedApps.toMutableList()
         this.iconSizePercent = clampedSize
         this.maxVisible = effectiveCap
         this.showAddSlot = nextShowAdd
-        this.ultraMinimalMode = false
+        this.ultraMinimalMode = ultraMinimalMode
+        this.accentColor = cleanAccent
         if (!samePkgs || !sameCfg) notifyDataSetChanged()
     }
 
@@ -121,27 +126,29 @@ class DockAdapter(
         private var lastIconPx: Int = -1
 
         fun bindApp(app: AppInfo, autoBaseDp: Float) {
+            val density = itemView.resources.displayMetrics.density
+            val scaledPx = ((autoBaseDp * iconSizePercent / 100f) * density)
+                .toInt()
+                .coerceIn((28 * density).toInt(), (58 * density).toInt())
+            if (scaledPx != lastIconPx) {
+                lastIconPx = scaledPx
+                val lp = iconView.layoutParams
+                lp.width = scaledPx
+                lp.height = scaledPx
+                iconView.layoutParams = lp
+            }
+            textLabelView.visibility = View.GONE
+            iconView.visibility = View.VISIBLE
+            iconView.alpha = 1f
+            iconView.clearColorFilter()
             if (ultraMinimalMode) {
-                iconView.visibility = View.GONE
-                textLabelView.visibility = View.VISIBLE
-                textLabelView.text = app.label.substringBefore(" ")
+                iconView.setImageDrawable(
+                    com.harissabtulibur.harpalauncher.util.AccentColorHelper.makeMonogramDrawable(
+                        itemView.context, app.label, accentColor, scaledPx, isFolder = false
+                    )
+                )
             } else {
-                textLabelView.visibility = View.GONE
-                iconView.visibility = View.VISIBLE
-                iconView.alpha = 1f
                 iconView.setImageDrawable(app.icon)
-                iconView.clearColorFilter()
-                val density = itemView.resources.displayMetrics.density
-                val scaledPx = ((autoBaseDp * iconSizePercent / 100f) * density)
-                    .toInt()
-                    .coerceIn((28 * density).toInt(), (58 * density).toInt())
-                if (scaledPx != lastIconPx) {
-                    lastIconPx = scaledPx
-                    val lp = iconView.layoutParams
-                    lp.width = scaledPx
-                    lp.height = scaledPx
-                    iconView.layoutParams = lp
-                }
             }
             bindBadge(app.packageName)
             itemView.contentDescription = app.label

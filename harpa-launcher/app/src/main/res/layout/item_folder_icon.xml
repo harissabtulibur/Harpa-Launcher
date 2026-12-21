@@ -53,6 +53,15 @@
                 android:scaleType="fitCenter" />
         </GridLayout>
 
+        <ImageView
+            android:id="@+id/folderMonogram"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_gravity="center"
+            android:contentDescription="Folder Monogram"
+            android:scaleType="fitCenter"
+            android:visibility="gone" />
+
         <TextView
             android:id="@+id/folderNotifBadge"
             android:layout_width="wrap_content"

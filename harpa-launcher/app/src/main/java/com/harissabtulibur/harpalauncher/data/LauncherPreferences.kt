@@ -86,6 +86,7 @@ class LauncherPreferences(private val context: Context) {
         val AUTO_ORGANIZE_FOLDERS = booleanPreferencesKey("auto_organize_folders")
         val ULTRA_MINIMAL_MODE = booleanPreferencesKey("ultra_minimal_mode")
         val APP_CATEGORY_OVERRIDES_JSON = stringPreferencesKey("app_category_overrides_json")
+        val ACCENT_COLOR = stringPreferencesKey("accent_color")
     }
 
     val settingsFlow: Flow<LauncherSettings> = context.launcherDataStore.data
@@ -152,7 +153,8 @@ class LauncherPreferences(private val context: Context) {
             focusMode = prefs[Keys.FOCUS_MODE] ?: false,
             autoOrganizeFolders = prefs[Keys.AUTO_ORGANIZE_FOLDERS] ?: false,
             ultraMinimalMode = prefs[Keys.ULTRA_MINIMAL_MODE] ?: false,
-            appCategoryOverrides = decodeStringMap(prefs[Keys.APP_CATEGORY_OVERRIDES_JSON])
+            appCategoryOverrides = decodeStringMap(prefs[Keys.APP_CATEGORY_OVERRIDES_JSON]),
+            accentColor = prefs[Keys.ACCENT_COLOR] ?: "blue"
         )
     }
 
@@ -181,6 +183,7 @@ class LauncherPreferences(private val context: Context) {
             prefs[Keys.AUTO_ORGANIZE_FOLDERS] = settings.autoOrganizeFolders
             prefs[Keys.ULTRA_MINIMAL_MODE] = settings.ultraMinimalMode
             prefs[Keys.APP_CATEGORY_OVERRIDES_JSON] = encodeStringMap(settings.appCategoryOverrides)
+            prefs[Keys.ACCENT_COLOR] = com.harissabtulibur.harpalauncher.util.AccentColorHelper.sanitize(settings.accentColor)
             prefs[Keys.HOME_CLOCK_OFFSET_X] = settings.homeClockOffsetX
             prefs[Keys.HOME_CLOCK_OFFSET_Y] = settings.homeClockOffsetY
             prefs[Keys.MY_APPS_GRID_COLUMNS] = settings.myAppsGridColumns.coerceIn(3, 5)

@@ -22,6 +22,8 @@ class AppDrawerAdapter(
     private var showLabels: Boolean = true
     private var badgesEnabled: Boolean = true
     private var ultraMinimalMode: Boolean = false
+    private var monogramGridMode: Boolean = false
+    private var accentColor: String = "blue"
     private var badgeCounts: Map<String, Int> = emptyMap()
 
     fun updateConfig(
@@ -29,19 +31,26 @@ class AppDrawerAdapter(
         iconSizePercent: Int,
         showLabels: Boolean,
         badgesEnabled: Boolean = this.badgesEnabled,
-        ultraMinimalMode: Boolean = this.ultraMinimalMode
+        ultraMinimalMode: Boolean = this.ultraMinimalMode,
+        monogramGridMode: Boolean = false,
+        accentColor: String = this.accentColor
     ) {
         val clamped = iconSizePercent.coerceIn(80, 140)
+        val cleanAccent = com.harissabtulibur.harpalauncher.util.AccentColorHelper.sanitize(accentColor)
         val changed = this.drawerStyle != style ||
             this.iconSizePercent != clamped ||
             this.showLabels != showLabels ||
             this.badgesEnabled != badgesEnabled ||
-            this.ultraMinimalMode != ultraMinimalMode
+            this.ultraMinimalMode != ultraMinimalMode ||
+            this.monogramGridMode != monogramGridMode ||
+            this.accentColor != cleanAccent
         this.drawerStyle = style
         this.iconSizePercent = clamped
         this.showLabels = showLabels
         this.badgesEnabled = badgesEnabled
         this.ultraMinimalMode = ultraMinimalMode
+        this.monogramGridMode = monogramGridMode
+        this.accentColor = cleanAccent
         if (changed) notifyDataSetChanged()
     }
 
@@ -95,8 +104,6 @@ class AppDrawerAdapter(
 
         fun bind(app: AppInfo) {
             val isListLayout = ultraMinimalMode || drawerStyle == "list"
-            iconView.setImageDrawable(app.icon)
-            iconView.visibility = if (ultraMinimalMode) View.GONE else View.VISIBLE
             val baseDp = if (isListLayout) 40 else 48
             val scaledPx = ((baseDp * iconSizePercent / 100f) * itemView.resources.displayMetrics.density).toInt()
             if (scaledPx != lastIconPx) {
@@ -105,6 +112,17 @@ class AppDrawerAdapter(
                 lp.width = scaledPx
                 lp.height = scaledPx
                 iconView.layoutParams = lp
+            }
+            if (monogramGridMode) {
+                iconView.visibility = View.VISIBLE
+                iconView.setImageDrawable(
+                    com.harissabtulibur.harpalauncher.util.AccentColorHelper.makeMonogramDrawable(
+                        itemView.context, app.label, accentColor, scaledPx, isFolder = false
+                    )
+                )
+            } else {
+                iconView.setImageDrawable(app.icon)
+                iconView.visibility = if (ultraMinimalMode) View.GONE else View.VISIBLE
             }
 
             labelView.text = app.label

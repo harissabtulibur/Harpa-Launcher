@@ -54,6 +54,7 @@ class DesktopPagerAdapter(
     private var snapToGrid: Boolean = true
     private var lockLayout: Boolean = false
     private var ultraMinimalMode: Boolean = false
+    private var accentColor: String = "blue"
     private var badgesEnabled: Boolean = true
     private var badgeCounts: Map<String, Int> = emptyMap()
 
@@ -67,7 +68,8 @@ class DesktopPagerAdapter(
         widgetsByPage: Map<Int, List<PlacedWidgetItem>> = emptyMap(),
         showAddPage: Boolean = true,
         lockLayout: Boolean = false,
-        ultraMinimalMode: Boolean = false
+        ultraMinimalMode: Boolean = false,
+        accentColor: String = "blue"
     ) {
         this.pages = pages
         this.columns = columns.coerceIn(4, 6)
@@ -78,7 +80,8 @@ class DesktopPagerAdapter(
         this.widgetsByPage = widgetsByPage
         this.showAddPage = showAddPage
         this.lockLayout = lockLayout
-        this.ultraMinimalMode = false
+        this.ultraMinimalMode = ultraMinimalMode
+        this.accentColor = com.harissabtulibur.harpalauncher.util.AccentColorHelper.sanitize(accentColor)
         notifyDataSetChanged()
     }
 
@@ -558,32 +561,26 @@ class DesktopPagerAdapter(
                 lp.height = scaled
                 iconView.layoutParams = lp
             }
-            iconView.setImageDrawable(app.icon)
-            iconView.visibility = if (ultraMinimalMode) View.GONE else View.VISIBLE
-            labelView.text = app.label
             if (ultraMinimalMode) {
-                labelView.visibility = View.VISIBLE
-                labelView.textSize = 12f
-                labelView.setPadding(
-                    (8 * itemView.resources.displayMetrics.density).toInt(),
-                    (6 * itemView.resources.displayMetrics.density).toInt(),
-                    (8 * itemView.resources.displayMetrics.density).toInt(),
-                    (6 * itemView.resources.displayMetrics.density).toInt()
+                iconView.visibility = View.VISIBLE
+                iconView.setImageDrawable(
+                    com.harissabtulibur.harpalauncher.util.AccentColorHelper.makeMonogramDrawable(
+                        itemView.context, app.label, accentColor, scaled, isFolder = false
+                    )
                 )
-                labelView.background = GradientDrawable().apply {
-                    cornerRadius = 8 * itemView.resources.displayMetrics.density
-                    setColor(Color.parseColor("#55000000"))
-                }
             } else {
-                labelView.textSize = 11f
-                labelView.setPadding(
-                    (2 * itemView.resources.displayMetrics.density).toInt(), 0,
-                    (2 * itemView.resources.displayMetrics.density).toInt(), 0
-                )
-                labelView.background = null
-                val vis = if (showLabels) View.VISIBLE else View.GONE
-                if (labelView.visibility != vis) labelView.visibility = vis
+                iconView.visibility = View.VISIBLE
+                iconView.setImageDrawable(app.icon)
             }
+            labelView.text = app.label
+            labelView.textSize = 11f
+            labelView.setPadding(
+                (2 * itemView.resources.displayMetrics.density).toInt(), 0,
+                (2 * itemView.resources.displayMetrics.density).toInt(), 0
+            )
+            labelView.background = null
+            val vis = if (showLabels) View.VISIBLE else View.GONE
+            if (labelView.visibility != vis) labelView.visibility = vis
             bindBadge(app.packageName)
 
             itemView.setOnClickListener { onAppClick(app) }
@@ -662,8 +659,17 @@ class DesktopPagerAdapter(
                 lp.height = scaled
                 iconView.layoutParams = lp
             }
-            if (icon != null) iconView.setImageDrawable(icon)
-            else iconView.setImageResource(R.drawable.ic_layers)
+            if (ultraMinimalMode) {
+                iconView.setImageDrawable(
+                    com.harissabtulibur.harpalauncher.util.AccentColorHelper.makeMonogramDrawable(
+                        itemView.context, shortcut.label, accentColor, scaled, isFolder = false
+                    )
+                )
+            } else if (icon != null) {
+                iconView.setImageDrawable(icon)
+            } else {
+                iconView.setImageResource(R.drawable.ic_layers)
+            }
             labelView.text = shortcut.label
             labelView.visibility = if (showLabels) View.VISIBLE else View.GONE
             badgeView.visibility = View.GONE
@@ -679,6 +685,7 @@ class DesktopPagerAdapter(
 
     private inner class FolderViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
         private val previewGrid: View = itemView.findViewById(R.id.folderPreviewGrid)
+        private val folderMonogram: ImageView = itemView.findViewById(R.id.folderMonogram)
         private val miniIcons = listOf<ImageView>(
             itemView.findViewById(R.id.folderMini1),
             itemView.findViewById(R.id.folderMini2),
@@ -698,40 +705,40 @@ class DesktopPagerAdapter(
                 lp.width = scaled
                 lp.height = scaled
                 previewGrid.layoutParams = lp
+                val mlp = folderMonogram.layoutParams
+                mlp.width = scaled
+                mlp.height = scaled
+                folderMonogram.layoutParams = mlp
             }
-            miniIcons.forEachIndexed { idx, img ->
-                val app = apps.getOrNull(idx)
-                if (app != null) {
-                    img.visibility = View.VISIBLE
-                    img.setImageDrawable(app.icon)
-                } else {
-                    img.visibility = View.INVISIBLE
-                }
-            }
-            previewGrid.visibility = if (ultraMinimalMode) View.GONE else View.VISIBLE
-            labelView.text = if (ultraMinimalMode) "[${folder.name}]" else folder.name
             if (ultraMinimalMode) {
-                labelView.visibility = View.VISIBLE
-                labelView.textSize = 12f
-                labelView.setPadding(
-                    (8 * itemView.resources.displayMetrics.density).toInt(),
-                    (6 * itemView.resources.displayMetrics.density).toInt(),
-                    (8 * itemView.resources.displayMetrics.density).toInt(),
-                    (6 * itemView.resources.displayMetrics.density).toInt()
+                previewGrid.visibility = View.GONE
+                folderMonogram.visibility = View.VISIBLE
+                folderMonogram.setImageDrawable(
+                    com.harissabtulibur.harpalauncher.util.AccentColorHelper.makeMonogramDrawable(
+                        itemView.context, folder.name, accentColor, scaled, isFolder = true
+                    )
                 )
-                labelView.background = GradientDrawable().apply {
-                    cornerRadius = 8 * itemView.resources.displayMetrics.density
-                    setColor(Color.parseColor("#66000000"))
-                }
             } else {
-                labelView.textSize = 11f
-                labelView.setPadding(
-                    (2 * itemView.resources.displayMetrics.density).toInt(), 0,
-                    (2 * itemView.resources.displayMetrics.density).toInt(), 0
-                )
-                labelView.background = null
-                labelView.visibility = if (showLabels) View.VISIBLE else View.GONE
+                folderMonogram.visibility = View.GONE
+                previewGrid.visibility = View.VISIBLE
+                miniIcons.forEachIndexed { idx, img ->
+                    val app = apps.getOrNull(idx)
+                    if (app != null) {
+                        img.visibility = View.VISIBLE
+                        img.setImageDrawable(app.icon)
+                    } else {
+                        img.visibility = View.INVISIBLE
+                    }
+                }
             }
+            labelView.text = folder.name
+            labelView.textSize = 11f
+            labelView.setPadding(
+                (2 * itemView.resources.displayMetrics.density).toInt(), 0,
+                (2 * itemView.resources.displayMetrics.density).toInt(), 0
+            )
+            labelView.background = null
+            labelView.visibility = if (showLabels) View.VISIBLE else View.GONE
             bindBadge(apps)
 
             itemView.setOnClickListener { onFolderClick(folder, apps) }
@@ -742,7 +749,7 @@ class DesktopPagerAdapter(
                     arrayOf(ClipDescription.MIMETYPE_TEXT_PLAIN),
                     ClipData.Item(folder.id)
                 )
-                val shadow = View.DragShadowBuilder(previewGrid)
+                val shadow = View.DragShadowBuilder(if (ultraMinimalMode) folderMonogram else previewGrid)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                     view.startDragAndDrop(clip, shadow, folder.id, 0)
                 } else {

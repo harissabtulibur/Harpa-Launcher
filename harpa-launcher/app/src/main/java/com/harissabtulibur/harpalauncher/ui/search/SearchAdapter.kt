@@ -34,6 +34,17 @@ class SearchAdapter(
 ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
     private val items = mutableListOf<SearchResultItem>()
+    private var ultraMinimalMode: Boolean = false
+    private var accentColor: String = "blue"
+
+    fun updateConfig(ultraMinimalMode: Boolean, accentColor: String) {
+        val cleanAccent = com.harissabtulibur.harpalauncher.util.AccentColorHelper.sanitize(accentColor)
+        if (this.ultraMinimalMode != ultraMinimalMode || this.accentColor != cleanAccent) {
+            this.ultraMinimalMode = ultraMinimalMode
+            this.accentColor = cleanAccent
+            notifyDataSetChanged()
+        }
+    }
 
     fun submitList(newItems: List<SearchResultItem>) {
         items.clear()
@@ -79,13 +90,23 @@ class SearchAdapter(
         private val subtitle: TextView = itemView.findViewById(R.id.searchItemSubtitle)
         private val arrow: ImageView = itemView.findViewById(R.id.searchItemArrow)
 
+        private fun bindMonogram(label: String, isFolder: Boolean = false) {
+            val sizePx = (40 * itemView.resources.displayMetrics.density).toInt()
+            icon.setImageDrawable(
+                com.harissabtulibur.harpalauncher.util.AccentColorHelper.makeMonogramDrawable(
+                    itemView.context, label, accentColor, sizePx, isFolder = isFolder
+                )
+            )
+        }
+
         fun bind(item: SearchResultItem) {
             arrow.visibility = View.VISIBLE
             itemView.setOnLongClickListener(null)
 
             when (item) {
                 is SearchResultItem.NovaAction -> {
-                    icon.setImageResource(item.action.iconRes)
+                    if (ultraMinimalMode) bindMonogram(item.action.title)
+                    else icon.setImageResource(item.action.iconRes)
                     title.text = item.action.title
                     subtitle.text = item.action.subtitle
                     itemView.setOnClickListener { onActionClick(item.action) }
@@ -93,7 +114,9 @@ class SearchAdapter(
                 }
 
                 is SearchResultItem.SmartIntent -> {
-                    if (item.targetType.startsWith("custom:") && item.customPackage.isNotBlank()) {
+                    if (ultraMinimalMode) {
+                        bindMonogram(item.title)
+                    } else if (item.targetType.startsWith("custom:") && item.customPackage.isNotBlank()) {
                         val customDrawable = customIconProvider(item.customPackage)
                         if (customDrawable != null) icon.setImageDrawable(customDrawable)
                         else icon.setImageResource(R.drawable.ic_search)
@@ -121,7 +144,8 @@ class SearchAdapter(
                 }
 
                 is SearchResultItem.App -> {
-                    icon.setImageDrawable(item.app.icon)
+                    if (ultraMinimalMode) bindMonogram(item.app.label)
+                    else icon.setImageDrawable(item.app.icon)
                     title.text = item.app.label
                     subtitle.text = "${item.app.packageName} · Ketuk: Buka · Tahan: Menu HUD"
                     itemView.setOnClickListener { onAppClick(item.app) }
@@ -134,8 +158,13 @@ class SearchAdapter(
 
                 is SearchResultItem.ActivityEntry -> {
                     val entry = item.entry
-                    if (entry.icon != null) icon.setImageDrawable(entry.icon)
-                    else icon.setImageResource(R.drawable.ic_layers)
+                    if (ultraMinimalMode) {
+                        bindMonogram(entry.displayTitle)
+                    } else if (entry.icon != null) {
+                        icon.setImageDrawable(entry.icon)
+                    } else {
+                        icon.setImageResource(R.drawable.ic_layers)
+                    }
                     title.text = entry.displayTitle
                     val statusTag = if (entry.exported) "Exported" else "System"
                     subtitle.text = "${entry.shortClassName} · ${entry.packageName} ($statusTag)"
@@ -145,7 +174,8 @@ class SearchAdapter(
 
                 is SearchResultItem.Contact -> {
                     val c = item.contact
-                    icon.setImageResource(if (c.isWhatsApp) R.drawable.ic_whatsapp else R.drawable.ic_person)
+                    if (ultraMinimalMode) bindMonogram(c.displayName)
+                    else icon.setImageResource(if (c.isWhatsApp) R.drawable.ic_whatsapp else R.drawable.ic_person)
                     title.text = c.displayName
                     val parts = buildList {
                         if (c.phoneNumber.isNotBlank()) add(c.phoneNumber)
@@ -158,7 +188,8 @@ class SearchAdapter(
                 }
 
                 is SearchResultItem.Setting -> {
-                    icon.setImageResource(R.drawable.ic_settings_gear)
+                    if (ultraMinimalMode) bindMonogram(item.setting.title)
+                    else icon.setImageResource(R.drawable.ic_settings_gear)
                     title.text = item.setting.title
                     subtitle.text = "${item.setting.category} · ${item.setting.subtitle}"
                     itemView.setOnClickListener { onSettingClick(item.setting) }
@@ -167,7 +198,8 @@ class SearchAdapter(
 
                 is SearchResultItem.FileEntry -> {
                     val file = item.file
-                    icon.setImageResource(resolveFileIcon(file.category))
+                    if (ultraMinimalMode) bindMonogram(file.extension.ifBlank { file.name }, isFolder = false)
+                    else icon.setImageResource(resolveFileIcon(file.category))
                     title.text = file.name
                     subtitle.text = "${FileActionsHelper.formatSize(file.sizeBytes)} · ${file.folderName} · .${file.extension}"
                     itemView.setOnClickListener { onFileClick(file) }
@@ -179,7 +211,8 @@ class SearchAdapter(
                 }
 
                 is SearchResultItem.WebFallback -> {
-                    icon.setImageResource(R.drawable.ic_search)
+                    if (ultraMinimalMode) bindMonogram("G")
+                    else icon.setImageResource(R.drawable.ic_search)
                     title.text = "Cari di Google: ${item.query}"
                     subtitle.text = "Tidak ada hasil lokal yang cocok"
                     itemView.setOnClickListener { onWebFallbackClick(item.query) }

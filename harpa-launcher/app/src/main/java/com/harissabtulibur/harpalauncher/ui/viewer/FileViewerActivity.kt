@@ -1,5 +1,7 @@
 package com.harissabtulibur.harpalauncher.ui.viewer
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -20,6 +22,7 @@ import android.widget.LinearLayout
 import android.widget.TableRow
 import android.widget.TextView
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.harissabtulibur.harpalauncher.data.FileCategory
@@ -45,6 +48,7 @@ class FileViewerActivity : AppCompatActivity() {
     private var pdfRenderer: PdfRenderer? = null
     private var pdfPageIndex: Int = 0
     private var currentPdfBitmap: Bitmap? = null
+    private var currentImageBitmap: Bitmap? = null
     private var zoomScale: Float = 1.0f
     private var baseTextSizeSp: Float = 13f
     private var baseImageWidthPx: Int = 0
@@ -75,6 +79,9 @@ class FileViewerActivity : AppCompatActivity() {
             currentFile.name.substringAfterLast('.', "file")
         }.uppercase(Locale.ROOT)
         binding.viewerFileName.text = currentFile.name
+        binding.viewerFileName.isClickable = true
+        binding.viewerFileName.isFocusable = true
+        binding.viewerFileName.setOnClickListener { showFileLocationFloatingDialog() }
         binding.viewerFileMeta.text =
             "Read-only · ${FileActionsHelper.formatSize(currentFile.sizeBytes)} · $extLabel"
         val displayLocation = currentFile.path.ifBlank {
@@ -166,11 +173,48 @@ class FileViewerActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        currentPdfBitmap?.recycle()
+        binding.viewerImageView.setImageDrawable(null)
+        currentPdfBitmap?.let { if (!it.isRecycled) it.recycle() }
         currentPdfBitmap = null
+        currentImageBitmap?.let { if (!it.isRecycled) it.recycle() }
+        currentImageBitmap = null
         runCatching { pdfRenderer?.close() }
         runCatching { pdfDescriptor?.close() }
         super.onDestroy()
+    }
+
+    private fun showFileLocationFloatingDialog() {
+        val parentFolder = currentFile.path.takeIf { it.contains('/') }
+            ?.substringBeforeLast('/')
+            ?.ifBlank { "/" }
+            ?: currentFile.folderName.ifBlank { "Tidak diketahui" }
+        val fullPath = currentFile.path.ifBlank {
+            currentFile.contentUri.ifBlank { parentFolder }
+        }
+        val msg = buildString {
+            append("Nama File:\n")
+            append(currentFile.name)
+            append("\n\nFolder:\n")
+            append(parentFolder)
+            append("\n\nLokasi Lengkap:\n")
+            append(fullPath)
+            if (currentFile.extension.lowercase(Locale.ROOT) in setOf("jpg", "jpeg", "png", "webp", "gif", "bmp")) {
+                append("\n\nCatatan: Gambar dibuka langsung di RAM (tanpa disimpan ke cache atau penyimpanan).")
+            }
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Lokasi File")
+            .setMessage(msg)
+            .setPositiveButton("Buka Folder") { _, _ ->
+                FileActionsHelper.openContainingFolder(this, currentFile)
+            }
+            .setNeutralButton("Salin Path") { _, _ ->
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("Lokasi File", fullPath))
+                Toast.makeText(this, "Path disalin ke clipboard.", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Tutup", null)
+            .show()
     }
 
     private fun openInputStream(): InputStream? {
@@ -280,6 +324,7 @@ class FileViewerActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val bitmap = withContext(Dispatchers.IO) {
                 runCatching {
+                    // Strictly RAM-only decode: never write temp files or disk cache for viewed images
                     val bytes = openInputStream()?.use { it.readBytes() } ?: return@runCatching null
                     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
@@ -288,7 +333,11 @@ class FileViewerActivity : AppCompatActivity() {
                     while (bounds.outWidth / sample > maxDim || bounds.outHeight / sample > maxDim) {
                         sample *= 2
                     }
-                    val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+                    val opts = BitmapFactory.Options().apply {
+                        inSampleSize = sample
+                        inMutable = false
+                        inPreferredConfig = Bitmap.Config.ARGB_8888
+                    }
                     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
                 }.getOrNull()
             }
@@ -297,11 +346,14 @@ class FileViewerActivity : AppCompatActivity() {
                 showFallbackError("Gagal membaca gambar. Coba tombol 'App Lain'.")
                 return@launch
             }
+            val prevImg = currentImageBitmap
+            currentImageBitmap = bitmap
             binding.viewerImageScroll.visibility = View.VISIBLE
             val screenW = resources.displayMetrics.widthPixels.coerceAtLeast(360)
             baseImageWidthPx = screenW
             baseImageHeightPx = (screenW.toFloat() * bitmap.height / bitmap.width.coerceAtLeast(1)).toInt()
             binding.viewerImageView.setImageBitmap(bitmap)
+            if (prevImg != null && prevImg !== bitmap && !prevImg.isRecycled) prevImg.recycle()
             applyZoom()
         }
     }

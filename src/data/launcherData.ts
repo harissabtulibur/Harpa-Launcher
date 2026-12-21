@@ -462,6 +462,21 @@ export interface CustomSearchKeyword {
   urlTemplate?: string;
 }
 
+export type AccentColorId = 'blue' | 'emerald' | 'purple' | 'amber' | 'rose' | 'cyan';
+
+export const ACCENT_COLORS: { id: AccentColorId; label: string; hex: string }[] = [
+  { id: 'blue', label: 'Biru', hex: '#3B82F6' },
+  { id: 'emerald', label: 'Hijau', hex: '#10B981' },
+  { id: 'purple', label: 'Ungu', hex: '#A855F7' },
+  { id: 'amber', label: 'Oranye', hex: '#F59E0B' },
+  { id: 'rose', label: 'Merah Rose', hex: '#F43F5E' },
+  { id: 'cyan', label: 'Toska', hex: '#06B6D4' },
+];
+
+export function getAccentHex(id?: AccentColorId | string): string {
+  return ACCENT_COLORS.find((c) => c.id === id)?.hex || '#3B82F6';
+}
+
 export interface LauncherConfig {
   version: number;
   desktopGrid: '4x4' | '4x5' | '5x5' | '5x6' | '6x5' | '6x6';
@@ -475,6 +490,9 @@ export interface LauncherConfig {
   homeClockDraggable: boolean;
   homeClockOffsetX: number;
   homeClockOffsetY: number;
+  homeClockSize?: number;
+  homeDateSize?: number;
+  accentColor?: AccentColorId;
   drawerStyle: 'vertical' | 'horizontal' | 'list';
   drawerGrid: 4 | 5 | 6;
   drawerSearchBar: boolean;
@@ -621,6 +639,9 @@ export const DEFAULT_LAUNCHER_CONFIG: LauncherConfig = {
   homeClockDraggable: true,
   homeClockOffsetX: 0,
   homeClockOffsetY: 0,
+  homeClockSize: 28,
+  homeDateSize: 10.5,
+  accentColor: 'blue',
   drawerStyle: 'vertical',
   drawerGrid: 5,
   drawerSearchBar: true,

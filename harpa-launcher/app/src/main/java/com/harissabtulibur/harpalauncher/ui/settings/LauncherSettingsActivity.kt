@@ -267,6 +267,9 @@ class LauncherSettingsActivity : AppCompatActivity() {
         binding.valDockBg.text = settings.dockBackground.replaceFirstChar { it.uppercase() }
 
         binding.valIconTheme.text = settings.iconTheme.replaceFirstChar { it.uppercase() }
+        val accentOpt = com.harissabtulibur.harpalauncher.util.AccentColorHelper.getOption(settings.accentColor)
+        binding.valAccentColor.text = accentOpt.label
+        binding.valAccentColor.setTextColor(com.harissabtulibur.harpalauncher.util.AccentColorHelper.getColorInt(settings.accentColor))
         binding.valDarkMode.text = settings.darkMode.replace("_", " ").replaceFirstChar { it.uppercase() }
         binding.valDrawerBg.text = settings.drawerBackground.replaceFirstChar { it.uppercase() }
         binding.valSearchStyle.text = settings.searchBarStyle.replaceFirstChar { it.uppercase() }
@@ -401,6 +404,56 @@ class LauncherSettingsActivity : AppCompatActivity() {
             showChoiceDialog("Icon Theme", arrayOf("system", "rounded", "squircle")) { chosen ->
                 save { it.copy(iconTheme = chosen) }
             }
+        }
+        binding.rowAccentColor.setOnClickListener {
+            val opts = com.harissabtulibur.harpalauncher.util.AccentColorHelper.OPTIONS
+            val density = resources.displayMetrics.density
+            val container = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding((20 * density).toInt(), (8 * density).toInt(), (20 * density).toInt(), (8 * density).toInt())
+            }
+            var dlg: AlertDialog? = null
+            opts.forEach { opt ->
+                val isSelected = com.harissabtulibur.harpalauncher.util.AccentColorHelper.sanitize(settings.accentColor) == opt.id
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = android.view.Gravity.CENTER_VERTICAL
+                    setPadding((10 * density).toInt(), (12 * density).toInt(), (10 * density).toInt(), (12 * density).toInt())
+                    setBackgroundResource(android.R.color.transparent)
+                    setOnClickListener {
+                        save { it.copy(accentColor = opt.id) }
+                        dlg?.dismiss()
+                    }
+                }
+                val swatch = View(this).apply {
+                    val s = (24 * density).toInt()
+                    layoutParams = LinearLayout.LayoutParams(s, s).apply { marginEnd = (14 * density).toInt() }
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        cornerRadius = 7 * density
+                        setColor(android.graphics.Color.parseColor(opt.hex))
+                        if (isSelected) setStroke((2.5f * density).toInt(), android.graphics.Color.WHITE)
+                    }
+                }
+                val label = TextView(this).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                    text = if (opt.id == "blue") "${opt.label} (Default)" else opt.label
+                    textSize = 15f
+                }
+                val check = TextView(this).apply {
+                    text = if (isSelected) "✓" else ""
+                    textSize = 16f
+                    setTextColor(android.graphics.Color.parseColor(opt.hex))
+                }
+                row.addView(swatch)
+                row.addView(label)
+                row.addView(check)
+                container.addView(row)
+            }
+            dlg = AlertDialog.Builder(this)
+                .setTitle("Pilih Warna Aksen")
+                .setView(container)
+                .setNegativeButton("Tutup", null)
+                .show()
         }
         binding.rowDarkMode.setOnClickListener {
             showChoiceDialog("Dark Mode", arrayOf("auto", "always_dark", "always_light")) { chosen ->

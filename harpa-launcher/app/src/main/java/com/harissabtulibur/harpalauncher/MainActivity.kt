@@ -156,8 +156,9 @@ class MainActivity : AppCompatActivity() {
     private var isUpdatingSearchInput = false
     private var lastSearchHasRealResults = false
     private var hasLoadedSettings = false
-    private var hudSlidersDraggingFromHold = false
+    private var isInteractingWithHudSliders = false
     private var isDraggingClock = false
+    private var isClockEditMode = false
     private var isRecoveringFromBlank = false
     private var activeDialog: Dialog? = null
     private var loadingDialog: Dialog? = null
@@ -405,7 +406,8 @@ class MainActivity : AppCompatActivity() {
                     widgetsByPage = emptyMap(),
                     showAddPage = false,
                     lockLayout = currentSettings.lockLayout,
-                    ultraMinimalMode = false
+                    ultraMinimalMode = currentSettings.ultraMinimalMode,
+                    accentColor = currentSettings.accentColor
                 )
             }
             // Only call ViewModel with real loaded DataStore settings — prevents empty pinned icons after process kill!
@@ -444,6 +446,11 @@ class MainActivity : AppCompatActivity() {
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         lastTouchRawX = ev.rawX
         lastTouchRawY = ev.rawY
+        if (isClockEditMode && ev.actionMasked == MotionEvent.ACTION_DOWN) {
+            if (!isTouchInsideView(binding.homeClockContainer, ev.rawX, ev.rawY)) {
+                setClockEditMode(false)
+            }
+        }
         if (isRadialHudOpen) {
             val card = binding.hudSlidersCard
             val slidersVisible = card.visibility == View.VISIBLE && hudActionTargetApp == null
@@ -451,28 +458,14 @@ class MainActivity : AppCompatActivity() {
                 val insideCard = isTouchInsideView(card, ev.rawX, ev.rawY)
                 if (ev.actionMasked == MotionEvent.ACTION_DOWN && insideCard) {
                     hudPointerLockActive = false
-                    hudSlidersDraggingFromHold = false
+                    isInteractingWithHudSliders = true
                     return super.dispatchTouchEvent(ev)
                 }
-                if (hudPointerLockActive && ev.actionMasked == MotionEvent.ACTION_MOVE && insideCard) {
-                    // Seamless continuous gesture: hold empty home -> slide onto Brightness/Volume slider without lifting!
-                    hudSlidersDraggingFromHold = true
-                    binding.radialHudView.clearSelection()
-                    applySliderDragFromRawTouch(ev.rawX, ev.rawY)
-                    return true
-                }
-                if (hudSlidersDraggingFromHold) {
-                    when (ev.actionMasked) {
-                        MotionEvent.ACTION_MOVE -> {
-                            applySliderDragFromRawTouch(ev.rawX, ev.rawY)
-                            return true
-                        }
-                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                            hudSlidersDraggingFromHold = false
-                            closeRadialHud()
-                            return true
-                        }
+                if (isInteractingWithHudSliders) {
+                    if (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL) {
+                        isInteractingWithHudSliders = false
                     }
+                    return super.dispatchTouchEvent(ev)
                 }
                 if (!hudPointerLockActive && insideCard) {
                     return super.dispatchTouchEvent(ev)
@@ -795,6 +788,41 @@ class MainActivity : AppCompatActivity() {
         dockTouchHelper?.attachToRecyclerView(binding.dockRecyclerView)
     }
 
+    private fun setClockEditMode(enabled: Boolean) {
+        isClockEditMode = enabled
+        val container = binding.homeClockContainer
+        container.isActivated = enabled
+        val vis = if (enabled) View.VISIBLE else View.GONE
+        binding.homeClockDragHint.visibility = vis
+        binding.homeClockDoneBtn.visibility = vis
+        binding.homeClockResizeHandle.visibility = vis
+        if (enabled) {
+            val accent = com.harissabtulibur.harpalauncher.util.AccentColorHelper.getColorInt(currentSettings.accentColor)
+            val frame = GradientDrawable().apply {
+                cornerRadius = dp(14).toFloat()
+                setColor(Color.parseColor("#33000000"))
+                setStroke(dp(2), accent)
+            }
+            container.background = frame
+            val badgeBg = GradientDrawable().apply {
+                cornerRadius = dp(10).toFloat()
+                setColor(accent)
+            }
+            binding.homeClockDragHint.background = badgeBg
+            binding.homeClockResizeHandle.background = GradientDrawable().apply {
+                cornerRadius = dp(10).toFloat()
+                setColor(accent)
+            }
+            binding.homeClockDoneBtn.background = GradientDrawable().apply {
+                cornerRadius = dp(11).toFloat()
+                setColor(Color.parseColor("#DD0F172A"))
+                setStroke(dp(1), accent)
+            }
+        } else {
+            container.setBackgroundResource(R.drawable.bg_clock_touch_area)
+        }
+    }
+
     @SuppressLint("ClickableViewAccessibility")
     private fun setupDraggableClock() {
         var downRawX = 0f
@@ -804,21 +832,67 @@ class MainActivity : AppCompatActivity() {
         var moved = false
         var startClockSp = 28
         var startDateSp = 12
-        var resizeMode = false
-        var activeHoldOnly = false
+        var activatedByHold = false
         val touchSlop = dp(10)
         val holdHandler = Handler(Looper.getMainLooper())
         val holdRunnable = Runnable {
             if (currentSettings.homeClockDraggable && !currentSettings.lockLayout && !moved) {
+                activatedByHold = true
                 isDraggingClock = true
-                activeHoldOnly = true
-                binding.homeClockContainer.isActivated = true
+                setClockEditMode(true)
                 binding.homeClockContainer.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                 binding.homeClockContainer.parent?.requestDisallowInterceptTouchEvent(true)
             }
         }
 
-        val listener = View.OnTouchListener { v, event ->
+        // Done button exits widget-style edit mode
+        binding.homeClockDoneBtn.setOnClickListener {
+            setClockEditMode(false)
+        }
+
+        // Dedicated corner resize handle (just like resizable widgets!)
+        binding.homeClockResizeHandle.setOnTouchListener { v, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    v.parent?.requestDisallowInterceptTouchEvent(true)
+                    binding.homeClockContainer.parent?.requestDisallowInterceptTouchEvent(true)
+                    isDraggingClock = true
+                    downRawX = event.rawX
+                    downRawY = event.rawY
+                    startClockSp = currentSettings.homeClockSizeSp
+                    startDateSp = currentSettings.homeDateSizeSp
+                    v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = event.rawX - downRawX
+                    val dy = event.rawY - downRawY
+                    val deltaSp = (((dx + dy) * 0.65f) / dp(6)).toInt()
+                    val nextClock = (startClockSp + deltaSp).coerceIn(18, 64)
+                    val nextDate = (startDateSp + (deltaSp / 2)).coerceIn(10, 26)
+                    binding.homeClockTime.textSize = nextClock.toFloat()
+                    binding.homeClockDate.textSize = nextDate.toFloat()
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    v.parent?.requestDisallowInterceptTouchEvent(false)
+                    binding.homeClockContainer.parent?.requestDisallowInterceptTouchEvent(false)
+                    isDraggingClock = false
+                    val finalClockSp = (binding.homeClockTime.textSize / resources.displayMetrics.scaledDensity).toInt().coerceIn(18, 64)
+                    val finalDateSp = (binding.homeClockDate.textSize / resources.displayMetrics.scaledDensity).toInt().coerceIn(10, 26)
+                    currentSettings = currentSettings.copy(homeClockSizeSp = finalClockSp, homeDateSizeSp = finalDateSp)
+                    lifecycleScope.launch {
+                        preferences.setHomeClockSize(finalClockSp)
+                        preferences.setHomeDateSize(finalDateSp)
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
+
+        // Body & full padding/margin area: hold enters move/resize mode and immediately allows dragging
+        binding.homeClockContainer.setOnTouchListener { v, event ->
             val container = binding.homeClockContainer
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
@@ -826,155 +900,68 @@ class MainActivity : AppCompatActivity() {
                     downRawY = event.rawY
                     startTransX = container.translationX
                     startTransY = container.translationY
-                    startClockSp = currentSettings.homeClockSizeSp
-                    startDateSp = currentSettings.homeDateSizeSp
                     moved = false
-                    resizeMode = false
-                    activeHoldOnly = false
-                    isDraggingClock = false
-                    // Block HUD immediately when touching clock padding/margin area
+                    activatedByHold = false
+                    isDraggingClock = isClockEditMode
                     container.parent?.requestDisallowInterceptTouchEvent(true)
-                    if (currentSettings.homeClockDraggable && !currentSettings.lockLayout) {
+                    if (!isClockEditMode && currentSettings.homeClockDraggable && !currentSettings.lockLayout) {
                         holdHandler.removeCallbacks(holdRunnable)
-                        holdHandler.postDelayed(holdRunnable, 280L)
+                        holdHandler.postDelayed(holdRunnable, 220L)
                     }
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val dx = event.rawX - downRawX
                     val dy = event.rawY - downRawY
-                    if (isDraggingClock || (currentSettings.homeClockDraggable && !currentSettings.lockLayout &&
-                            (kotlin.math.abs(dx) > touchSlop || kotlin.math.abs(dy) > touchSlop))) {
-                        if (!isDraggingClock) {
-                            holdHandler.removeCallbacks(holdRunnable)
-                            isDraggingClock = true
-                        }
-                        container.isActivated = true
-                        moved = true
-                        activeHoldOnly = false
-                        // Right-edge hold+drag adjusts font size (draggable resize), anywhere else moves clock
-                        val loc = IntArray(2)
-                        container.getLocationOnScreen(loc)
-                        val startedNearRightEdge = downRawX >= loc[0] + container.width - dp(32)
-                        if (resizeMode || startedNearRightEdge) {
-                            resizeMode = true
-                            val deltaSp = (dx / dp(8)).toInt()
-                            val nextClock = (startClockSp + deltaSp).coerceIn(18, 64)
-                            val nextDate = (startDateSp + (deltaSp / 2)).coerceIn(10, 26)
-                            binding.homeClockTime.textSize = nextClock.toFloat()
-                            binding.homeClockDate.textSize = nextDate.toFloat()
-                        } else {
+                    if ((isClockEditMode || isDraggingClock) && currentSettings.homeClockDraggable && !currentSettings.lockLayout) {
+                        if (kotlin.math.abs(dx) > touchSlop || kotlin.math.abs(dy) > touchSlop) {
+                            moved = true
                             val maxX = (binding.desktopTouchOverlay.width - container.width).coerceAtLeast(0).toFloat()
                             val maxY = (binding.desktopTouchOverlay.height - dp(120)).coerceAtLeast(0).toFloat()
                             container.translationX = (startTransX + dx).coerceIn(-dp(12).toFloat(), maxX)
                             container.translationY = (startTransY + dy).coerceIn(-dp(6).toFloat(), maxY)
                         }
+                    } else if (currentSettings.homeClockDraggable && !currentSettings.lockLayout &&
+                        (kotlin.math.abs(dx) > touchSlop || kotlin.math.abs(dy) > touchSlop)) {
+                        // Direct drag without waiting also moves immediately and shows handles!
+                        holdHandler.removeCallbacks(holdRunnable)
+                        isDraggingClock = true
+                        setClockEditMode(true)
+                        moved = true
+                        val maxX = (binding.desktopTouchOverlay.width - container.width).coerceAtLeast(0).toFloat()
+                        val maxY = (binding.desktopTouchOverlay.height - dp(120)).coerceAtLeast(0).toFloat()
+                        container.translationX = (startTransX + dx).coerceIn(-dp(12).toFloat(), maxX)
+                        container.translationY = (startTransY + dy).coerceIn(-dp(6).toFloat(), maxY)
                     }
                     true
                 }
                 MotionEvent.ACTION_UP -> {
                     holdHandler.removeCallbacks(holdRunnable)
-                    container.isActivated = false
-                    container.isPressed = false
                     container.parent?.requestDisallowInterceptTouchEvent(false)
-                    if (resizeMode && moved) {
-                        val finalClockSp = (binding.homeClockTime.textSize / resources.displayMetrics.scaledDensity).toInt().coerceIn(18, 64)
-                        val finalDateSp = (binding.homeClockDate.textSize / resources.displayMetrics.scaledDensity).toInt().coerceIn(10, 26)
-                        lifecycleScope.launch {
-                            preferences.setHomeClockSize(finalClockSp)
-                            preferences.setHomeDateSize(finalDateSp)
-                        }
-                        Toast.makeText(this, "Ukuran jam disimpan (${finalClockSp}sp)", Toast.LENGTH_SHORT).show()
-                    } else if (moved) {
+                    if (moved) {
                         val finalX = container.translationX.toInt()
                         val finalY = container.translationY.toInt()
+                        currentSettings = currentSettings.copy(homeClockOffsetX = finalX, homeClockOffsetY = finalY)
                         lifecycleScope.launch { preferences.setHomeClockOffset(finalX, finalY) }
-                    } else if (activeHoldOnly) {
-                        showClockMoveResizeSheet()
-                    } else {
+                    } else if (!activatedByHold && !isClockEditMode) {
                         v.performClick()
                         openAndroidClockApp()
                     }
                     isDraggingClock = false
                     moved = false
-                    resizeMode = false
-                    activeHoldOnly = false
+                    activatedByHold = false
                     true
                 }
                 MotionEvent.ACTION_CANCEL -> {
                     holdHandler.removeCallbacks(holdRunnable)
-                    container.isActivated = false
-                    container.isPressed = false
                     container.parent?.requestDisallowInterceptTouchEvent(false)
                     isDraggingClock = false
                     moved = false
-                    resizeMode = false
-                    activeHoldOnly = false
+                    activatedByHold = false
                     true
                 }
                 else -> false
             }
-        }
-        // Single listener on padded container so entire area from clock through date opens Clock or drags/resizes
-        binding.homeClockContainer.setOnTouchListener(listener)
-    }
-
-    private fun showClockMoveResizeSheet() {
-        val options = arrayOf(
-            "Ubah Ukuran Jam (${currentSettings.homeClockSizeSp} sp)",
-            "Ubah Ukuran Tanggal (${currentSettings.homeDateSizeSp} sp)",
-            "Reset Posisi Jam & Tanggal"
-        )
-        AlertDialog.Builder(this)
-            .setTitle("Jam & Tanggal (Geser / Resize)")
-            .setItems(options) { _, which ->
-                when (which) {
-                    0 -> showClockResizeDialog(isTime = true)
-                    1 -> showClockResizeDialog(isTime = false)
-                    2 -> lifecycleScope.launch {
-                        preferences.setHomeClockOffset(0, 0)
-                        Toast.makeText(this@MainActivity, "Posisi jam di-reset.", Toast.LENGTH_SHORT).show()
-                    }
-                }
-            }
-            .setNegativeButton("Tutup", null)
-            .show()
-    }
-
-    private fun applySliderDragFromRawTouch(rawX: Float, rawY: Float) {
-        val card = binding.hudSlidersCard
-        val cardLoc = IntArray(2)
-        card.getLocationOnScreen(cardLoc)
-        val midY = cardLoc[1] + card.height / 2f
-        val isBrightness = rawY < midY
-        val seek = if (isBrightness) binding.hudBrightnessSeek else binding.hudVolumeSeek
-        val seekLoc = IntArray(2)
-        seek.getLocationOnScreen(seekLoc)
-        val width = (seek.width - seek.paddingLeft - seek.paddingRight).coerceAtLeast(1)
-        val frac = ((rawX - seekLoc[0] - seek.paddingLeft) / width).coerceIn(0f, 1f)
-        val nextProgress = (frac * seek.max).toInt().coerceIn(0, seek.max)
-        if (isBrightness) {
-            seek.progress = nextProgress
-            val pct = (10 + nextProgress).coerceIn(10, 100)
-            binding.hudBrightnessLabel.text = "Kecerahan: $pct%"
-            val lp = window.attributes
-            lp.screenBrightness = pct / 100f
-            window.attributes = lp
-            if (Settings.System.canWrite(this)) {
-                runCatching {
-                    Settings.System.putInt(
-                        contentResolver,
-                        Settings.System.SCREEN_BRIGHTNESS,
-                        (pct * 255 / 100).coerceIn(15, 255)
-                    )
-                }
-            }
-        } else {
-            seek.progress = nextProgress
-            val mv = seek.max.coerceAtLeast(1)
-            binding.hudVolumeLabel.text = "Volume Media: ${(nextProgress * 100) / mv}%"
-            val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
-            runCatching { audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, nextProgress, 0) }
         }
     }
 
@@ -1403,11 +1390,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openRadialHud(rawX: Float = -1f, rawY: Float = -1f) {
-        if (isRadialHudOpen || isDraggingClock) return
+        if (isRadialHudOpen || isDraggingClock || isClockEditMode) return
         if (rawX >= 0f && rawY >= 0f && isTouchInsideClockArea(rawX, rawY)) return
         hudActionTargetApp = null
         hudActionTargetFromDock = false
-        hudSlidersDraggingFromHold = false
+        isInteractingWithHudSliders = false
         binding.radialHudView.resetToHomeWedges()
         isRadialHudOpen = true
         hudPointerLockActive = true
@@ -1429,7 +1416,7 @@ class MainActivity : AppCompatActivity() {
     private fun closeRadialHud() {
         isRadialHudOpen = false
         hudPointerLockActive = false
-        hudSlidersDraggingFromHold = false
+        isInteractingWithHudSliders = false
         hudActionTargetApp = null
         hudActionTargetFromDock = false
         binding.radialHudView.visibility = View.GONE
@@ -1589,7 +1576,8 @@ class MainActivity : AppCompatActivity() {
                         widgetsByPage = state.widgetsByPage,
                         showAddPage = state.pageCount < 8,
                         lockLayout = currentSettings.lockLayout,
-                        ultraMinimalMode = false
+                        ultraMinimalMode = currentSettings.ultraMinimalMode,
+                        accentColor = currentSettings.accentColor
                     )
                     renderPageIndicators(binding.desktopViewPager.currentItem, state.pages.size)
                 }
@@ -1598,7 +1586,12 @@ class MainActivity : AppCompatActivity() {
                     iconSizePercent = currentSettings.iconSize,
                     maxVisible = LauncherPreferences.MAX_DOCK_ICONS,
                     showAddSlot = state.dockApps.size < LauncherPreferences.MAX_DOCK_ICONS,
-                    ultraMinimalMode = false
+                    ultraMinimalMode = currentSettings.ultraMinimalMode,
+                    accentColor = currentSettings.accentColor
+                )
+                searchAdapter.updateConfig(
+                    ultraMinimalMode = currentSettings.ultraMinimalMode,
+                    accentColor = currentSettings.accentColor
                 )
                 pushBadgesToAdapters()
                 filterDrawerApps(binding.drawerLayout.drawerSearchInput.text?.toString().orEmpty())
@@ -1627,7 +1620,9 @@ class MainActivity : AppCompatActivity() {
                     currentSettings.placedWidgets != settings.placedWidgets ||
                     currentSettings.pinnedActivities != settings.pinnedActivities ||
                     currentSettings.folders != settings.folders ||
-                    currentSettings.dockApps != settings.dockApps
+                    currentSettings.dockApps != settings.dockApps ||
+                    currentSettings.ultraMinimalMode != settings.ultraMinimalMode ||
+                    currentSettings.accentColor != settings.accentColor
 
                 currentSettings = settings
                 applyThemeMode(settings.darkMode)
@@ -1815,7 +1810,10 @@ class MainActivity : AppCompatActivity() {
     @SuppressLint("ClickableViewAccessibility")
     private fun renderDrawerIndexRail(apps: List<AppInfo>, visible: Boolean) {
         val rail = binding.drawerLayout.drawerIndexRail
+        val bubble = binding.drawerLayout.drawerIndexBubble
         rail.removeAllViews()
+        bubble.visibility = View.GONE
+        bubble.alpha = 0f
         if (!visible || apps.isEmpty()) {
             rail.visibility = View.GONE
             return
@@ -1832,6 +1830,8 @@ class MainActivity : AppCompatActivity() {
             rail.visibility = View.GONE
             return
         }
+        val accentInt = com.harissabtulibur.harpalauncher.util.AccentColorHelper.getColorInt(currentSettings.accentColor)
+        val railViews = mutableListOf<TextView>()
         rail.visibility = View.VISIBLE
         letters.forEach { letter ->
             val tv = TextView(this).apply {
@@ -1845,7 +1845,13 @@ class MainActivity : AppCompatActivity() {
                     1f
                 )
             }
+            railViews.add(tv)
             rail.addView(tv)
+        }
+        bubble.background = GradientDrawable().apply {
+            cornerRadius = dp(16).toFloat()
+            setColor(accentInt)
+            setStroke(dp(1), Color.parseColor("#88FFFFFF"))
         }
         var lastLetter = ""
         rail.setOnTouchListener { v, event ->
@@ -1854,9 +1860,35 @@ class MainActivity : AppCompatActivity() {
             val letter = letters[idx]
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
+                    val parentH = binding.drawerLayout.drawerAppsContainer.height.takeIf { it > 0 } ?: h
+                    val bubbleH = bubble.height.takeIf { it > 0 } ?: dp(56)
+                    val targetY = (event.y - bubbleH / 2f).coerceIn(dp(8).toFloat(), (parentH - bubbleH - dp(8)).coerceAtLeast(dp(8)).toFloat())
+                    if (bubble.visibility != View.VISIBLE) {
+                        bubble.y = targetY
+                        bubble.visibility = View.VISIBLE
+                    }
+                    bubble.text = letter
+                    bubble.animate()
+                        .y(targetY)
+                        .alpha(1f)
+                        .scaleX(1.08f)
+                        .scaleY(1.08f)
+                        .setDuration(110L)
+                        .start()
+
                     if (letter != lastLetter) {
                         lastLetter = letter
                         v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        // Smoothly enlarge only the single active letter on the right rail
+                        railViews.forEachIndexed { rIdx, tv ->
+                            val isActive = rIdx == idx
+                            tv.setTextColor(if (isActive) accentInt else Color.parseColor("#CCFFFFFF"))
+                            tv.animate()
+                                .scaleX(if (isActive) 1.65f else 1f)
+                                .scaleY(if (isActive) 1.65f else 1f)
+                                .setDuration(120L)
+                                .start()
+                        }
                         val targetPos = letterToIndex[letter] ?: 0
                         val lm = binding.drawerLayout.drawerAppsRecyclerView.layoutManager
                         when (lm) {
@@ -1869,6 +1901,17 @@ class MainActivity : AppCompatActivity() {
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     lastLetter = ""
+                    railViews.forEach { tv ->
+                        tv.setTextColor(Color.parseColor("#CCFFFFFF"))
+                        tv.animate().scaleX(1f).scaleY(1f).setDuration(140L).start()
+                    }
+                    bubble.animate()
+                        .alpha(0f)
+                        .scaleX(0.5f)
+                        .scaleY(0.5f)
+                        .setDuration(180L)
+                        .withEndAction { bubble.visibility = View.GONE }
+                        .start()
                     true
                 }
                 else -> false
@@ -1946,6 +1989,15 @@ class MainActivity : AppCompatActivity() {
             else -> Color.parseColor("#CC111827")
         }
         binding.drawerLayout.root.setBackgroundColor(bgColor)
+
+        val accentInt = com.harissabtulibur.harpalauncher.util.AccentColorHelper.getColorInt(settings.accentColor)
+        val accentTintList = android.content.res.ColorStateList.valueOf(accentInt)
+        binding.homeSearchIcon.imageTintList = accentTintList
+        binding.hudBrightnessSeek.progressTintList = accentTintList
+        binding.hudBrightnessSeek.thumbTintList = accentTintList
+        binding.hudVolumeSeek.progressTintList = accentTintList
+        binding.hudVolumeSeek.thumbTintList = accentTintList
+        searchAdapter.updateConfig(settings.ultraMinimalMode, settings.accentColor)
     }
 
     private fun applyThemeMode(mode: String) {
@@ -2633,7 +2685,15 @@ class MainActivity : AppCompatActivity() {
         fun renderGrid() {
             btnGrid.text = "Grid: $gridCols"
             rv.layoutManager = GridLayoutManager(this, gridCols)
-            adapter.updateConfig("vertical", if (gridCols >= 5) 86 else 96, true, currentSettings.notificationBadgesEnabled)
+            adapter.updateConfig(
+                style = "vertical",
+                iconSizePercent = if (gridCols >= 5) 86 else 96,
+                showLabels = true,
+                badgesEnabled = currentSettings.notificationBadgesEnabled,
+                ultraMinimalMode = false,
+                monogramGridMode = currentSettings.ultraMinimalMode,
+                accentColor = currentSettings.accentColor
+            )
             adapter.updateBadges(latestUnreadBadges, currentSettings.notificationBadgesEnabled)
             rv.adapter = adapter
             val myApps = currentSettings.hudQuickApps.mapNotNull { pkg ->

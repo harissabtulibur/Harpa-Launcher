@@ -32,8 +32,8 @@ class HelpActivity : AppCompatActivity() {
         addCard(
             listOf(
                 "Radial HUD (Khusus Area Kosong Home Screen)" to "Radial HUD hanya berfungsi ketika Anda menahan area kosong di Home Screen (tidak berlaku di atas jam/tanggal, dock, atau ikon). Tahan lalu langsung geser jari ke pilihan (Pengaturan, Widget, My Apps, Quick Notes, Search, Quick Actions, Wallpaper) lalu lepaskan jari.",
-                "Atur Slider Tanpa Mengangkat Jari" to "Saat HUD terbuka di Home Screen, slider Kecerahan & Volume muncul otomatis di atas HUD (jika HUD di bagian bawah layar) atau di bawah HUD (jika HUD di bagian atas). Anda bisa langsung menahan area kosong untuk membuka HUD, lalu geser jari langsung ke slider Kecerahan atau Volume tanpa mengangkat jari untuk mengatur nilainya secara langsung.",
-                "Jam & Tanggal Home (Move & Resize)" to "Ketuk sekali di area jam/tanggal untuk membuka aplikasi Jam/Alarm Android. Tahan di dalam area padding maupun margin jam & tanggal TIDAK akan memunculkan Radial HUD — gunakan untuk menggeser (drag move) posisi jam, geser tepi kanan untuk resize cepat, atau tahan diam untuk membuka dialog ubah ukuran jam/tanggal dan reset posisi.",
+                "Slider Kecerahan & Volume di HUD" to "Saat HUD terbuka di Home Screen, kartu slider Kecerahan & Volume muncul di atas HUD (jika HUD di bagian bawah layar) atau di bawah HUD (jika HUD di bagian atas). Ketuk dan geser langsung batang slider Kecerahan atau Volume dengan nyaman.",
+                "Jam & Tanggal Home (Drag Move & Resize seperti Widget)" to "Ketuk sekali di area jam/tanggal untuk membuka aplikasi Jam/Alarm Android. Tahan pada jam, tanggal, padding, atau marginnya (tidak memicu Radial HUD) untuk masuk mode edit: geser langsung untuk memindahkan posisi, atau tarik handle sudut kanan bawah (◢) untuk memperbesar/memperkecil ukuran jam & tanggal secara live. Ketuk ✓ atau area kosong Home untuk selesai.",
                 "Swipe Up / Swipe Down" to "Geser ke atas di Home membuka App Drawer. Geser ke bawah di bagian paling atas App Drawer kembali ke Home Screen.",
                 "Tombol Home Navigasi" to "Menekan tombol Home selalu kembali ke layar utama, termasuk saat sedang mengetik di Search Bar atau membuka menu lain.",
                 "Folder, Dock & Widget" to "Tahan dan geser ikon ke atas ikon lain untuk membuat folder. Tahan ikon di Dock untuk mengurutkan ulang (maks. 7 ikon). Widget di Home dapat dipindah dan diubah ukurannya (drag & resize).",
@@ -42,19 +42,21 @@ class HelpActivity : AppCompatActivity() {
             )
         )
 
-        addSectionHeader("2. App Drawer & Mode Teks")
+        addSectionHeader("2. App Drawer, Mode Teks & Warna Aksen")
         addCard(
             listOf(
-                "Mode Teks (Ultra-Minimalis)" to "Saat diaktifkan di Pengaturan → App Drawer, hanya App Drawer yang berubah menjadi daftar nama aplikasi sederhana (ketuk untuk langsung membuka). Home Screen dan Dock tetap menampilkan ikon normal.",
+                "Mode Ultra Minimalis (Teks & Monogram Rounded Square)" to "Saat aktif: Home Screen (ikon aplikasi & folder), Dock, My Apps, dan hasil Search berubah menjadi ikon rounded square dengan huruf awalan sesuai Warna Aksen (tanpa menampilkan ikon asli di Search). App Drawer tetap berupa daftar nama aplikasi sederhana tanpa perubahan tampilan.",
+                "Warna Aksen (6 Pilihan)" to "Buka Pengaturan → Dock & Tampilan → Warna Aksen. Default Biru, ditambah 5 pilihan lain: Hijau, Ungu, Oranye, Merah Rose, dan Toska.",
                 "Auto-Organize Kategori Aplikasi" to "Saat aktif di Pengaturan → App Drawer, bilah kategori (Semua, Sosial, Media, Produktivitas, Belanja & Keuangan, Game, Utilitas, Lainnya) tampil di dalam App Drawer. Tekan tombol Edit atau Pengaturan untuk mengubah kategori tiap aplikasi.",
-                "A–Z Quick Scroll Rail" to "Geser jari di rel huruf A–Z di sisi kanan App Drawer untuk melompat cepat ke aplikasi berdasarkan huruf awalnya."
+                "A–Z Quick Scroll Rail (Animasi Huruf)" to "Geser jari di rel huruf A–Z di sisi kanan App Drawer untuk melompat cepat. Satu huruf yang sedang dipilih membesar dengan animasi halus di samping kanan rel."
             )
         )
 
         addSectionHeader("3. Simple Read-Only File Viewer & Quick Notes")
         addCard(
             listOf(
-                "Viewer File Bawaan (Read-only)" to "Mendukung PDF, DOC/DOCX, PPT/PPTX, XLS/XLSX/CSV, gambar (PNG/JPG/WEBP/GIF/BMP), dan teks (TXT/MD/JSON/LOG/XML/HTML/VCF). Dilengkapi tombol Zoom In (+), Zoom Out (−), Reset, cubit layar (pinch-to-zoom), serta tampilan lokasi lengkap file di bawah informasi ukuran dan ekstensi.",
+                "Viewer File Bawaan (Read-only & Tanpa Cache Gambar)" to "Mendukung PDF, DOC/DOCX, PPT/PPTX, XLS/XLSX/CSV, gambar (PNG/JPG/WEBP/GIF/BMP), dan teks (TXT/MD/JSON/LOG/XML/HTML/VCF). Dilengkapi tombol Zoom In (+), Zoom Out (−), Reset, cubit layar (pinch-to-zoom), serta lokasi file lengkap di bawah ukuran/ekstensi. Gambar dibuka murni di RAM dan tidak disimpan ke cache maupun penyimpanan.",
+                "Klik Nama File untuk Jendela Lokasi" to "Ketuk nama file di bagian atas File Viewer untuk memunculkan floating window berisi nama folder, path lengkap, tombol Salin Path, dan Buka Folder.",
                 "Buka Folder & Aplikasi Lain (Mi File Manager)" to "Gunakan tombol Folder untuk menuju direktori file atau tombol App Lain untuk membuka file dengan aplikasi eksternal, termasuk dukungan penuh untuk Mi File Manager (com.mi.android.globalFileexplorer) pada semua jenis file.",
                 "Quick Notes (Notepad++ Simple)" to "Buka dari Radial HUD → Notes. Beranda menampilkan grid catatan berisi judul dan cuplikan 3–5 kata pertama. Editor mendukung tab nama file, nomor baris, font monospace, status bar (jumlah baris/kata/karakter), simpan lokal dengan database Room, serta otomatis ikut di backup & restore JSON v3."
             )

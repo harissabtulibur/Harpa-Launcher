@@ -8,6 +8,7 @@ import {
   Calculator,
   Calendar,
   Camera,
+  Check,
   ChevronRight,
   ChevronUp,
   Clock,
@@ -82,6 +83,8 @@ import {
   INITIAL_CONTACTS,
   INITIAL_INDEXED_FILES,
   INITIAL_UNREAD_BADGES,
+  ACCENT_COLORS,
+  getAccentHex,
   LAUNCHER_PRESETS,
   MOCK_WIDGETS,
   NOVA_ACTIONS,
@@ -89,6 +92,7 @@ import {
   PRIMARY_SEARCH_FILTERS,
   SYSTEM_SETTING_MAP,
   WALLPAPERS,
+  type AccentColorId,
   type AppCategory,
   type CustomSearchKeyword,
   type LauncherConfig,
@@ -497,8 +501,12 @@ export function NovaPhonePreview({
   const [viewerFile, setViewerFile] = useState<MockIndexedFile | null>(null);
   const [viewerPdfPage, setViewerPdfPage] = useState(1);
   const [viewerZoom, setViewerZoom] = useState(1);
-  const hudSlidersCardRef = useRef<HTMLDivElement>(null);
-  const hudDraggedSliderRef = useRef(false);
+  const [showViewerLocationModal, setShowViewerLocationModal] = useState(false);
+  const [activeDrawerBubble, setActiveDrawerBubble] = useState<string | null>(null);
+  const drawerBubbleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [clockEditMode, setClockEditMode] = useState(false);
+  const clockHoldTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clockResizeRef = useRef<{ startX: number; startY: number; origClock: number; origDate: number } | null>(null);
   const [showNotesModal, setShowNotesModal] = useState(false);
   const [quickNotesList, setQuickNotesList] = useState<QuickNoteItem[]>(() => {
     try {
@@ -537,10 +545,44 @@ export function NovaPhonePreview({
   const [pinnedShortcuts, setPinnedShortcuts] = useState<{ id: string; label: string; packageName: string; activityName: string }[]>([]);
 
   // Individual Clock & Date resize + draggable offset
-  const [clockSizePx, setClockSizePx] = useState(26);
-  const [dateSizePx, setDateSizePx] = useState(11);
+  const [clockSizePx, setClockSizePx] = useState(config.homeClockSize ?? 26);
+  const [dateSizePx, setDateSizePx] = useState(config.homeDateSize ?? 11);
   const [resizingTarget, setResizingTarget] = useState<'clock' | 'date' | null>(null);
   const clockDragRef = useRef<{ startX: number; startY: number; origX: number; origY: number; moved: boolean } | null>(null);
+  const accentHex = getAccentHex(config.accentColor);
+  const getInitialLetter = (label: string) => {
+    const ch = (label || '?').trim().charAt(0).toUpperCase();
+    return ch || '?';
+  };
+  const renderMonogramBox = (
+    label: string,
+    sizePx: number,
+    options?: { isFolder?: boolean; className?: string; badge?: React.ReactNode }
+  ) => (
+    <div
+      className={`relative rounded-[22%] flex items-center justify-center shadow-md select-none shrink-0 border ${options?.className || ''}`}
+      style={{
+        width: sizePx,
+        height: sizePx,
+        background: `linear-gradient(145deg, ${accentHex}42, rgba(15, 23, 42, 0.88))`,
+        borderColor: `${accentHex}CC`,
+      }}
+    >
+      {options?.isFolder && (
+        <span
+          className="absolute top-[11%] left-[22%] right-[22%] h-[2.5px] rounded-full"
+          style={{ backgroundColor: accentHex }}
+        />
+      )}
+      <span
+        className="font-bold text-white leading-none"
+        style={{ fontSize: Math.max(11, Math.round(sizePx * 0.44)) }}
+      >
+        {getInitialLetter(label)}
+      </span>
+      {options?.badge}
+    </div>
+  );
 
   // Green unread notification badges
   const [unreadBadges, setUnreadBadges] = useState<Record<string, number>>(INITIAL_UNREAD_BADGES);
@@ -653,6 +695,11 @@ export function NovaPhonePreview({
   }, [placedWidgets]);
 
   const scrollDrawerToLetter = (letter: string) => {
+    setActiveDrawerBubble(letter);
+    if (drawerBubbleTimerRef.current) clearTimeout(drawerBubbleTimerRef.current);
+    drawerBubbleTimerRef.current = setTimeout(() => {
+      setActiveDrawerBubble(null);
+    }, 620);
     const container = drawerScrollRef.current;
     if (!container) return;
     const target = container.querySelector(`[data-letter="${letter}"]`) as HTMLElement | null;
@@ -1504,6 +1551,9 @@ export function NovaPhonePreview({
   };
 
   const handleHomePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (clockEditMode) {
+      setClockEditMode(false);
+    }
     if ((e.target as HTMLElement).closest('button')) return;
     const px = e.clientX;
     const py = e.clientY;
@@ -1517,28 +1567,6 @@ export function NovaPhonePreview({
 
   const handleHomePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (hudOpenRef.current) {
-      // Allow seamless continuous hold -> drag straight onto Brightness/Volume slider without lifting
-      const cardEl = hudSlidersCardRef.current;
-      if (cardEl && !hudActionApp) {
-        const rect = cardEl.getBoundingClientRect();
-        if (
-          e.clientX >= rect.left &&
-          e.clientX <= rect.right &&
-          e.clientY >= rect.top &&
-          e.clientY <= rect.bottom
-        ) {
-          hudDraggedSliderRef.current = true;
-          hudActiveWedgeRef.current = null;
-          setActiveHudWedge(null);
-          const frac = Math.min(1, Math.max(0, (e.clientX - (rect.left + 32)) / Math.max(40, rect.width - 78)));
-          if (e.clientY < rect.top + rect.height / 2) {
-            setHudBrightness(Math.round(10 + frac * 90));
-          } else {
-            setHudVolume(Math.round(frac * 100));
-          }
-          return;
-        }
-      }
       const hit = hitTestHudClient(e.clientX, e.clientY);
       if (hit !== hudActiveWedgeRef.current) {
         hudActiveWedgeRef.current = hit;
@@ -1564,14 +1592,9 @@ export function NovaPhonePreview({
       longPressTimer.current = null;
     }
     if (hudOpenRef.current) {
-      if (hudDraggedSliderRef.current) {
-        hudDraggedSliderRef.current = false;
-        closeHud();
-      } else {
-        const hit = hitTestHudClient(e.clientX, e.clientY);
-        if (hit) executeHudWedge(hit);
-        else closeHud();
-      }
+      const hit = hitTestHudClient(e.clientX, e.clientY);
+      if (hit) executeHudWedge(hit);
+      else closeHud();
       gestureStartY.current = null;
       gestureStartX.current = null;
       return;
@@ -1629,7 +1652,7 @@ export function NovaPhonePreview({
             : 'bg-white/92 rounded-full text-slate-700'
         }`}
       >
-        <Search className="w-4 h-4 text-[#2563EB] shrink-0" />
+        <Search className="w-4 h-4 shrink-0" style={{ color: accentHex }} />
         <span className="text-[12px] text-slate-500 flex-1 truncate">
           Cari app, activity, WA, youtube...
         </span>
@@ -1800,19 +1823,27 @@ export function NovaPhonePreview({
                 </div>
               )}
 
-              {/* Draggable & Clickable Padded Clock + Date Box (clock through date) */}
+              {/* Widget-Style Draggable & Resizable Clock + Date */}
               <div
-                className={`mx-3.5 mt-1.5 px-3.5 py-2.5 min-h-[56px] rounded-xl bg-transparent active:bg-black/25 border border-transparent active:border-white/40 flex items-baseline gap-2.5 w-fit max-w-[calc(100%-28px)] touch-none transition-colors ${
+                className={`relative mx-3.5 mt-1.5 px-3.5 py-2.5 min-h-[56px] rounded-xl flex items-baseline gap-2.5 w-fit max-w-[calc(100%-28px)] touch-none transition-colors ${
+                  clockEditMode
+                    ? 'bg-slate-950/65 border-2 shadow-xl'
+                    : 'bg-transparent border border-transparent hover:border-white/25'
+                } ${
                   config.homeClockDraggable && !config.lockLayout ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
                 }`}
                 style={{
                   transform: `translate(${config.homeClockOffsetX}px, ${config.homeClockOffsetY}px)`,
+                  borderColor: clockEditMode ? accentHex : undefined,
                 }}
                 onPointerDown={(e) => {
                   e.stopPropagation();
                   if (longPressTimer.current) {
                     clearTimeout(longPressTimer.current);
                     longPressTimer.current = null;
+                  }
+                  if (clockHoldTimerRef.current) {
+                    clearTimeout(clockHoldTimerRef.current);
                   }
                   clockDragRef.current = {
                     startX: e.clientX,
@@ -1821,6 +1852,11 @@ export function NovaPhonePreview({
                     origY: config.homeClockOffsetY,
                     moved: false,
                   };
+                  if (config.homeClockDraggable && !config.lockLayout) {
+                    clockHoldTimerRef.current = setTimeout(() => {
+                      setClockEditMode(true);
+                    }, 220);
+                  }
                   (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
                 }}
                 onPointerMove={(e) => {
@@ -1828,7 +1864,14 @@ export function NovaPhonePreview({
                   if (!st || !config.homeClockDraggable || config.lockLayout) return;
                   const dx = e.clientX - st.startX;
                   const dy = e.clientY - st.startY;
-                  if (Math.hypot(dx, dy) > 6) st.moved = true;
+                  if (Math.hypot(dx, dy) > 6) {
+                    st.moved = true;
+                    if (clockHoldTimerRef.current) {
+                      clearTimeout(clockHoldTimerRef.current);
+                      clockHoldTimerRef.current = null;
+                    }
+                    if (!clockEditMode) setClockEditMode(true);
+                  }
                   if (st.moved) {
                     const nextX = Math.max(-24, Math.min(180, Math.round(st.origX + dx)));
                     const nextY = Math.max(-16, Math.min(360, Math.round(st.origY + dy)));
@@ -1837,18 +1880,33 @@ export function NovaPhonePreview({
                 }}
                 onPointerUp={(e) => {
                   e.stopPropagation();
+                  if (clockHoldTimerRef.current) {
+                    clearTimeout(clockHoldTimerRef.current);
+                    clockHoldTimerRef.current = null;
+                  }
                   const wasMoved = clockDragRef.current?.moved ?? false;
                   clockDragRef.current = null;
-                  if (!wasMoved) {
+                  if (!wasMoved && !clockEditMode) {
                     notify('Membuka aplikasi Jam Android...');
                   }
+                }}
+                onPointerCancel={() => {
+                  if (clockHoldTimerRef.current) {
+                    clearTimeout(clockHoldTimerRef.current);
+                    clockHoldTimerRef.current = null;
+                  }
+                  clockDragRef.current = null;
                 }}
                 onContextMenu={(e) => {
                   e.preventDefault();
                   e.stopPropagation();
-                  setResizingTarget('clock');
+                  if (config.lockLayout) {
+                    notify('Tata letak sedang terkunci');
+                    return;
+                  }
+                  setClockEditMode(true);
                 }}
-                title="Ketuk area jam sampai tanggal untuk buka Jam · Tahan di padding/margin untuk geser/resize (tidak buka HUD)"
+                title="Ketuk untuk buka Jam · Tahan pada tulisan/area jam untuk geser & resize (tidak buka HUD)"
               >
                 <span
                   className="leading-none font-light text-white tracking-tight tabular-nums icon-label-shadow select-none"
@@ -1862,6 +1920,61 @@ export function NovaPhonePreview({
                 >
                   {dateString}
                 </span>
+
+                {clockEditMode && !config.lockLayout && (
+                  <>
+                    <div
+                      className="absolute -top-3 left-2 px-1.5 py-0.5 rounded-full text-[8.5px] font-bold text-white shadow select-none"
+                      style={{ backgroundColor: accentHex }}
+                    >
+                      ≡ Geser
+                    </div>
+                    <button
+                      type="button"
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setClockEditMode(false);
+                      }}
+                      className="absolute -top-3 right-2 w-5 h-5 rounded-full bg-emerald-600 text-white text-[10px] font-bold flex items-center justify-center shadow"
+                      title="Selesai atur jam"
+                    >
+                      ✓
+                    </button>
+                    <div
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        clockResizeRef.current = {
+                          startX: e.clientX,
+                          startY: e.clientY,
+                          origClock: clockSizePx,
+                          origDate: dateSizePx,
+                        };
+                        (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+                      }}
+                      onPointerMove={(e) => {
+                        e.stopPropagation();
+                        const st = clockResizeRef.current;
+                        if (!st) return;
+                        const delta = Math.round(((e.clientX - st.startX) + (e.clientY - st.startY)) * 0.22);
+                        const nextClock = Math.max(18, Math.min(56, st.origClock + delta));
+                        const nextDate = Math.max(9, Math.min(22, st.origDate + Math.round(delta * 0.35)));
+                        setClockSizePx(nextClock);
+                        setDateSizePx(nextDate);
+                        onChangeConfig({ ...config, homeClockSize: nextClock, homeDateSize: nextDate });
+                      }}
+                      onPointerUp={(e) => {
+                        e.stopPropagation();
+                        clockResizeRef.current = null;
+                      }}
+                      className="absolute -bottom-2 -right-2 w-5 h-5 rounded-md text-white text-[10px] font-bold flex items-center justify-center shadow cursor-nwse-resize"
+                      style={{ backgroundColor: accentHex }}
+                      title="Tarik untuk resize jam & tanggal"
+                    >
+                      ◢
+                    </div>
+                  </>
+                )}
               </div>
 
               {/* Desktop App & Folder Snap-to-Grid */}
@@ -1936,28 +2049,38 @@ export function NovaPhonePreview({
                         className="group h-[68px] flex flex-col items-center justify-center gap-1 focus:outline-none"
                         title="Ketuk untuk buka, klik kanan untuk edit/ubah nama folder"
                       >
-                        <div
-                          className={`relative grid grid-cols-2 gap-1 p-1.5 rounded-2xl bg-slate-900/65 border border-white/35 ${
-                            isOver ? 'ring-2 ring-[#38BDF8]' : ''
-                          }`}
-                          style={{
-                            width: Math.min(scaledPx, 48),
-                            height: Math.min(scaledPx, 48),
-                          }}
-                        >
-                          {item.apps.slice(0, 4).map((fa) => (
-                            <div
-                              key={fa.packageName}
-                              className="rounded-md flex items-center justify-center"
-                              style={{ backgroundColor: fa.color }}
-                            >
-                              {renderAppIcon(fa.iconKey, 'w-2.5 h-2.5')}
-                            </div>
-                          ))}
-                          {renderGreenBadge(
-                            item.apps.reduce((sum, fa) => sum + (unreadBadges[fa.packageName] || 0), 0)
-                          )}
-                        </div>
+                        {config.ultraMinimalMode ? (
+                          renderMonogramBox(item.folder.name, Math.min(scaledPx, 48), {
+                            isFolder: true,
+                            className: isOver ? 'ring-2 ring-[#38BDF8]' : '',
+                            badge: renderGreenBadge(
+                              item.apps.reduce((sum, fa) => sum + (unreadBadges[fa.packageName] || 0), 0)
+                            ),
+                          })
+                        ) : (
+                          <div
+                            className={`relative grid grid-cols-2 gap-1 p-1.5 rounded-2xl bg-slate-900/65 border border-white/35 ${
+                              isOver ? 'ring-2 ring-[#38BDF8]' : ''
+                            }`}
+                            style={{
+                              width: Math.min(scaledPx, 48),
+                              height: Math.min(scaledPx, 48),
+                            }}
+                          >
+                            {item.apps.slice(0, 4).map((fa) => (
+                              <div
+                                key={fa.packageName}
+                                className="rounded-md flex items-center justify-center"
+                                style={{ backgroundColor: fa.color }}
+                              >
+                                {renderAppIcon(fa.iconKey, 'w-2.5 h-2.5')}
+                              </div>
+                            ))}
+                            {renderGreenBadge(
+                              item.apps.reduce((sum, fa) => sum + (unreadBadges[fa.packageName] || 0), 0)
+                            )}
+                          </div>
+                        )}
                         {config.showLabels && (
                           <span
                             className={`text-[10px] leading-tight truncate max-w-full px-0.5 ${
@@ -1989,12 +2112,18 @@ export function NovaPhonePreview({
                         className="group h-[64px] flex flex-col items-center justify-center gap-1 focus:outline-none"
                         title={`${sc.packageName} · klik kanan hapus`}
                       >
-                        <div
-                          className={`${iconRadiusClass} bg-[#4F46E5] flex items-center justify-center shadow-md group-active:scale-95 transition-transform`}
-                          style={{ width: Math.min(scaledPx, 48), height: Math.min(scaledPx, 48) }}
-                        >
-                          <Layers className="w-5 h-5 text-white" />
-                        </div>
+                        {config.ultraMinimalMode ? (
+                          renderMonogramBox(sc.label, Math.min(scaledPx, 48), {
+                            className: 'group-active:scale-95 transition-transform',
+                          })
+                        ) : (
+                          <div
+                            className={`${iconRadiusClass} bg-[#4F46E5] flex items-center justify-center shadow-md group-active:scale-95 transition-transform`}
+                            style={{ width: Math.min(scaledPx, 48), height: Math.min(scaledPx, 48) }}
+                          >
+                            <Layers className="w-5 h-5 text-white" />
+                          </div>
+                        )}
                         {config.showLabels && (
                           <span className={`text-[10px] leading-tight truncate max-w-full px-0.5 ${currentWallpaper.isDark ? 'text-white icon-label-shadow' : 'text-slate-900 font-medium icon-label-light-shadow'}`}>
                             {sc.label}
@@ -2047,19 +2176,26 @@ export function NovaPhonePreview({
                       className="group h-[64px] flex flex-col items-center justify-center gap-1 focus:outline-none cursor-grab active:cursor-grabbing"
                       title="Drag ke kotak kosong (Snap) atau ke ikon lain (Folder) · Klik kanan: Menu HUD"
                     >
-                      <div
-                        className={`relative ${iconRadiusClass} flex items-center justify-center shadow-md ${
-                          isOver ? 'ring-2 ring-[#38BDF8]' : ''
-                        }`}
-                        style={{
-                          backgroundColor: app.color,
-                          width: Math.min(scaledPx, 48),
-                          height: Math.min(scaledPx, 48),
-                        }}
-                      >
-                        {renderAppIcon(app.iconKey)}
-                        {renderGreenBadge(unreadBadges[app.packageName] || 0)}
-                      </div>
+                      {config.ultraMinimalMode ? (
+                        renderMonogramBox(app.label, Math.min(scaledPx, 48), {
+                          className: isOver ? 'ring-2 ring-[#38BDF8]' : '',
+                          badge: renderGreenBadge(unreadBadges[app.packageName] || 0),
+                        })
+                      ) : (
+                        <div
+                          className={`relative ${iconRadiusClass} flex items-center justify-center shadow-md ${
+                            isOver ? 'ring-2 ring-[#38BDF8]' : ''
+                          }`}
+                          style={{
+                            backgroundColor: app.color,
+                            width: Math.min(scaledPx, 48),
+                            height: Math.min(scaledPx, 48),
+                          }}
+                        >
+                          {renderAppIcon(app.iconKey)}
+                          {renderGreenBadge(unreadBadges[app.packageName] || 0)}
+                        </div>
+                      )}
                       {config.showLabels && (
                         <span
                           className={`text-[10px] leading-tight truncate max-w-full px-0.5 ${
@@ -2292,17 +2428,23 @@ export function NovaPhonePreview({
                         }`}
                         title={`${app.label} (${dockApps.length}/7)${config.lockLayout ? ' · Terkunci' : config.dockDraggable ? ' · Drag untuk urutkan' : ''}`}
                       >
-                        <div
-                          className={`relative ${iconRadiusClass} flex items-center justify-center shadow`}
-                          style={{
-                            backgroundColor: app.color,
-                            width: dockAutoIconSize,
-                            height: dockAutoIconSize,
-                          }}
-                        >
-                          {renderAppIcon(app.iconKey, dockSlotCount >= 7 ? 'w-4 h-4' : 'w-5 h-5')}
-                          {renderGreenBadge(unreadBadges[app.packageName] || 0)}
-                        </div>
+                        {config.ultraMinimalMode ? (
+                          renderMonogramBox(app.label, dockAutoIconSize, {
+                            badge: renderGreenBadge(unreadBadges[app.packageName] || 0),
+                          })
+                        ) : (
+                          <div
+                            className={`relative ${iconRadiusClass} flex items-center justify-center shadow`}
+                            style={{
+                              backgroundColor: app.color,
+                              width: dockAutoIconSize,
+                              height: dockAutoIconSize,
+                            }}
+                          >
+                            {renderAppIcon(app.iconKey, dockSlotCount >= 7 ? 'w-4 h-4' : 'w-5 h-5')}
+                            {renderGreenBadge(unreadBadges[app.packageName] || 0)}
+                          </div>
+                        )}
                       </button>
                     ))}
                     {dockApps.length < 7 && (
@@ -2342,7 +2484,6 @@ export function NovaPhonePreview({
               >
                 {!hudActionApp && (
                   <div
-                    ref={hudSlidersCardRef}
                     style={{ top: sliderTop }}
                     className="absolute left-5 right-5 rounded-2xl bg-[#0F172A]/95 border border-white/20 px-3.5 py-2.5 shadow-2xl space-y-2 text-white"
                     onClick={(e) => e.stopPropagation()}
@@ -2356,19 +2497,21 @@ export function NovaPhonePreview({
                         max={100}
                         value={hudBrightness}
                         onChange={(e) => setHudBrightness(Number(e.target.value))}
-                        className="flex-1 accent-[#FBBF24] h-1.5"
+                        className="flex-1 h-1.5"
+                        style={{ accentColor: accentHex }}
                       />
                       <span className="w-8 text-right tabular-nums text-slate-300">{hudBrightness}%</span>
                     </div>
                     <div className="flex items-center gap-2 text-[10.5px]">
-                      <Volume2 className="w-3.5 h-3.5 text-[#38BDF8] shrink-0" />
+                      <Volume2 className="w-3.5 h-3.5 shrink-0" style={{ color: accentHex }} />
                       <input
                         type="range"
                         min={0}
                         max={100}
                         value={hudVolume}
                         onChange={(e) => setHudVolume(Number(e.target.value))}
-                        className="flex-1 accent-[#38BDF8] h-1.5"
+                        className="flex-1 h-1.5"
+                        style={{ accentColor: accentHex }}
                       />
                       <span className="w-8 text-right tabular-nums text-slate-300">{hudVolume}%</span>
                     </div>
@@ -2671,30 +2814,59 @@ export function NovaPhonePreview({
                   )}
                 </div>
 
-                {/* A–Z Quick Scroll Index Rail */}
-                {drawerTab === 'APPS' && config.drawerStyle !== 'horizontal' && !drawerQuery.trim() && (
-                  <div
-                    className="absolute right-0.5 top-2 bottom-2 w-4 flex flex-col items-center justify-center gap-px z-10 select-none"
-                    onPointerMove={(e) => {
-                      if (e.buttons !== 1) return;
-                      const el = document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null;
-                      const letter = el?.getAttribute('data-rail-letter');
-                      if (letter) scrollDrawerToLetter(letter);
-                    }}
-                  >
-                    {Array.from(new Set(drawerAppsFiltered.map((a) => a.label.charAt(0).toUpperCase()))).sort().map((letter) => (
-                      <button
-                        key={letter}
-                        data-rail-letter={letter}
-                        onClick={() => scrollDrawerToLetter(letter)}
-                        className="w-4 h-3.5 text-[8.5px] font-bold opacity-65 hover:opacity-100 hover:text-[#2563EB] flex items-center justify-center leading-none"
-                        title={`Loncat ke ${letter}`}
+                {/* A–Z Quick Scroll Index Rail with smooth single-letter enlarged bubble */}
+                {drawerTab === 'APPS' && config.drawerStyle !== 'horizontal' && !drawerQuery.trim() && (() => {
+                  const railLetters = Array.from(new Set(drawerAppsFiltered.map((a) => a.label.charAt(0).toUpperCase()))).sort();
+                  const activeIdx = activeDrawerBubble ? railLetters.indexOf(activeDrawerBubble) : -1;
+                  const bubbleTopPct = activeIdx >= 0 && railLetters.length > 1
+                    ? 12 + (activeIdx / (railLetters.length - 1)) * 76
+                    : 50;
+                  return (
+                    <>
+                      <div
+                        className={`pointer-events-none absolute right-7 z-20 w-12 h-12 rounded-2xl flex items-center justify-center text-white text-2xl font-bold shadow-xl border border-white/25 transition-all duration-150 ease-out ${
+                          activeDrawerBubble ? 'opacity-100 scale-100' : 'opacity-0 scale-50'
+                        }`}
+                        style={{
+                          top: `${bubbleTopPct}%`,
+                          transform: `translateY(-50%) scale(${activeDrawerBubble ? 1 : 0.5})`,
+                          backgroundColor: accentHex,
+                        }}
                       >
-                        {letter}
-                      </button>
-                    ))}
-                  </div>
-                )}
+                        {activeDrawerBubble || ''}
+                      </div>
+                      <div
+                        className="absolute right-0.5 top-2 bottom-2 w-4 flex flex-col items-center justify-center gap-px z-10 select-none"
+                        onPointerMove={(e) => {
+                          if (e.buttons !== 1) return;
+                          const el = document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null;
+                          const letter = el?.getAttribute('data-rail-letter');
+                          if (letter) scrollDrawerToLetter(letter);
+                        }}
+                      >
+                        {railLetters.map((letter) => {
+                          const isActive = activeDrawerBubble === letter;
+                          return (
+                            <button
+                              key={letter}
+                              data-rail-letter={letter}
+                              onClick={() => scrollDrawerToLetter(letter)}
+                              className="w-4 h-3.5 text-[8.5px] font-bold flex items-center justify-center leading-none transition-transform duration-150 ease-out"
+                              style={{
+                                transform: `scale(${isActive ? 1.65 : 1})`,
+                                opacity: isActive ? 1 : 0.65,
+                                color: isActive ? accentHex : undefined,
+                              }}
+                              title={`Loncat ke ${letter}`}
+                            >
+                              {letter}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </>
+                  );
+                })()}
               </div>
 
               {config.drawerSearchBar && config.drawerSearchBarPosition === 'bottom' && (
@@ -2988,13 +3160,19 @@ export function NovaPhonePreview({
                             onClick={() => trackAndOpenApp(app)}
                             className="flex flex-col items-center gap-1"
                           >
-                            <div
-                              className={`relative w-9 h-9 ${iconRadiusClass} flex items-center justify-center shadow-sm`}
-                              style={{ backgroundColor: app.color }}
-                            >
-                              {renderAppIcon(app.iconKey, 'w-4 h-4')}
-                              {renderGreenBadge(unreadBadges[app.packageName] || 0)}
-                            </div>
+                            {config.ultraMinimalMode ? (
+                              renderMonogramBox(app.label, 36, {
+                                badge: renderGreenBadge(unreadBadges[app.packageName] || 0),
+                              })
+                            ) : (
+                              <div
+                                className={`relative w-9 h-9 ${iconRadiusClass} flex items-center justify-center shadow-sm`}
+                                style={{ backgroundColor: app.color }}
+                              >
+                                {renderAppIcon(app.iconKey, 'w-4 h-4')}
+                                {renderGreenBadge(unreadBadges[app.packageName] || 0)}
+                              </div>
+                            )}
                             <span className="text-[10px] truncate max-w-full">{app.label}</span>
                           </button>
                         ))}
@@ -3034,7 +3212,9 @@ export function NovaPhonePreview({
                         className="w-full p-2.5 rounded-xl bg-white dark:bg-[#111827] border border-[#2563EB]/30 flex items-center gap-2.5 text-left hover:bg-slate-50 dark:hover:bg-slate-800/50"
                       >
                         <div className="shrink-0 flex items-center justify-center">
-                          {renderCommandBadge(si.type, config.customSearchKeywords)}
+                          {config.ultraMinimalMode
+                            ? renderMonogramBox(si.title, 32)
+                            : renderCommandBadge(si.type, config.customSearchKeywords)}
                         </div>
                         <div className="min-w-0 flex-1">
                           <div className="text-xs font-bold truncate">{si.title}</div>
@@ -3058,9 +3238,13 @@ export function NovaPhonePreview({
                           onClick={() => runNovaAction(action.id)}
                           className="w-full px-3 py-2.5 flex items-center gap-2.5 text-left hover:bg-slate-50 dark:hover:bg-slate-800/50"
                         >
-                          <div className="w-8 h-8 rounded-lg bg-[#2563EB]/10 flex items-center justify-center shrink-0">
-                            {renderActionIcon(action.id)}
-                          </div>
+                          {config.ultraMinimalMode ? (
+                            renderMonogramBox(action.title, 32)
+                          ) : (
+                            <div className="w-8 h-8 rounded-lg bg-[#2563EB]/10 flex items-center justify-center shrink-0">
+                              {renderActionIcon(action.id)}
+                            </div>
+                          )}
                           <div className="min-w-0 flex-1">
                             <div className="text-xs font-semibold truncate">{action.title}</div>
                             <div className="text-[10.5px] text-[#64748B] truncate">{action.subtitle}</div>
@@ -3093,9 +3277,13 @@ export function NovaPhonePreview({
                             }}
                             className="flex items-center gap-2.5 flex-1 min-w-0 text-left"
                           >
-                            <div className={`w-8 h-8 ${iconRadiusClass} flex items-center justify-center shrink-0`} style={{ backgroundColor: app.color }}>
-                              {renderAppIcon(app.iconKey)}
-                            </div>
+                            {config.ultraMinimalMode ? (
+                              renderMonogramBox(app.label, 32)
+                            ) : (
+                              <div className={`w-8 h-8 ${iconRadiusClass} flex items-center justify-center shrink-0`} style={{ backgroundColor: app.color }}>
+                                {renderAppIcon(app.iconKey)}
+                              </div>
+                            )}
                             <div className="min-w-0">
                               <div className="text-xs font-semibold truncate">{app.label}</div>
                               <div className="text-[10px] text-[#64748B] truncate">Ketuk: Buka · Tahan: Menu HUD</div>
@@ -3127,9 +3315,13 @@ export function NovaPhonePreview({
                           onClick={() => setSelectedActivity(act)}
                           className="w-full px-3 py-2 flex items-center gap-2.5 text-left hover:bg-slate-50 dark:hover:bg-slate-800/50"
                         >
-                          <div className="w-8 h-8 rounded-lg bg-violet-500/10 flex items-center justify-center shrink-0">
-                            <Layers className="w-4 h-4 text-[#7C3AED]" />
-                          </div>
+                          {config.ultraMinimalMode ? (
+                            renderMonogramBox(act.activityLabel, 32)
+                          ) : (
+                            <div className="w-8 h-8 rounded-lg bg-violet-500/10 flex items-center justify-center shrink-0">
+                              <Layers className="w-4 h-4 text-[#7C3AED]" />
+                            </div>
+                          )}
                           <div className="min-w-0 flex-1">
                             <div className="text-xs font-semibold truncate">{act.activityLabel}</div>
                             <div className="text-[10px] text-[#64748B] truncate font-mono">
@@ -3151,11 +3343,15 @@ export function NovaPhonePreview({
                     <div className="bg-white dark:bg-[#111827] rounded-xl border border-[#E5E7EB] dark:border-[#1E293B] divide-y divide-[#E5E7EB] dark:divide-[#1E293B]">
                       {searchResults.contacts.map((c) => (
                         <div key={c.id} className="px-3 py-2 flex items-center gap-2.5">
-                          <div className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${
-                            c.isWhatsApp ? 'bg-green-500/15 text-green-600' : 'bg-sky-500/15 text-sky-600'
-                          }`}>
-                            <User className="w-4 h-4" />
-                          </div>
+                          {config.ultraMinimalMode ? (
+                            renderMonogramBox(c.displayName, 32)
+                          ) : (
+                            <div className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${
+                              c.isWhatsApp ? 'bg-green-500/15 text-green-600' : 'bg-sky-500/15 text-sky-600'
+                            }`}>
+                              <User className="w-4 h-4" />
+                            </div>
+                          )}
                           <div className="min-w-0 flex-1">
                             <div className="text-xs font-semibold truncate">{c.displayName}</div>
                             <div className="text-[10px] text-[#64748B] truncate">
@@ -3200,9 +3396,13 @@ export function NovaPhonePreview({
                           onClick={() => notify(`Intent: ${s.action}`)}
                           className="w-full px-3 py-2 flex items-center gap-2.5 text-left hover:bg-slate-50 dark:hover:bg-slate-800/50"
                         >
-                          <div className="w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center shrink-0">
-                            <Settings className="w-4 h-4 text-[#64748B]" />
-                          </div>
+                          {config.ultraMinimalMode ? (
+                            renderMonogramBox(s.title, 32)
+                          ) : (
+                            <div className="w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center shrink-0">
+                              <Settings className="w-4 h-4 text-[#64748B]" />
+                            </div>
+                          )}
                           <div className="min-w-0 flex-1">
                             <div className="text-xs font-semibold truncate">{s.title}</div>
                             <div className="text-[10px] text-[#64748B] truncate font-mono">{s.action}</div>
@@ -3228,9 +3428,13 @@ export function NovaPhonePreview({
                             }}
                             className="flex items-center gap-2.5 flex-1 min-w-0 text-left"
                           >
-                            <div className="w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center shrink-0">
-                              {renderFileIcon(file)}
-                            </div>
+                            {config.ultraMinimalMode ? (
+                              renderMonogramBox(file.name, 32)
+                            ) : (
+                              <div className="w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center shrink-0">
+                                {renderFileIcon(file)}
+                              </div>
+                            )}
                             <div className="min-w-0">
                               <div className="text-xs font-semibold truncate">{file.name}</div>
                               <div className="text-[10px] text-[#64748B] truncate tabular-nums">
@@ -3526,15 +3730,19 @@ export function NovaPhonePreview({
                       <div className="pt-2 border-t border-[#E5E7EB] dark:border-[#1E293B] space-y-2">
                         <div className="text-[10px] font-bold uppercase tracking-wider text-[#64748B]">App Drawer</div>
                         <label className="flex items-center justify-between py-1 px-2 rounded-lg bg-[#F6F7F9] dark:bg-[#1E293B]/60">
-                          <span className="font-semibold">Mode Teks (App Drawer saja)</span>
+                          <span className="font-semibold">Mode Teks Ultra-Minimalis</span>
                           <input
                             type="checkbox"
                             checked={config.ultraMinimalMode}
                             onChange={(e) => {
                               onChangeConfig({ ...config, ultraMinimalMode: e.target.checked });
-                              notify(e.target.checked ? 'Mode teks aktif di App Drawer (Home tetap ikon)' : 'Tampilan ikon App Drawer dikembalikan');
+                              notify(
+                                e.target.checked
+                                  ? 'Mode teks aktif: monogram huruf di Home/Folder/Dock/Search & daftar teks di App Drawer'
+                                  : 'Tampilan ikon dikembalikan'
+                              );
                             }}
-                            className="accent-[#2563EB]"
+                            style={{ accentColor: accentHex }}
                           />
                         </label>
 
@@ -3724,6 +3932,36 @@ export function NovaPhonePreview({
                           <option value="system">System</option>
                         </select>
                       </label>
+                      <div className="pt-2 border-t border-[#E5E7EB] dark:border-[#1E293B] space-y-1.5">
+                        <div className="flex items-center justify-between">
+                          <span>Warna Aksen</span>
+                          <span className="text-[10.5px] font-semibold" style={{ color: accentHex }}>
+                            {ACCENT_COLORS.find((c) => c.id === (config.accentColor || 'blue'))?.label || 'Biru'}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          {ACCENT_COLORS.map((opt) => {
+                            const selected = (config.accentColor || 'blue') === opt.id;
+                            return (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() => {
+                                  onChangeConfig({ ...config, accentColor: opt.id as AccentColorId });
+                                  notify(`Warna aksen: ${opt.label}`);
+                                }}
+                                title={opt.label}
+                                className={`w-7 h-7 rounded-full flex items-center justify-center transition-transform ${
+                                  selected ? 'scale-110 ring-2 ring-offset-1 ring-slate-400 dark:ring-offset-[#111827]' : 'opacity-85 hover:opacity-100'
+                                }`}
+                                style={{ backgroundColor: opt.hex }}
+                              >
+                                {selected && <Check className="w-3.5 h-3.5 text-white" />}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
                     </section>
                   )}
 
@@ -3914,9 +4152,8 @@ export function NovaPhonePreview({
                 <section className="bg-white dark:bg-[#111827] rounded-xl p-3 border border-[#E5E7EB] dark:border-[#1E293B] space-y-1.5">
                   <div className="font-bold text-[#2563EB]">Cara Pakai Utama &amp; Gesture</div>
                   <div className="text-[11px] text-[#475569] dark:text-[#CBD5E1] leading-relaxed space-y-1">
-                    <div>• <strong>Radial HUD (khusus area kosong Home)</strong>: hanya aktif di area kosong Home Screen (tidak aktif di jam/tanggal, dock, atau ikon). Tahan lalu geser ke pilihan menu.</div>
-                    <div>• <strong>Geser langsung ke Slider</strong>: saat menahan area kosong dan HUD muncul, langsung geser jari ke atas ke slider Kecerahan/Volume <strong>tanpa mengangkat jari</strong> untuk mengaturnya. (Jika HUD di atas, slider muncul di bawah.)</div>
-                    <div>• <strong>Jam &amp; Tanggal (padding/margin)</strong>: ketuk untuk buka Jam Android; tahan di dalam area padding/margin untuk <strong>geser (move) &amp; resize</strong> (tidak membuka HUD).</div>
+                    <div>• <strong>Radial HUD (khusus area kosong Home)</strong>: tahan area kosong Home Screen untuk membuka menu cepat. Slider Kecerahan &amp; Volume sekarang kembali ke mode geser normal agar nyaman diatur tanpa terganggu gesture tahan.</div>
+                    <div>• <strong>Jam &amp; Tanggal (seperti widget)</strong>: ketuk untuk buka Jam Android; tahan langsung di tulisan/area jam untuk mengaktifkan bingkai edit — <strong>geser (move)</strong> langsung atau tarik sudut <strong>◢</strong> untuk <strong>resize</strong>.</div>
                     <div>• <strong>Pencarian (klik vs tahan)</strong>: ketuk aplikasi langsung buka normal; tahan aplikasi untuk membuka Radial HUD aksi (Buka, Split, Dock, Home, Info, Sembunyi, Hapus).</div>
                     <div>• <strong>Domain langsung ke Chrome</strong>: ketik alamat seperti <code>example.com</code> lalu Enter untuk membuka langsung.</div>
                     <div>• <strong>Swipe &amp; Enter</strong>: geser kiri/kanan di hasil Search untuk pindah tab; tombol Enter hanya menyembunyikan keyboard bila hasil sudah cocok.</div>
@@ -3924,11 +4161,12 @@ export function NovaPhonePreview({
                 </section>
 
                 <section className="bg-white dark:bg-[#111827] rounded-xl p-3 border border-[#E5E7EB] dark:border-[#1E293B] space-y-1.5">
-                  <div className="font-bold text-[#2563EB]">App Drawer, File Viewer &amp; Quick Notes</div>
+                  <div className="font-bold text-[#2563EB]">App Drawer, File Viewer &amp; Warna Aksen</div>
                   <div className="text-[11px] text-[#475569] dark:text-[#CBD5E1] leading-relaxed space-y-1">
-                    <div>• <strong>Mode Teks Ultra-Minimalis</strong>: hanya mengubah App Drawer menjadi daftar nama aplikasi (Home &amp; Dock tetap ikon).</div>
+                    <div>• <strong>Mode Teks Ultra-Minimalis</strong>: semua ikon di <strong>Home, Folder, Dock, My Apps, &amp; Search</strong> berubah menjadi <strong>rounded square</strong> dengan 1 huruf awal sesuai warna aksen. Daftar teks App Drawer tetap sama, ditambah <strong>animasi 1 huruf membesar</strong> yang mulus di sisi kanan saat memilih indeks A–Z.</div>
+                    <div>• <strong>Warna Aksen (6 pilihan)</strong>: default <strong>Biru</strong>, tersedia Hijau, Ungu, Oranye, Rose, &amp; Toska di Pengaturan → Dock &amp; Tampilan.</div>
                     <div>• <strong>Auto-Organize Kategori</strong>: tampil di dalam App Drawer (bisa ON/OFF &amp; Edit kategori tiap aplikasi).</div>
-                    <div>• <strong>Simple Read-Only File Viewer</strong>: mendukung PDF, DOC/DOCX, PPT/PPTX, XLS/XLSX/CSV, gambar, &amp; teks dengan <strong>Zoom In / Zoom Out / Reset</strong>, info <strong>lokasi file</strong>, Buka Folder, &amp; App Lain (termasuk <strong>Mi File Manager</strong> <code>com.mi.android.globalFileexplorer</code>).</div>
+                    <div>• <strong>Simple Read-Only File Viewer</strong>: mendukung PDF, DOC/DOCX, PPT/PPTX, XLS/XLSX/CSV, gambar, &amp; teks dengan <strong>Zoom In / Zoom Out / Reset</strong>. Klik <strong>nama file</strong> untuk menampilkan floating window lokasi folder. Gambar ditampilkan <strong>langsung di RAM tanpa cache/penyimpanan</strong>.</div>
                     <div>• <strong>Quick Notes (Notepad++ Simple)</strong>: buka dari Radial HUD → <strong>Notes</strong>. Beranda grid judul + 3–5 kata isi, editor bernomor baris, database lokal Room &amp; ikut backup JSON v3.</div>
                   </div>
                 </section>
@@ -4127,17 +4365,23 @@ export function NovaPhonePreview({
                             onClick={() => { trackAndOpenApp(app); setShowMyAppsModal(false); }}
                             className="flex flex-col items-center gap-1"
                           >
-                            <div
-                              className={`relative ${iconRadiusClass} flex items-center justify-center shadow`}
-                              style={{
-                                backgroundColor: app.color,
-                                width: myAppsCols >= 5 ? 36 : 42,
-                                height: myAppsCols >= 5 ? 36 : 42,
-                              }}
-                            >
-                              {renderAppIcon(app.iconKey, myAppsCols >= 5 ? 'w-4 h-4' : 'w-5 h-5')}
-                              {renderGreenBadge(unreadBadges[app.packageName] || 0)}
-                            </div>
+                            {config.ultraMinimalMode ? (
+                              renderMonogramBox(app.label, myAppsCols >= 5 ? 36 : 42, {
+                                badge: renderGreenBadge(unreadBadges[app.packageName] || 0),
+                              })
+                            ) : (
+                              <div
+                                className={`relative ${iconRadiusClass} flex items-center justify-center shadow`}
+                                style={{
+                                  backgroundColor: app.color,
+                                  width: myAppsCols >= 5 ? 36 : 42,
+                                  height: myAppsCols >= 5 ? 36 : 42,
+                                }}
+                              >
+                                {renderAppIcon(app.iconKey, myAppsCols >= 5 ? 'w-4 h-4' : 'w-5 h-5')}
+                                {renderGreenBadge(unreadBadges[app.packageName] || 0)}
+                              </div>
+                            )}
                             <span className="text-[10px] truncate max-w-[60px]">{app.label}</span>
                           </button>
                         </div>
@@ -5196,21 +5440,29 @@ export function NovaPhonePreview({
               <div className="absolute inset-0 z-40 bg-[#0F172A] text-white flex flex-col">
                 <div className="pt-8 pb-2.5 px-3 flex items-center gap-2 bg-[#1E293B] border-b border-white/10">
                   <button
-                    onClick={() => setViewerFile(null)}
+                    onClick={() => {
+                      setShowViewerLocationModal(false);
+                      setViewerFile(null);
+                    }}
                     className="p-1.5 rounded-lg hover:bg-white/10"
                     aria-label="Tutup"
                   >
                     <ArrowLeft className="w-4 h-4" />
                   </button>
-                  <div className="min-w-0 flex-1">
-                    <div className="text-xs font-bold truncate">{viewerFile.name}</div>
+                  <button
+                    type="button"
+                    onClick={() => setShowViewerLocationModal(true)}
+                    className="min-w-0 flex-1 text-left rounded-lg px-1 -mx-1 hover:bg-white/10 transition-colors"
+                    title="Ketuk nama file untuk lihat floating window lokasi folder"
+                  >
+                    <div className="text-xs font-bold truncate underline decoration-white/30 underline-offset-2">{viewerFile.name}</div>
                     <div className="text-[10px] text-slate-400 truncate">
                       Read-only · {viewerFile.size} · {viewerFile.extension.toUpperCase()}
                     </div>
                     <div className="text-[9.5px] font-mono text-slate-500 truncate">
                       {viewerFile.path}
                     </div>
-                  </div>
+                  </button>
                 </div>
                 <div className="px-3 py-2 flex items-center gap-2 bg-[#1E293B]/70 border-b border-white/10">
                   <button
@@ -5275,6 +5527,7 @@ export function NovaPhonePreview({
                         <ImageIcon className="w-16 h-16 mx-auto text-[#38BDF8]" />
                         <div className="text-xs font-semibold">{viewerFile.name}</div>
                         <div className="text-[10.5px] text-slate-400">Image Viewer (read-only) · {viewerFile.size}</div>
+                        <div className="text-[9.5px] text-emerald-300/90">RAM-only · tanpa cache atau penyimpanan lokal</div>
                       </div>
                     </div>
                   )}
@@ -5372,6 +5625,71 @@ Isi teks file ditampilkan di sini secara ringan menggunakan monospace viewer.`}
                     Reset
                   </button>
                 </div>
+
+                {showViewerLocationModal && (
+                  <div
+                    className="absolute inset-0 z-50 bg-black/60 flex items-center justify-center p-4"
+                    onClick={() => setShowViewerLocationModal(false)}
+                  >
+                    <div
+                      className="w-full rounded-2xl bg-[#1E293B] border border-white/20 p-4 text-white space-y-3 shadow-2xl"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <div className="flex items-center gap-2">
+                        <FolderOpen className="w-4 h-4 text-[#FBBF24] shrink-0" />
+                        <span className="text-sm font-bold">Lokasi Folder File</span>
+                      </div>
+                      <div className="space-y-1.5 text-[11px]">
+                        <div>
+                          <div className="text-[10px] text-slate-400">Nama File</div>
+                          <div className="font-semibold break-all">{viewerFile.name}</div>
+                        </div>
+                        <div>
+                          <div className="text-[10px] text-slate-400">Folder</div>
+                          <div className="font-mono text-[10.5px] text-amber-200 break-all">{viewerFile.folder}</div>
+                        </div>
+                        <div>
+                          <div className="text-[10px] text-slate-400">Lokasi Lengkap</div>
+                          <div className="font-mono text-[10px] text-slate-300 bg-black/25 rounded-lg p-2 break-all">
+                            {viewerFile.path}
+                          </div>
+                        </div>
+                        {isImage && (
+                          <div className="text-[10px] text-emerald-300 pt-0.5">
+                            Gambar dibuka langsung di RAM (tanpa cache/penyimpanan sementara).
+                          </div>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1.5 pt-1">
+                        <button
+                          onClick={() => {
+                            navigator.clipboard?.writeText(viewerFile.path).catch(() => {});
+                            notify('Path file disalin');
+                          }}
+                          className="flex-1 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-[10.5px] font-semibold"
+                        >
+                          Salin Path
+                        </button>
+                        <button
+                          onClick={() => {
+                            setShowViewerLocationModal(false);
+                            notify(`Membuka folder (termasuk Mi File Manager): ${viewerFile.folder}`);
+                          }}
+                          className="flex-1 py-1.5 rounded-lg text-[10.5px] font-semibold text-white"
+                          style={{ backgroundColor: accentHex }}
+                        >
+                          Buka Folder
+                        </button>
+                        <button
+                          onClick={() => setShowViewerLocationModal(false)}
+                          className="px-2.5 py-1.5 rounded-lg border border-white/20 text-[10.5px]"
+                        >
+                          Tutup
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
             );
           })()}

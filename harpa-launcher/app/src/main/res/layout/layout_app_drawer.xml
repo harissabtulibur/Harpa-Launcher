@@ -146,6 +146,23 @@
             android:gravity="center"
             android:orientation="vertical"
             android:paddingVertical="8dp" />
+
+        <TextView
+            android:id="@+id/drawerIndexBubble"
+            android:layout_width="56dp"
+            android:layout_height="56dp"
+            android:layout_gravity="end|top"
+            android:layout_marginEnd="30dp"
+            android:alpha="0"
+            android:elevation="10dp"
+            android:gravity="center"
+            android:scaleX="0.5"
+            android:scaleY="0.5"
+            android:text="A"
+            android:textColor="@android:color/white"
+            android:textSize="30sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
     </FrameLayout>
 
     <!-- Widgets RecyclerView -->

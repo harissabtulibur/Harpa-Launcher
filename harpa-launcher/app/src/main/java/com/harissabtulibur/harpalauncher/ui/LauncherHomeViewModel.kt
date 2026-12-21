@@ -28,6 +28,9 @@ data class HomeUiState(
     val pageCount: Int = 1,
     val isLoadingApps: Boolean = true,
     val lastIconTheme: String = "",
+    val ultraMinimalMode: Boolean = false,
+    val accentColor: String = "blue",
+    val loadedWithIcons: Boolean = true,
     val builtWithRealSettings: Boolean = false
 )
 
@@ -52,13 +55,21 @@ class LauncherHomeViewModel(application: Application) : AndroidViewModel(applica
         latestSettings = settings
         val current = _state.value
         val themeChanged = current.lastIconTheme.isNotBlank() && current.lastIconTheme != settings.iconTheme
-        if (!force && !themeChanged && current.apps.isNotEmpty()) {
+        val wantIcons = !settings.ultraMinimalMode
+        val iconPresenceChanged = current.apps.isNotEmpty() && (
+            (wantIcons && !current.loadedWithIcons) ||
+                (!wantIcons && current.loadedWithIcons)
+            )
+        if (!force && !themeChanged && !iconPresenceChanged && current.apps.isNotEmpty()) {
             rebuildHomeState(settings, current.apps)
             return
         }
-        if (loadJob?.isActive == true && !force && !themeChanged) return
+        if (loadJob?.isActive == true && !force && !themeChanged && !iconPresenceChanged) return
 
         loadJob?.cancel()
+        if (!wantIcons) {
+            IconShapeHelper.clearCache()
+        }
         _state.value = current.copy(isLoadingApps = current.apps.isEmpty())
 
         val targetTheme = settings.iconTheme
@@ -67,7 +78,8 @@ class LauncherHomeViewModel(application: Application) : AndroidViewModel(applica
                 appRepository.loadInstalledApps(
                     hiddenPackages = settings.hiddenApps,
                     homePackages = settings.homeApps.toSet(),
-                    iconTheme = targetTheme
+                    iconTheme = targetTheme,
+                    loadIcons = wantIcons
                 )
             }.getOrDefault(emptyList())
 
@@ -75,17 +87,20 @@ class LauncherHomeViewModel(application: Application) : AndroidViewModel(applica
             if (loaded.isEmpty()) {
                 delay(450L)
                 val retrySettings = latestSettings ?: settings
+                val retryWantIcons = !retrySettings.ultraMinimalMode
                 loaded = runCatching {
                     appRepository.loadInstalledApps(
                         hiddenPackages = retrySettings.hiddenApps,
                         homePackages = retrySettings.homeApps.toSet(),
-                        iconTheme = retrySettings.iconTheme
+                        iconTheme = retrySettings.iconTheme,
+                        loadIcons = retryWantIcons
                     )
                 }.getOrDefault(emptyList())
             }
 
             // Never wipe already-loaded apps if a transient empty query happened
             val activeSettings = latestSettings ?: settings
+            val activeWantIcons = !activeSettings.ultraMinimalMode
             val effectiveApps = if (loaded.isNotEmpty()) {
                 loaded.map { app ->
                     app.copy(
@@ -99,7 +114,12 @@ class LauncherHomeViewModel(application: Application) : AndroidViewModel(applica
             }
 
             if (effectiveApps.isNotEmpty()) {
-                rebuildHomeState(activeSettings, effectiveApps, iconTheme = activeSettings.iconTheme)
+                rebuildHomeState(
+                    activeSettings,
+                    effectiveApps,
+                    iconTheme = activeSettings.iconTheme,
+                    loadedWithIcons = if (loaded.isNotEmpty()) activeWantIcons else _state.value.loadedWithIcons
+                )
             } else {
                 _state.value = _state.value.copy(isLoadingApps = false)
             }
@@ -109,7 +129,8 @@ class LauncherHomeViewModel(application: Application) : AndroidViewModel(applica
     fun rebuildHomeState(
         settings: LauncherSettings,
         appsOverride: List<AppInfo>? = null,
-        iconTheme: String = settings.iconTheme
+        iconTheme: String = settings.iconTheme,
+        loadedWithIcons: Boolean = _state.value.loadedWithIcons
     ) {
         latestSettings = settings
         val sourceApps = appsOverride ?: _state.value.apps
@@ -153,14 +174,18 @@ class LauncherHomeViewModel(application: Application) : AndroidViewModel(applica
             }
 
         settings.pinnedActivities.forEach { shortcut ->
-            val icon: Drawable? = visibleByPkg[shortcut.packageName]?.icon
-                ?: runCatching {
-                    IconShapeHelper.getCachedOrLoad(
-                        getApplication(),
-                        iconTheme,
-                        "sc:${shortcut.packageName}"
-                    ) { pm.getApplicationIcon(shortcut.packageName) }
-                }.getOrNull()
+            val icon: Drawable? = if (settings.ultraMinimalMode) {
+                null
+            } else {
+                visibleByPkg[shortcut.packageName]?.icon
+                    ?: runCatching {
+                        IconShapeHelper.getCachedOrLoad(
+                            getApplication(),
+                            iconTheme,
+                            "sc:${shortcut.packageName}"
+                        ) { pm.getApplicationIcon(shortcut.packageName) }
+                    }.getOrNull()
+            }
             val slot = settings.homePlacements[shortcut.id]
             val item = DesktopItem.ActivityShortcut(shortcut, icon)
             if (slot != null && slot >= 0 && !slottedItems.containsKey(slot)) {
@@ -208,6 +233,9 @@ class LauncherHomeViewModel(application: Application) : AndroidViewModel(applica
             pageCount = pageCount,
             isLoadingApps = false,
             lastIconTheme = iconTheme,
+            ultraMinimalMode = settings.ultraMinimalMode,
+            accentColor = settings.accentColor,
+            loadedWithIcons = loadedWithIcons,
             builtWithRealSettings = true
         )
     }

@@ -113,24 +113,34 @@ class AppDrawerAdapter(
                 lp.height = scaledPx
                 iconView.layoutParams = lp
             }
-            if (monogramGridMode) {
+            if (monogramGridMode && ultraMinimalMode) {
                 iconView.visibility = View.VISIBLE
                 iconView.setImageDrawable(
                     com.harissabtulibur.harpalauncher.util.AccentColorHelper.makeMonogramDrawable(
                         itemView.context, app.label, accentColor, scaledPx, isFolder = false
                     )
                 )
+            } else if (ultraMinimalMode) {
+                iconView.setImageDrawable(null)
+                iconView.visibility = View.GONE
             } else {
+                iconView.visibility = View.VISIBLE
                 iconView.setImageDrawable(app.icon)
-                iconView.visibility = if (ultraMinimalMode) View.GONE else View.VISIBLE
             }
 
             labelView.text = app.label
             val density = itemView.resources.displayMetrics.density
-            if (ultraMinimalMode) {
+            if (ultraMinimalMode && !monogramGridMode) {
                 labelView.textSize = 17f
-                labelView.setPadding((6 * density).toInt(), (4 * density).toInt(), (6 * density).toInt(), (4 * density).toInt())
-                itemView.setPadding((14 * density).toInt(), (8 * density).toInt(), (14 * density).toInt(), (8 * density).toInt())
+                labelView.setPadding(0, (2 * density).toInt(), 0, (2 * density).toInt())
+                itemView.setPadding((16 * density).toInt(), (10 * density).toInt(), (36 * density).toInt(), (10 * density).toInt())
+                itemView.layoutParams = itemView.layoutParams?.apply {
+                    height = ViewGroup.LayoutParams.WRAP_CONTENT
+                }
+            } else if (monogramGridMode) {
+                labelView.textSize = 11f
+                labelView.setPadding((2 * density).toInt(), 0, (2 * density).toInt(), 0)
+                itemView.setPadding(0, (8 * density).toInt(), 0, (8 * density).toInt())
                 itemView.layoutParams = itemView.layoutParams?.apply {
                     height = ViewGroup.LayoutParams.WRAP_CONTENT
                 }
@@ -153,8 +163,8 @@ class AppDrawerAdapter(
             val labelVis = if (ultraMinimalMode || showLabels || drawerStyle == "list") View.VISIBLE else View.GONE
             if (labelView.visibility != labelVis) labelView.visibility = labelVis
             packageView?.text = app.packageName
-            packageView?.visibility = if (ultraMinimalMode) View.GONE else View.VISIBLE
-            arrowView?.visibility = if (ultraMinimalMode) View.GONE else View.VISIBLE
+            packageView?.visibility = if (ultraMinimalMode || monogramGridMode) View.GONE else View.VISIBLE
+            arrowView?.visibility = if (ultraMinimalMode || monogramGridMode) View.GONE else View.VISIBLE
             if (ultraMinimalMode) {
                 badgeView?.visibility = View.GONE
             } else {

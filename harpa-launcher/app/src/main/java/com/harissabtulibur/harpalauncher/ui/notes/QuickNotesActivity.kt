@@ -15,7 +15,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import com.harissabtulibur.harpalauncher.HarisLauncherApp
+import com.harissabtulibur.harpalauncher.HarpaLauncherApp
 import com.harissabtulibur.harpalauncher.R
 import com.harissabtulibur.harpalauncher.data.db.QuickNoteDao
 import com.harissabtulibur.harpalauncher.data.db.QuickNoteEntity
@@ -41,7 +41,7 @@ class QuickNotesActivity : AppCompatActivity() {
         binding = ActivityQuickNotesBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        noteDao = (application as HarisLauncherApp).fileDatabase.quickNoteDao()
+        noteDao = (application as HarpaLauncherApp).fileDatabase.quickNoteDao()
 
         adapter = NotesGridAdapter(
             onNoteClick = { note -> openEditor(note) },

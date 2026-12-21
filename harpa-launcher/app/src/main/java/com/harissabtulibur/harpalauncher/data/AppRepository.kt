@@ -27,7 +27,8 @@ class AppRepository(private val context: Context) {
     suspend fun loadInstalledApps(
         hiddenPackages: Set<String> = emptySet(),
         homePackages: Set<String> = emptySet(),
-        iconTheme: String = "rounded"
+        iconTheme: String = "rounded",
+        loadIcons: Boolean = true
     ): List<AppInfo> = withContext(Dispatchers.IO) {
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val resolved = runCatching { pm.queryIntentActivities(intent, 0) }.getOrDefault(emptyList())
@@ -36,9 +37,13 @@ class AppRepository(private val context: Context) {
             .filter { it.activityInfo.packageName != context.packageName }
             .map { info ->
                 val pkg = info.activityInfo.packageName
-                val cacheKey = "$pkg:${info.activityInfo.name}"
-                val shapedIcon = IconShapeHelper.getCachedOrLoad(context, iconTheme, cacheKey) {
-                    info.loadIcon(pm)
+                val shapedIcon = if (loadIcons) {
+                    val cacheKey = "$pkg:${info.activityInfo.name}"
+                    IconShapeHelper.getCachedOrLoad(context, iconTheme, cacheKey) {
+                        info.loadIcon(pm)
+                    }
+                } else {
+                    null
                 }
 
                 AppInfo(

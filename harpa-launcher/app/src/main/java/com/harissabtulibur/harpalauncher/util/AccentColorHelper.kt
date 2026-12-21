@@ -10,8 +10,17 @@ import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.util.LruCache
 
 object AccentColorHelper {
+
+    private val monogramCache = object : LruCache<String, Bitmap>(1 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
+    }
+
+    fun clearCache() {
+        monogramCache.evictAll()
+    }
 
     data class AccentOption(
         val id: String,
@@ -80,10 +89,18 @@ object AccentColorHelper {
         sizePx: Int,
         isFolder: Boolean = false
     ): Drawable {
-        val safeSize = sizePx.coerceAtLeast(48)
+        val safeSize = sizePx.coerceIn(48, 128)
+        val initial = getInitial(label)
+        val cleanAccent = sanitize(accentId)
+        val cacheKey = "$cleanAccent|$initial|$safeSize|${if (isFolder) 1 else 0}"
+        monogramCache.get(cacheKey)?.let { cached ->
+            if (!cached.isRecycled) {
+                return BitmapDrawable(context.resources, cached)
+            }
+        }
         val bitmap = Bitmap.createBitmap(safeSize, safeSize, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
-        val accent = getColorInt(accentId)
+        val accent = getColorInt(cleanAccent)
         val radius = safeSize * 0.27f
         val inset = safeSize * 0.045f
         val rect = RectF(inset, inset, safeSize - inset, safeSize - inset)
@@ -123,7 +140,6 @@ object AccentColorHelper {
         }
 
         // Single uppercase initial letter centered
-        val initial = getInitial(label)
         val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
             textAlign = Paint.Align.CENTER
@@ -134,6 +150,7 @@ object AccentColorHelper {
         val baseline = rect.centerY() - (fm.ascent + fm.descent) / 2f + if (isFolder) safeSize * 0.04f else 0f
         canvas.drawText(initial, rect.centerX(), baseline, textPaint)
 
+        monogramCache.put(cacheKey, bitmap)
         return BitmapDrawable(context.resources, bitmap)
     }
 }

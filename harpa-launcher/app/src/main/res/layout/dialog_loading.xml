@@ -1,40 +1,43 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="match_parent"
+    android:layout_width="wrap_content"
     android:layout_height="wrap_content"
-    android:orientation="horizontal"
-    android:gravity="center_vertical"
-    android:padding="20dp">
+    android:layout_gravity="center"
+    android:background="@drawable/bg_dock_rounded"
+    android:elevation="18dp"
+    android:gravity="center_horizontal"
+    android:minWidth="210dp"
+    android:orientation="vertical"
+    android:paddingHorizontal="24dp"
+    android:paddingVertical="22dp">
 
     <ProgressBar
         android:id="@+id/loadingPopupSpinner"
-        android:layout_width="32dp"
-        android:layout_height="32dp"
-        android:indeterminate="true" />
+        style="?android:attr/progressBarStyleLarge"
+        android:layout_width="42dp"
+        android:layout_height="42dp"
+        android:indeterminate="true"
+        android:indeterminateTint="@color/accent_blue" />
 
-    <LinearLayout
-        android:layout_width="0dp"
+    <TextView
+        android:id="@+id/loadingPopupTitle"
+        android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_weight="1"
-        android:layout_marginStart="16dp"
-        android:orientation="vertical">
+        android:layout_marginTop="14dp"
+        android:gravity="center"
+        android:text="Memuat..."
+        android:textColor="@android:color/white"
+        android:textSize="14.5sp"
+        android:textStyle="bold" />
 
-        <TextView
-            android:id="@+id/loadingPopupTitle"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Memuat..."
-            android:textColor="@color/text_primary"
-            android:textSize="15sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/loadingPopupMessage"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
-            android:text="Harap tunggu sebentar"
-            android:textColor="@color/text_secondary"
-            android:textSize="12sp" />
-    </LinearLayout>
+    <TextView
+        android:id="@+id/loadingPopupMessage"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:gravity="center"
+        android:maxWidth="240dp"
+        android:text="Harap tunggu sebentar"
+        android:textColor="#CBD5E1"
+        android:textSize="12sp" />
 </LinearLayout>

@@ -7,7 +7,7 @@ data class AppInfo(
     val label: String,
     val packageName: String,
     val activityName: String,
-    val icon: Drawable,
+    val icon: Drawable?,
     val isHidden: Boolean = false,
     val isOnHome: Boolean = false,
     val installTime: Long = 0L,

@@ -19,7 +19,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.harissabtulibur.harpalauncher.AppConstants
-import com.harissabtulibur.harpalauncher.HarisLauncherApp
+import com.harissabtulibur.harpalauncher.HarpaLauncherApp
 import com.harissabtulibur.harpalauncher.MainActivity
 import com.harissabtulibur.harpalauncher.R
 import com.harissabtulibur.harpalauncher.data.AppRepository
@@ -32,7 +32,11 @@ import com.harissabtulibur.harpalauncher.data.settings.SettingsExportImportManag
 import com.harissabtulibur.harpalauncher.databinding.ActivitySettingsBinding
 import com.harissabtulibur.harpalauncher.system.PermissionHelper
 import com.harissabtulibur.harpalauncher.ui.help.HelpActivity
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class LauncherSettingsActivity : AppCompatActivity() {
 
@@ -54,57 +58,77 @@ class LauncherSettingsActivity : AppCompatActivity() {
             openReleasesAfterExport = false
             return@registerForActivityResult
         }
-        lifecycleScope.launch {
-            val app = application as HarisLauncherApp
-            val notes = runCatching { app.fileDatabase.quickNoteDao().getAllNotes() }.getOrDefault(emptyList())
-            val result = exportImportManager.writeSettingsToUri(uri, settings, notes)
-            result.onSuccess {
-                Toast.makeText(
-                    this@LauncherSettingsActivity,
-                    "Backup berhasil disimpan (${AppConstants.BACKUP_FILE_NAME}, ${notes.size} catatan)",
-                    Toast.LENGTH_LONG
-                ).show()
-                if (openReleasesAfterExport) {
-                    openReleasesAfterExport = false
-                    runCatching {
-                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(AppConstants.GITHUB_RELEASES_URL)))
-                    }
+        runWithDelayedLoader(
+            title = "Menyimpan Backup",
+            message = "Menulis pengaturan & catatan Notesly ke file JSON...",
+            work = {
+                withContext(Dispatchers.IO) {
+                    val app = application as HarpaLauncherApp
+                    val notes = runCatching { app.fileDatabase.quickNoteDao().getAllNotes() }.getOrDefault(emptyList())
+                    val result = exportImportManager.writeSettingsToUri(uri, settings, notes)
+                    notes.size to result
                 }
-            }.onFailure { err ->
-                openReleasesAfterExport = false
-                Toast.makeText(this@LauncherSettingsActivity, "Gagal export: ${err.message}", Toast.LENGTH_LONG).show()
+            },
+            onComplete = { (noteCount, result) ->
+                result.onSuccess {
+                    Toast.makeText(
+                        this@LauncherSettingsActivity,
+                        "Backup berhasil disimpan (${AppConstants.BACKUP_FILE_NAME}, $noteCount catatan)",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    if (openReleasesAfterExport) {
+                        openReleasesAfterExport = false
+                        runCatching {
+                            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(AppConstants.GITHUB_RELEASES_URL)))
+                        }
+                    }
+                }.onFailure { err ->
+                    openReleasesAfterExport = false
+                    Toast.makeText(this@LauncherSettingsActivity, "Gagal export: ${err.message}", Toast.LENGTH_LONG).show()
+                }
             }
-        }
+        )
     }
 
     private val importLauncher = registerForActivityResult(
         ActivityResultContracts.GetContent()
     ) { uri ->
         if (uri == null) return@registerForActivityResult
-        val result = exportImportManager.readBackupBundleFromUri(uri)
-        result.onSuccess { bundle ->
-            lifecycleScope.launch {
-                preferences.saveSettings(bundle.settings)
-                if (bundle.hasQuickNotesField) {
-                    val app = application as HarisLauncherApp
-                    runCatching {
-                        app.fileDatabase.quickNoteDao().replaceAll(bundle.quickNotes)
+        runWithDelayedLoader(
+            title = "Mengimpor Backup",
+            message = "Membaca file JSON & memulihkan tata letak...",
+            work = {
+                withContext(Dispatchers.IO) {
+                    val result = exportImportManager.readBackupBundleFromUri(uri)
+                    result.onSuccess { bundle ->
+                        preferences.saveSettings(bundle.settings)
+                        if (bundle.hasQuickNotesField) {
+                            val app = application as HarpaLauncherApp
+                            runCatching {
+                                app.fileDatabase.quickNoteDao().replaceAll(bundle.quickNotes)
+                            }
+                        }
                     }
+                    result
                 }
-                Toast.makeText(
-                    this@LauncherSettingsActivity,
-                    "Backup layout, pengaturan & ${bundle.quickNotes.size} catatan berhasil di-import!",
-                    Toast.LENGTH_LONG
-                ).show()
-                restartLauncher()
+            },
+            onComplete = { result ->
+                result.onSuccess { bundle ->
+                    Toast.makeText(
+                        this@LauncherSettingsActivity,
+                        "Backup layout, pengaturan & ${bundle.quickNotes.size} catatan berhasil di-import!",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    restartLauncher()
+                }.onFailure { err ->
+                    AlertDialog.Builder(this@LauncherSettingsActivity)
+                        .setTitle("Import Gagal")
+                        .setMessage("File JSON tidak valid: ${err.message}")
+                        .setPositiveButton("Tutup", null)
+                        .show()
+                }
             }
-        }.onFailure { err ->
-            AlertDialog.Builder(this)
-                .setTitle("Import Gagal")
-                .setMessage("File JSON tidak valid: ${err.message}")
-                .setPositiveButton("Tutup", null)
-                .show()
-        }
+        )
     }
 
     private val safTreePickerLauncher = registerForActivityResult(
@@ -120,20 +144,25 @@ class LauncherSettingsActivity : AppCompatActivity() {
             }
         }
         val uriStr = treeUri.toString()
-        lifecycleScope.launch {
-            preferences.addSafTreeUri(uriStr)
-            settings = settings.copy(safStorageTreeUris = settings.safStorageTreeUris + uriStr)
-            showLoadingPopup("Memindai SD Card / OTG", "Mengindeks semua file di folder yang dipilih...")
-            val count = fileIndexer.rebuildIndex(settings.indexedFolders, settings.safStorageTreeUris)
-            hideLoadingPopup()
-            binding.valIndexCount.text = "$count file terindeks"
-            refreshStorageVolumes()
-            Toast.makeText(
-                this@LauncherSettingsActivity,
-                "Folder SD/OTG tersambung! Total: $count file",
-                Toast.LENGTH_LONG
-            ).show()
-        }
+        runWithDelayedLoader(
+            title = "Memindai SD Card / OTG",
+            message = "Mengindeks semua file di folder yang dipilih...",
+            work = {
+                preferences.addSafTreeUri(uriStr)
+                val updated = settings.copy(safStorageTreeUris = settings.safStorageTreeUris + uriStr)
+                settings = updated
+                fileIndexer.rebuildIndex(updated.indexedFolders, updated.safStorageTreeUris)
+            },
+            onComplete = { count ->
+                binding.valIndexCount.text = "$count file terindeks"
+                refreshStorageVolumes()
+                Toast.makeText(
+                    this@LauncherSettingsActivity,
+                    "Folder SD/OTG tersambung! Total: $count file",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        )
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -141,7 +170,7 @@ class LauncherSettingsActivity : AppCompatActivity() {
         binding = ActivitySettingsBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        val app = application as HarisLauncherApp
+        val app = application as HarpaLauncherApp
         preferences = app.preferences
         fileIndexer = app.fileIndexer
         exportImportManager = SettingsExportImportManager(this)
@@ -645,10 +674,16 @@ class LauncherSettingsActivity : AppCompatActivity() {
     }
 
     private fun showKeywordChecklistDialog() {
-        lifecycleScope.launch {
-            showLoadingPopup("Memuat Aplikasi", "Membaca daftar aplikasi terinstall...")
-            val installedApps = appRepository.loadInstalledApps(iconTheme = settings.iconTheme)
-            hideLoadingPopup()
+        runWithDelayedLoader(
+            title = "Memuat Aplikasi",
+            message = "Membaca daftar aplikasi terinstall...",
+            work = {
+                appRepository.loadInstalledApps(
+                    iconTheme = settings.iconTheme,
+                    loadIcons = false
+                )
+            },
+            onComplete = { installedApps ->
 
             val installedPkgs = installedApps.map { it.packageName }.toSet()
             val presets = ContactSearchRepository.PRESET_KEYWORDS
@@ -703,12 +738,21 @@ class LauncherSettingsActivity : AppCompatActivity() {
                 }
                 .setNegativeButton("Batal", null)
                 .show()
-        }
+            }
+        )
     }
 
     private fun showCustomKeywordsDialog() {
-        lifecycleScope.launch {
-            val installedApps = appRepository.loadInstalledApps(iconTheme = settings.iconTheme)
+        runWithDelayedLoader(
+            title = "Memuat Aplikasi",
+            message = "Membaca daftar aplikasi untuk kata kunci kustom...",
+            work = {
+                appRepository.loadInstalledApps(
+                    iconTheme = settings.iconTheme,
+                    loadIcons = false
+                )
+            },
+            onComplete = { installedApps ->
             val view = layoutInflater.inflate(R.layout.dialog_custom_keywords, null)
             val listContainer = view.findViewById<LinearLayout>(R.id.customKeywordsListContainer)
             val inputKw = view.findViewById<EditText>(R.id.inputCustomKeyword)
@@ -808,7 +852,8 @@ class LauncherSettingsActivity : AppCompatActivity() {
 
             renderList()
             dialog.show()
-        }
+            }
+        )
     }
 
     private fun showManageHomePagesDialog() {
@@ -945,23 +990,33 @@ class LauncherSettingsActivity : AppCompatActivity() {
     }
 
     private fun showHideAppsDialog() {
-        lifecycleScope.launch {
-            val apps = appRepository.loadInstalledApps(hiddenPackages = settings.hiddenApps)
-            val rv = RecyclerView(this@LauncherSettingsActivity).apply {
-                layoutManager = LinearLayoutManager(this@LauncherSettingsActivity)
-            }
-            val selectedHidden = settings.hiddenApps.toMutableSet()
-            rv.adapter = HideAppsAdapter(apps, selectedHidden)
-
-            AlertDialog.Builder(this@LauncherSettingsActivity)
-                .setTitle("Hide Apps")
-                .setView(rv)
-                .setPositiveButton("Simpan") { _, _ ->
-                    save { it.copy(hiddenApps = selectedHidden.toSet()) }
+        runWithDelayedLoader(
+            title = "Memuat Aplikasi",
+            message = "Menyiapkan daftar Hide Apps...",
+            work = {
+                appRepository.loadInstalledApps(
+                    hiddenPackages = settings.hiddenApps,
+                    iconTheme = settings.iconTheme,
+                    loadIcons = !settings.ultraMinimalMode
+                )
+            },
+            onComplete = { apps ->
+                val rv = RecyclerView(this@LauncherSettingsActivity).apply {
+                    layoutManager = LinearLayoutManager(this@LauncherSettingsActivity)
                 }
-                .setNegativeButton("Batal", null)
-                .show()
-        }
+                val selectedHidden = settings.hiddenApps.toMutableSet()
+                rv.adapter = HideAppsAdapter(apps, selectedHidden)
+
+                AlertDialog.Builder(this@LauncherSettingsActivity)
+                    .setTitle("Hide Apps")
+                    .setView(rv)
+                    .setPositiveButton("Simpan") { _, _ ->
+                        save { it.copy(hiddenApps = selectedHidden.toSet()) }
+                    }
+                    .setNegativeButton("Batal", null)
+                    .show()
+            }
+        )
     }
 
     private fun showChoiceDialog(title: String, options: Array<String>, onSelected: (String) -> Unit) {
@@ -973,6 +1028,7 @@ class LauncherSettingsActivity : AppCompatActivity() {
     }
 
     private fun showLoadingPopup(title: String, message: String) {
+        if (isFinishing || isDestroyed) return
         hideLoadingPopup()
         val view = layoutInflater.inflate(R.layout.dialog_loading, null)
         view.findViewById<TextView>(R.id.loadingPopupTitle).text = title
@@ -981,14 +1037,50 @@ class LauncherSettingsActivity : AppCompatActivity() {
             .setView(view)
             .setCancelable(false)
             .create()
-        dlg.window?.setWindowAnimations(0)
-        dlg.show()
+        dlg.window?.apply {
+            setBackgroundDrawableResource(android.R.color.transparent)
+            setWindowAnimations(0)
+        }
+        runCatching { dlg.show() }
         loadingDialog = dlg
     }
 
     private fun hideLoadingPopup() {
         runCatching { loadingDialog?.dismiss() }
         loadingDialog = null
+    }
+
+    private fun <T> runWithDelayedLoader(
+        title: String,
+        message: String,
+        delayMs: Long = 200L,
+        work: suspend () -> T,
+        onComplete: (T) -> Unit
+    ) {
+        lifecycleScope.launch {
+            var shown = false
+            val loaderJob = launch {
+                delay(delayMs)
+                if (!isFinishing && !isDestroyed) {
+                    shown = true
+                    showLoadingPopup(title, message)
+                }
+            }
+            try {
+                val result = work()
+                loaderJob.cancel()
+                if (shown) hideLoadingPopup()
+                onComplete(result)
+            } catch (ce: CancellationException) {
+                loaderJob.cancel()
+                if (shown) hideLoadingPopup()
+                throw ce
+            } catch (e: Exception) {
+                loaderJob.cancel()
+                if (shown) hideLoadingPopup()
+                Toast.makeText(this@LauncherSettingsActivity, "Terjadi kesalahan: ${e.message}", Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 
     private fun refreshIndexCount() {
@@ -1012,52 +1104,59 @@ class LauncherSettingsActivity : AppCompatActivity() {
     }
 
     private fun showManageAppCategoriesDialog() {
-        lifecycleScope.launch {
-            val apps = appRepository.loadInstalledApps(
-                hiddenPackages = emptySet(),
-                homePackages = emptySet(),
-                iconTheme = settings.iconTheme
-            ).sortedBy { it.label.lowercase() }
-            if (apps.isEmpty()) {
-                Toast.makeText(this@LauncherSettingsActivity, "Tidak ada aplikasi terpasang.", Toast.LENGTH_SHORT).show()
-                return@launch
-            }
-            val labels = apps.map { app ->
-                val cat = com.harissabtulibur.harpalauncher.util.AppCategoryHelper.resolveCategory(
-                    app.packageName,
-                    app.label,
-                    settings.appCategoryOverrides
-                )
-                "${app.label} — [$cat]"
-            }.toTypedArray()
-
-            AlertDialog.Builder(this@LauncherSettingsActivity)
-                .setTitle("Edit Kategori Aplikasi")
-                .setItems(labels) { _, which ->
-                    val chosenApp = apps[which]
-                    val options = (listOf("Auto") + com.harissabtulibur.harpalauncher.util.AppCategoryHelper.ASSIGNABLE_CATEGORIES).toTypedArray()
-                    AlertDialog.Builder(this@LauncherSettingsActivity)
-                        .setTitle("Kategori untuk ${chosenApp.label}")
-                        .setItems(options) { _, catIdx ->
-                            val selectedCat = options[catIdx]
-                            save { cur ->
-                                val next = cur.appCategoryOverrides.toMutableMap()
-                                if (selectedCat == "Auto") next.remove(chosenApp.packageName)
-                                else next[chosenApp.packageName] = selectedCat
-                                cur.copy(appCategoryOverrides = next)
-                            }
-                            Toast.makeText(
-                                this@LauncherSettingsActivity,
-                                "${chosenApp.label} → $selectedCat",
-                                Toast.LENGTH_SHORT
-                            ).show()
-                        }
-                        .setNegativeButton("Batal", null)
-                        .show()
+        runWithDelayedLoader(
+            title = "Memuat Aplikasi",
+            message = "Membaca daftar aplikasi & kategori...",
+            work = {
+                appRepository.loadInstalledApps(
+                    hiddenPackages = emptySet(),
+                    homePackages = emptySet(),
+                    iconTheme = settings.iconTheme,
+                    loadIcons = false
+                ).sortedBy { it.label.lowercase() }
+            },
+            onComplete = { apps ->
+                if (apps.isEmpty()) {
+                    Toast.makeText(this@LauncherSettingsActivity, "Tidak ada aplikasi terpasang.", Toast.LENGTH_SHORT).show()
+                    return@runWithDelayedLoader
                 }
-                .setNegativeButton("Tutup", null)
-                .show()
-        }
+                val labels = apps.map { app ->
+                    val cat = com.harissabtulibur.harpalauncher.util.AppCategoryHelper.resolveCategory(
+                        app.packageName,
+                        app.label,
+                        settings.appCategoryOverrides
+                    )
+                    "${app.label} — [$cat]"
+                }.toTypedArray()
+
+                AlertDialog.Builder(this@LauncherSettingsActivity)
+                    .setTitle("Edit Kategori Aplikasi")
+                    .setItems(labels) { _, which ->
+                        val chosenApp = apps[which]
+                        val options = (listOf("Auto") + com.harissabtulibur.harpalauncher.util.AppCategoryHelper.ASSIGNABLE_CATEGORIES).toTypedArray()
+                        AlertDialog.Builder(this@LauncherSettingsActivity)
+                            .setTitle("Kategori untuk ${chosenApp.label}")
+                            .setItems(options) { _, catIdx ->
+                                val selectedCat = options[catIdx]
+                                save { cur ->
+                                    val next = cur.appCategoryOverrides.toMutableMap()
+                                    if (selectedCat == "Auto") next.remove(chosenApp.packageName)
+                                    else next[chosenApp.packageName] = selectedCat
+                                    cur.copy(appCategoryOverrides = next)
+                                }
+                                Toast.makeText(
+                                    this@LauncherSettingsActivity,
+                                    "${chosenApp.label} → $selectedCat",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                            .setNegativeButton("Batal", null)
+                            .show()
+                    }
+                    .setNegativeButton("Tutup", null)
+                    .show()
+            }
+        )
     }
 
     private fun restartLauncher() {

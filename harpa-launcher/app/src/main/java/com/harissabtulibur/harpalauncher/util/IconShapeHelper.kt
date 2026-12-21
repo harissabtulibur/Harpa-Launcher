@@ -13,16 +13,16 @@ import androidx.core.graphics.drawable.toBitmap
 
 object IconShapeHelper {
 
-    // Bounded in-memory LRU caches sized proportionally to heap so icons stay hot without reloading from PackageManager
-    private val maxCacheBytes = ((Runtime.getRuntime().maxMemory() / 12L).toInt())
-        .coerceIn(4 * 1024 * 1024, 16 * 1024 * 1024)
+    // Bounded in-memory LRU caches tuned for 3-4GB RAM devices
+    private val maxCacheBytes = ((Runtime.getRuntime().maxMemory() / 16L).toInt())
+        .coerceIn(3 * 1024 * 1024, 10 * 1024 * 1024)
 
     private val bitmapCache = object : LruCache<String, Bitmap>(maxCacheBytes) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
     }
 
     // Raw drawable cache (used for "system" theme and fast lookups across Home/Drawer/Dock/Search)
-    private val rawDrawableCache = LruCache<String, Drawable>(240)
+    private val rawDrawableCache = LruCache<String, Drawable>(160)
 
     fun getCachedOrLoad(
         context: Context,
@@ -104,7 +104,7 @@ object IconShapeHelper {
 
     fun trimCache() {
         bitmapCache.trimToSize(maxCacheBytes / 2)
-        rawDrawableCache.trimToSize(100)
+        rawDrawableCache.trimToSize(80)
     }
 
     fun clearCache() {

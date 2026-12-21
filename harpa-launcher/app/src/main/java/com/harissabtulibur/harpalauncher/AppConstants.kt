@@ -9,7 +9,7 @@ object AppConstants {
     const val GITHUB_URL = "https://github.com/harissabtulibur/Harpa-Launcher"
     const val GITHUB_RELEASES_URL = "https://github.com/harissabtulibur/Harpa-Launcher/releases"
     const val DESCRIPTION =
-        "Launcher Android ringan, cepat, dan hemat RAM dengan pencarian terpadu File Search (Internal, SD Card & USB OTG), Widget Home Screen, System Setting Activity, serta backup/restore layout lengkap."
+        "Launcher Android ringan, cepat, dan hemat RAM (Minimal RAM 3 GB · Rekomendasi 4 GB) dengan pencarian terpadu File Search (Internal, SD Card & USB OTG), Widget Home Screen, Notesly, System Setting Activity, serta backup/restore layout lengkap."
     const val BACKUP_FILE_NAME = "harpa-launcher-backup.json"
     const val BACKUP_SCHEMA_VERSION = 3
 

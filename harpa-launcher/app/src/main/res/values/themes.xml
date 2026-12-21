@@ -1,5 +1,5 @@
 <resources>
-    <style name="Theme.HarisLauncher" parent="Theme.Material3.DayNight.NoActionBar">
+    <style name="Theme.HarpaLauncher" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="colorPrimary">@color/accent_blue</item>
         <item name="android:windowShowWallpaper">true</item>
         <item name="android:windowBackground">@android:color/transparent</item>
@@ -8,7 +8,7 @@
         <item name="android:statusBarColor">@android:color/transparent</item>
     </style>
 
-    <style name="Theme.HarisLauncher.Settings" parent="Theme.Material3.DayNight.NoActionBar">
+    <style name="Theme.HarpaLauncher.Settings" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="colorPrimary">@color/accent_blue</item>
         <item name="android:statusBarColor">@color/surface_card</item>
         <item name="android:navigationBarColor">@color/surface_bg</item>

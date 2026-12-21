@@ -75,7 +75,7 @@
     </queries>
 
     <application
-        android:name=".HarisLauncherApp"
+        android:name=".HarpaLauncherApp"
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
@@ -84,7 +84,7 @@
         android:requestLegacyExternalStorage="true"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
-        android:theme="@style/Theme.HarisLauncher"
+        android:theme="@style/Theme.HarpaLauncher"
         tools:targetApi="34">
 
         <!-- Main Home Launcher Activity -->
@@ -112,7 +112,7 @@
             android:exported="false"
             android:label="@string/settings_title"
             android:parentActivityName=".MainActivity"
-            android:theme="@style/Theme.HarisLauncher.Settings" />
+            android:theme="@style/Theme.HarpaLauncher.Settings" />
 
         <!-- About Activity -->
         <activity
@@ -120,7 +120,7 @@
             android:exported="false"
             android:label="@string/about_title"
             android:parentActivityName=".ui.settings.LauncherSettingsActivity"
-            android:theme="@style/Theme.HarisLauncher.Settings" />
+            android:theme="@style/Theme.HarpaLauncher.Settings" />
 
         <!-- Help & Guide Activity -->
         <activity
@@ -128,7 +128,7 @@
             android:exported="false"
             android:label="@string/help_title"
             android:parentActivityName=".MainActivity"
-            android:theme="@style/Theme.HarisLauncher.Settings" />
+            android:theme="@style/Theme.HarpaLauncher.Settings" />
 
         <!-- Built-in Read-Only File Viewer Activity -->
         <activity
@@ -136,15 +136,15 @@
             android:exported="false"
             android:label="Harpa Viewer"
             android:parentActivityName=".MainActivity"
-            android:theme="@style/Theme.HarisLauncher.Settings" />
+            android:theme="@style/Theme.HarpaLauncher.Settings" />
 
-        <!-- Quick Notes Activity (Notepad++-inspired local Room CRUD) -->
+        <!-- Quick Notes Activity (Notesly local Room CRUD) -->
         <activity
             android:name=".ui.notes.QuickNotesActivity"
             android:exported="false"
             android:label="Quick Notes"
             android:parentActivityName=".MainActivity"
-            android:theme="@style/Theme.HarisLauncher.Settings"
+            android:theme="@style/Theme.HarpaLauncher.Settings"
             android:windowSoftInputMode="adjustResize" />
 
         <!-- FileProvider for opening and sharing indexed files safely -->

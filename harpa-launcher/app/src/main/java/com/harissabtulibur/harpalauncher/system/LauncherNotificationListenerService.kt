@@ -3,7 +3,7 @@ package com.harissabtulibur.harpalauncher.system
 import android.app.Notification
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
-import com.harissabtulibur.harpalauncher.HarisLauncherApp
+import com.harissabtulibur.harpalauncher.HarpaLauncherApp
 import com.harissabtulibur.harpalauncher.data.db.WhatsAppChatEntity
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -62,7 +62,7 @@ class LauncherNotificationListenerService : NotificationListenerService() {
         val digits = sender.filter { it.isDigit() }
         val key = "$pkg:${displayTitle.lowercase(Locale.ROOT)}:${sender.lowercase(Locale.ROOT)}"
 
-        val app = applicationContext as? HarisLauncherApp ?: return
+        val app = applicationContext as? HarpaLauncherApp ?: return
         app.applicationScope.launch {
             runCatching {
                 val dao = app.fileDatabase.whatsAppChatDao()

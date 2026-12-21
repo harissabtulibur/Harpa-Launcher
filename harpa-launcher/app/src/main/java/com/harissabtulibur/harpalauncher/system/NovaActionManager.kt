@@ -8,6 +8,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.hardware.camera2.CameraManager
+import android.location.LocationManager
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.provider.MediaStore
@@ -33,6 +34,7 @@ class NovaActionManager(
         NovaActionItem("screenshot", "Screenshot", "Ambil tangkapan layar", R.drawable.ic_screenshot, listOf("screenshot", "ss", "tangkap", "capture")),
         NovaActionItem("toggle_wifi", "Toggle WiFi", "Aktifkan / matikan Wi-Fi", R.drawable.ic_wifi, listOf("wifi", "wi-fi", "internet")),
         NovaActionItem("toggle_bluetooth", "Toggle Bluetooth", "Aktifkan / matikan Bluetooth", R.drawable.ic_bluetooth, listOf("bluetooth", "bt")),
+        NovaActionItem("toggle_location", "Toggle Location", "Aktifkan / matikan Lokasi (GPS)", R.drawable.ic_tune, listOf("location", "lokasi", "gps")),
         NovaActionItem("toggle_flashlight", "Toggle Flashlight", "Nyalakan / matikan senter", R.drawable.ic_flashlight, listOf("flash", "senter", "torch", "lampu")),
         NovaActionItem("open_camera", "Open Camera", "Buka aplikasi kamera", R.drawable.ic_camera, listOf("camera", "kamera", "foto", "photo"))
     )
@@ -58,6 +60,7 @@ class NovaActionManager(
             "screenshot" -> takeScreenshot()
             "toggle_wifi" -> toggleWifi()
             "toggle_bluetooth" -> toggleBluetooth()
+            "toggle_location" -> toggleLocation()
             "toggle_flashlight" -> toggleFlashlight()
             "open_camera" -> openCamera()
         }
@@ -177,6 +180,22 @@ class NovaActionManager(
             context.startActivity(
                 Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             )
+        }
+    }
+
+    private fun toggleLocation() {
+        val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+        val gpsEnabled = runCatching {
+            lm?.isProviderEnabled(LocationManager.GPS_PROVIDER) == true ||
+                lm?.isProviderEnabled(LocationManager.NETWORK_PROVIDER) == true
+        }.getOrDefault(false)
+        toast(if (gpsEnabled) "Lokasi aktif — ketuk sakelar untuk mengubah" else "Lokasi nonaktif — aktifkan di pengaturan")
+        runCatching {
+            context.startActivity(
+                Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }.onFailure {
+            toast("Tidak dapat membuka pengaturan Lokasi.")
         }
     }
 

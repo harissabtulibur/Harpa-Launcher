@@ -490,6 +490,9 @@ export function NovaPhonePreview({
   const [flashlightOn, setFlashlightOn] = useState(false);
   const [wifiOn, setWifiOn] = useState(true);
   const [btOn, setBtOn] = useState(false);
+  const [locationOn, setLocationOn] = useState(true);
+  const [deviceAdminGranted, setDeviceAdminGranted] = useState(false);
+  const [showDeviceAdminPopup, setShowDeviceAdminPopup] = useState(false);
   const [lockedOverlay, setLockedOverlay] = useState(false);
   const [screenshotFlash, setScreenshotFlash] = useState(false);
   const [showRadialHud, setShowRadialHud] = useState(false);
@@ -695,16 +698,63 @@ export function NovaPhonePreview({
   }, [placedWidgets]);
 
   const scrollDrawerToLetter = (letter: string) => {
-    setActiveDrawerBubble(letter);
-    if (drawerBubbleTimerRef.current) clearTimeout(drawerBubbleTimerRef.current);
-    drawerBubbleTimerRef.current = setTimeout(() => {
+    if (config.ultraMinimalMode) {
+      setActiveDrawerBubble(letter);
+      if (drawerBubbleTimerRef.current) clearTimeout(drawerBubbleTimerRef.current);
+      drawerBubbleTimerRef.current = setTimeout(() => {
+        setActiveDrawerBubble(null);
+      }, 620);
+    } else {
       setActiveDrawerBubble(null);
-    }, 620);
+    }
     const container = drawerScrollRef.current;
     if (!container) return;
     const target = container.querySelector(`[data-letter="${letter}"]`) as HTMLElement | null;
     if (target) {
       target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
+
+  const toggleModeTextWithLoader = (next: boolean) => {
+    setLoadingPopupMsg(
+      next
+        ? 'Mengaktifkan Mode Teks — mengubah ikon ke rounded square & list teks hemat RAM...'
+        : 'Mengaktifkan Mode Normal — memuat ulang ikon asli...'
+    );
+    setTimeout(() => {
+      onChangeConfig({ ...config, ultraMinimalMode: next });
+      setActiveDrawerBubble(null);
+      setTimeout(() => {
+        setLoadingPopupMsg(null);
+        notify(
+          next
+            ? 'Mode Teks aktif: tanpa ikon asli & hemat RAM'
+            : 'Mode Normal aktif: ikon asli dipulihkan'
+        );
+      }, 220);
+    }, 260);
+  };
+
+  const handleQuickSysToggle = (type: 'wifi' | 'bluetooth' | 'location') => {
+    if (!deviceAdminGranted) {
+      setShowDeviceAdminPopup(true);
+      return;
+    }
+    if (type === 'wifi') {
+      setWifiOn((v) => {
+        notify(`Wi-Fi ${!v ? 'ON' : 'OFF'}`);
+        return !v;
+      });
+    } else if (type === 'bluetooth') {
+      setBtOn((v) => {
+        notify(`Bluetooth ${!v ? 'ON' : 'OFF'}`);
+        return !v;
+      });
+    } else {
+      setLocationOn((v) => {
+        notify(`Lokasi ${!v ? 'ON' : 'OFF'}`);
+        return !v;
+      });
     }
   };
 
@@ -2475,8 +2525,8 @@ export function NovaPhonePreview({
             const clampedY = hudAnchor ? Math.min(Math.max(hudAnchor.y, half + 32), 674 - half - 32) : 337;
             const showSlidersAbove = clampedY >= 337;
             const sliderTop = showSlidersAbove
-              ? Math.max(36, clampedY - half - 94)
-              : Math.min(542, clampedY + half + 12);
+              ? Math.max(30, clampedY - half - 134)
+              : Math.min(502, clampedY + half + 12);
             return (
               <div
                 className="absolute inset-0 z-40 bg-[#070B14]/78 backdrop-blur-sm"
@@ -2514,6 +2564,47 @@ export function NovaPhonePreview({
                         style={{ accentColor: accentHex }}
                       />
                       <span className="w-8 text-right tabular-nums text-slate-300">{hudVolume}%</span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-1.5 pt-0.5">
+                      <button
+                        type="button"
+                        onClick={() => handleQuickSysToggle('wifi')}
+                        className="py-1.5 rounded-lg text-[10px] font-semibold flex items-center justify-center gap-1 border transition-colors"
+                        style={{
+                          backgroundColor: wifiOn ? `${accentHex}CC` : 'rgba(30,41,59,0.75)',
+                          borderColor: wifiOn ? accentHex : 'rgba(255,255,255,0.2)',
+                          color: wifiOn ? '#FFFFFF' : '#CBD5E1',
+                        }}
+                      >
+                        <Wifi className="w-3 h-3" />
+                        <span>{wifiOn ? 'ON' : 'OFF'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleQuickSysToggle('bluetooth')}
+                        className="py-1.5 rounded-lg text-[10px] font-semibold flex items-center justify-center gap-1 border transition-colors"
+                        style={{
+                          backgroundColor: btOn ? `${accentHex}CC` : 'rgba(30,41,59,0.75)',
+                          borderColor: btOn ? accentHex : 'rgba(255,255,255,0.2)',
+                          color: btOn ? '#FFFFFF' : '#CBD5E1',
+                        }}
+                      >
+                        <Bluetooth className="w-3 h-3" />
+                        <span>{btOn ? 'ON' : 'OFF'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleQuickSysToggle('location')}
+                        className="py-1.5 rounded-lg text-[10px] font-semibold flex items-center justify-center gap-1 border transition-colors"
+                        style={{
+                          backgroundColor: locationOn ? `${accentHex}CC` : 'rgba(30,41,59,0.75)',
+                          borderColor: locationOn ? accentHex : 'rgba(255,255,255,0.2)',
+                          color: locationOn ? '#FFFFFF' : '#CBD5E1',
+                        }}
+                      >
+                        <MapPin className="w-3 h-3" />
+                        <span>{locationOn ? 'ON' : 'OFF'}</span>
+                      </button>
                     </div>
                   </div>
                 )}
@@ -2593,7 +2684,7 @@ export function NovaPhonePreview({
                     </button>
                   )}
                   <div className="text-[10.5px] text-slate-300 pointer-events-none">
-                    {hudActionApp ? `Menu HUD · ${hudActionApp.label}` : `Slider ${showSlidersAbove ? 'di atas' : 'di bawah'} HUD · Ketuk luar untuk tutup`}
+                    {hudActionApp ? `Menu HUD · ${hudActionApp.label}` : `Geser luar tetap aktif • Ketuk luar untuk tutup`}
                   </div>
                 </div>
               </div>
@@ -2817,54 +2908,39 @@ export function NovaPhonePreview({
                 {/* A–Z Quick Scroll Index Rail with smooth single-letter enlarged bubble */}
                 {drawerTab === 'APPS' && config.drawerStyle !== 'horizontal' && !drawerQuery.trim() && (() => {
                   const railLetters = Array.from(new Set(drawerAppsFiltered.map((a) => a.label.charAt(0).toUpperCase()))).sort();
-                  const activeIdx = activeDrawerBubble ? railLetters.indexOf(activeDrawerBubble) : -1;
-                  const bubbleTopPct = activeIdx >= 0 && railLetters.length > 1
-                    ? 12 + (activeIdx / (railLetters.length - 1)) * 76
-                    : 50;
                   return (
-                    <>
-                      <div
-                        className={`pointer-events-none absolute right-7 z-20 w-12 h-12 rounded-2xl flex items-center justify-center text-white text-2xl font-bold shadow-xl border border-white/25 transition-all duration-150 ease-out ${
-                          activeDrawerBubble ? 'opacity-100 scale-100' : 'opacity-0 scale-50'
-                        }`}
-                        style={{
-                          top: `${bubbleTopPct}%`,
-                          transform: `translateY(-50%) scale(${activeDrawerBubble ? 1 : 0.5})`,
-                          backgroundColor: accentHex,
-                        }}
-                      >
-                        {activeDrawerBubble || ''}
-                      </div>
-                      <div
-                        className="absolute right-0.5 top-2 bottom-2 w-4 flex flex-col items-center justify-center gap-px z-10 select-none"
-                        onPointerMove={(e) => {
-                          if (e.buttons !== 1) return;
-                          const el = document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null;
-                          const letter = el?.getAttribute('data-rail-letter');
-                          if (letter) scrollDrawerToLetter(letter);
-                        }}
-                      >
-                        {railLetters.map((letter) => {
-                          const isActive = activeDrawerBubble === letter;
-                          return (
-                            <button
-                              key={letter}
-                              data-rail-letter={letter}
-                              onClick={() => scrollDrawerToLetter(letter)}
-                              className="w-4 h-3.5 text-[8.5px] font-bold flex items-center justify-center leading-none transition-transform duration-150 ease-out"
-                              style={{
-                                transform: `scale(${isActive ? 1.65 : 1})`,
-                                opacity: isActive ? 1 : 0.65,
-                                color: isActive ? accentHex : undefined,
-                              }}
-                              title={`Loncat ke ${letter}`}
-                            >
-                              {letter}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </>
+                    <div
+                      className={`absolute right-0.5 top-2 bottom-2 ${config.ultraMinimalMode ? 'w-7' : 'w-4'} flex flex-col items-center justify-center gap-px z-10 select-none`}
+                      onPointerMove={(e) => {
+                        if (e.buttons !== 1) return;
+                        const el = document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null;
+                        const letter = el?.getAttribute('data-rail-letter');
+                        if (letter) scrollDrawerToLetter(letter);
+                      }}
+                      onPointerLeave={() => {
+                        if (config.ultraMinimalMode) setActiveDrawerBubble(null);
+                      }}
+                    >
+                      {railLetters.map((letter) => {
+                        const isActive = config.ultraMinimalMode && activeDrawerBubble === letter;
+                        return (
+                          <button
+                            key={letter}
+                            data-rail-letter={letter}
+                            onClick={() => scrollDrawerToLetter(letter)}
+                            className="w-full h-3.5 font-bold flex items-center justify-center leading-none transition-all duration-150 ease-out"
+                            style={{
+                              fontSize: isActive ? '17px' : '8.5px',
+                              opacity: isActive ? 1 : 0.65,
+                              color: isActive ? accentHex : undefined,
+                            }}
+                            title={`Loncat ke ${letter}`}
+                          >
+                            {letter}
+                          </button>
+                        );
+                      })}
+                    </div>
                   );
                 })()}
               </div>
@@ -3734,14 +3810,7 @@ export function NovaPhonePreview({
                           <input
                             type="checkbox"
                             checked={config.ultraMinimalMode}
-                            onChange={(e) => {
-                              onChangeConfig({ ...config, ultraMinimalMode: e.target.checked });
-                              notify(
-                                e.target.checked
-                                  ? 'Mode teks aktif: monogram huruf di Home/Folder/Dock/Search & daftar teks di App Drawer'
-                                  : 'Tampilan ikon dikembalikan'
-                              );
-                            }}
+                            onChange={(e) => toggleModeTextWithLoader(e.target.checked)}
                             style={{ accentColor: accentHex }}
                           />
                         </label>
@@ -4163,11 +4232,11 @@ export function NovaPhonePreview({
                 <section className="bg-white dark:bg-[#111827] rounded-xl p-3 border border-[#E5E7EB] dark:border-[#1E293B] space-y-1.5">
                   <div className="font-bold text-[#2563EB]">App Drawer, File Viewer &amp; Warna Aksen</div>
                   <div className="text-[11px] text-[#475569] dark:text-[#CBD5E1] leading-relaxed space-y-1">
-                    <div>• <strong>Mode Teks Ultra-Minimalis</strong>: semua ikon di <strong>Home, Folder, Dock, My Apps, &amp; Search</strong> berubah menjadi <strong>rounded square</strong> dengan 1 huruf awal sesuai warna aksen. Daftar teks App Drawer tetap sama, ditambah <strong>animasi 1 huruf membesar</strong> yang mulus di sisi kanan saat memilih indeks A–Z.</div>
+                    <div>• <strong>Mode Teks Ultra-Minimalis (Hemat RAM)</strong>: App Drawer menjadi <strong>daftar teks murni tanpa ikon</strong>, sedangkan <strong>Home, Folder, Dock, My Apps, &amp; Search</strong> berubah menjadi <strong>rounded square</strong> berhuruf awal sesuai warna aksen. Animasi perbesar huruf di rel A–Z kanan <strong>hanya aktif di Mode Teks</strong>. Minimal RAM <strong>3 GB</strong> · Rekomendasi <strong>4 GB</strong>.</div>
                     <div>• <strong>Warna Aksen (6 pilihan)</strong>: default <strong>Biru</strong>, tersedia Hijau, Ungu, Oranye, Rose, &amp; Toska di Pengaturan → Dock &amp; Tampilan.</div>
                     <div>• <strong>Auto-Organize Kategori</strong>: tampil di dalam App Drawer (bisa ON/OFF &amp; Edit kategori tiap aplikasi).</div>
                     <div>• <strong>Simple Read-Only File Viewer</strong>: mendukung PDF, DOC/DOCX, PPT/PPTX, XLS/XLSX/CSV, gambar, &amp; teks dengan <strong>Zoom In / Zoom Out / Reset</strong>. Klik <strong>nama file</strong> untuk menampilkan floating window lokasi folder. Gambar ditampilkan <strong>langsung di RAM tanpa cache/penyimpanan</strong>.</div>
-                    <div>• <strong>Quick Notes (Notepad++ Simple)</strong>: buka dari Radial HUD → <strong>Notes</strong>. Beranda grid judul + 3–5 kata isi, editor bernomor baris, database lokal Room &amp; ikut backup JSON v3.</div>
+                    <div>• <strong>Quick Notes (Notesly)</strong>: buka dari Radial HUD → <strong>Notes</strong>. Beranda grid judul + 3–5 kata isi, editor bernomor baris, database lokal Room &amp; ikut backup JSON v3.</div>
                   </div>
                 </section>
 
@@ -5124,6 +5193,48 @@ export function NovaPhonePreview({
 
                 <div className="grid grid-cols-3 gap-1.5">
                   <button
+                    type="button"
+                    onClick={() => handleQuickSysToggle('wifi')}
+                    className="py-2 rounded-xl font-semibold flex items-center justify-center gap-1 text-[10.5px] border"
+                    style={{
+                      backgroundColor: wifiOn ? `${accentHex}22` : undefined,
+                      borderColor: wifiOn ? accentHex : 'transparent',
+                      color: wifiOn ? accentHex : undefined,
+                    }}
+                  >
+                    <Wifi className="w-3 h-3" />
+                    <span>WiFi {wifiOn ? 'ON' : 'OFF'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleQuickSysToggle('bluetooth')}
+                    className="py-2 rounded-xl font-semibold flex items-center justify-center gap-1 text-[10.5px] border"
+                    style={{
+                      backgroundColor: btOn ? `${accentHex}22` : undefined,
+                      borderColor: btOn ? accentHex : 'transparent',
+                      color: btOn ? accentHex : undefined,
+                    }}
+                  >
+                    <Bluetooth className="w-3 h-3" />
+                    <span>BT {btOn ? 'ON' : 'OFF'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleQuickSysToggle('location')}
+                    className="py-2 rounded-xl font-semibold flex items-center justify-center gap-1 text-[10.5px] border"
+                    style={{
+                      backgroundColor: locationOn ? `${accentHex}22` : undefined,
+                      borderColor: locationOn ? accentHex : 'transparent',
+                      color: locationOn ? accentHex : undefined,
+                    }}
+                  >
+                    <MapPin className="w-3 h-3" />
+                    <span>Lokasi {locationOn ? 'ON' : 'OFF'}</span>
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-3 gap-1.5">
+                  <button
                     onClick={() => {
                       const next = !config.focusMode;
                       onChangeConfig({ ...config, focusMode: next });
@@ -5139,11 +5250,7 @@ export function NovaPhonePreview({
                     <span>{config.focusMode ? 'Fokus On' : 'Fokus'}</span>
                   </button>
                   <button
-                    onClick={() => {
-                      const next = !config.ultraMinimalMode;
-                      onChangeConfig({ ...config, ultraMinimalMode: next });
-                      notify(next ? 'Mode Teks Ultra-Minimalis aktif' : 'Mode ikon aktif');
-                    }}
+                    onClick={() => toggleModeTextWithLoader(!config.ultraMinimalMode)}
                     className={`py-2 rounded-xl font-semibold flex items-center justify-center gap-1 text-[10.5px] ${
                       config.ultraMinimalMode
                         ? 'bg-[#2563EB]/15 text-[#2563EB]'
@@ -5694,7 +5801,7 @@ Isi teks file ditampilkan di sini secara ringan menggunakan monospace viewer.`}
             );
           })()}
 
-          {/* QUICK NOTES (2-Column Grid Home + Notepad++-style CRUD Editor) */}
+          {/* QUICK NOTES (Notesly — 2-Column Grid Home + CRUD Editor) */}
           {showNotesModal && (() => {
             const lines = noteContentDraft.split('\n');
             const wordCount = noteContentDraft.trim() ? noteContentDraft.trim().split(/\s+/).length : 0;
@@ -5738,10 +5845,10 @@ Isi teks file ditampilkan di sini secara ringan menggunakan monospace viewer.`}
                   </button>
                   <div className="flex-1 min-w-0">
                     <div className="text-xs font-bold truncate">
-                      {editingNote ? 'Quick Notes Editor' : 'Quick Notes'}
+                      {editingNote ? 'Notesly Editor' : 'Notesly'}
                     </div>
                     <div className="text-[9.5px] text-slate-400 truncate">
-                      {editingNote ? 'Notepad++ Simple · Lokal & Backup' : `${quickNotesList.length} catatan tersimpan`}
+                      {editingNote ? 'Notesly · Lokal & Backup' : `${quickNotesList.length} catatan tersimpan`}
                     </div>
                   </div>
                   {editingNote ? (
@@ -5859,12 +5966,51 @@ Isi teks file ditampilkan di sini secara ringan menggunakan monospace viewer.`}
             );
           })()}
 
-          {/* FLOATING LOADING POPUP */}
+          {/* DEVICE ADMIN REQUIRED FLOATING POPUP */}
+          {showDeviceAdminPopup && (
+            <div
+              className="absolute inset-0 z-50 bg-black/55 backdrop-blur-[1px] flex items-center justify-center p-5"
+              onClick={() => setShowDeviceAdminPopup(false)}
+            >
+              <div
+                className="w-full max-w-[270px] rounded-2xl bg-[#0F172A] border border-white/15 p-4 text-white shadow-2xl space-y-2.5"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="text-sm font-bold">Device Admin Belum Diizinkan</div>
+                <p className="text-[11px] text-slate-300 leading-relaxed">
+                  Fitur toggle cepat WiFi, Bluetooth, dan Lokasi memerlukan izin Device Admin. Silakan aktifkan terlebih dahulu.
+                </p>
+                <div className="flex items-center justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setShowDeviceAdminPopup(false)}
+                    className="px-3 py-1.5 rounded-lg text-[11px] text-slate-300 hover:bg-white/10"
+                  >
+                    Nanti
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDeviceAdminGranted(true);
+                      setShowDeviceAdminPopup(false);
+                      notify('Device Admin diizinkan (membuka shortcut sistem di APK)');
+                    }}
+                    className="px-3 py-1.5 rounded-lg text-[11px] font-semibold text-white shadow"
+                    style={{ backgroundColor: accentHex }}
+                  >
+                    Izinkan Sekarang
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* FLOATING CIRCULAR LOADING POPUP */}
           {loadingPopupMsg && (
-            <div className="absolute inset-0 z-50 bg-black/45 flex items-center justify-center p-6">
-              <div className="bg-white dark:bg-[#111827] text-[#111827] dark:text-[#F1F5F9] rounded-2xl px-5 py-4 shadow-xl flex items-center gap-3 text-xs font-medium">
-                <Loader2 className="w-5 h-5 text-[#2563EB] animate-spin shrink-0" />
-                <span>{loadingPopupMsg}</span>
+            <div className="absolute inset-0 z-50 bg-black/50 backdrop-blur-[1px] flex items-center justify-center p-6">
+              <div className="min-w-[200px] max-w-[250px] bg-[#0F172A]/95 border border-white/15 text-white rounded-2xl px-6 py-5 shadow-2xl flex flex-col items-center text-center gap-3">
+                <Loader2 className="w-9 h-9 animate-spin" style={{ color: accentHex }} />
+                <span className="text-[11.5px] font-medium leading-snug text-slate-200">{loadingPopupMsg}</span>
               </div>
             </div>
           )}

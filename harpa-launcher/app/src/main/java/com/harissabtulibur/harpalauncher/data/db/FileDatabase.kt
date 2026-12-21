@@ -25,7 +25,8 @@ abstract class FileDatabase : RoomDatabase() {
     abstract fun quickNoteDao(): QuickNoteDao
 
     companion object {
-        private const val DB_NAME = "haris_launcher_files.db"
+        private const val LEGACY_DB_NAME = "haris_launcher_files.db"
+        private const val DB_NAME = "harpa_launcher_files.db"
 
         private val MIGRATION_3_4 = object : Migration(3, 4) {
             override fun migrate(database: SupportSQLiteDatabase) {
@@ -45,18 +46,40 @@ abstract class FileDatabase : RoomDatabase() {
         @Volatile
         private var instance: FileDatabase? = null
 
+        private fun migrateLegacyDbIfNeeded(context: Context) {
+            runCatching {
+                val targetDb = context.getDatabasePath(DB_NAME)
+                val legacyDb = context.getDatabasePath(LEGACY_DB_NAME)
+                if (!targetDb.exists() && legacyDb.exists()) {
+                    targetDb.parentFile?.mkdirs()
+                    legacyDb.copyTo(targetDb, overwrite = false)
+                    listOf("-wal", "-shm").forEach { suffix ->
+                        val legacySide = java.io.File(legacyDb.path + suffix)
+                        val targetSide = java.io.File(targetDb.path + suffix)
+                        if (legacySide.exists() && !targetSide.exists()) {
+                            legacySide.copyTo(targetSide, overwrite = false)
+                        }
+                    }
+                }
+            }
+        }
+
         fun getInstance(context: Context): FileDatabase {
             return instance ?: synchronized(this) {
-                instance ?: Room.databaseBuilder(
-                    context.applicationContext,
-                    FileDatabase::class.java,
-                    DB_NAME
-                )
-                    .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
-                    .addMigrations(MIGRATION_3_4)
-                    .fallbackToDestructiveMigration()
-                    .build()
-                    .also { instance = it }
+                instance ?: run {
+                    val appContext = context.applicationContext
+                    migrateLegacyDbIfNeeded(appContext)
+                    Room.databaseBuilder(
+                        appContext,
+                        FileDatabase::class.java,
+                        DB_NAME
+                    )
+                        .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
+                        .addMigrations(MIGRATION_3_4)
+                        .fallbackToDestructiveMigration()
+                        .build()
+                        .also { instance = it }
+                }
             }
         }
     }

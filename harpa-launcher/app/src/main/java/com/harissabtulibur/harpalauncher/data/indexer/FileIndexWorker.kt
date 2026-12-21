@@ -9,7 +9,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
-import com.harissabtulibur.harpalauncher.HarisLauncherApp
+import com.harissabtulibur.harpalauncher.HarpaLauncherApp
 import java.util.concurrent.TimeUnit
 
 class FileIndexWorker(
@@ -18,7 +18,7 @@ class FileIndexWorker(
 ) : CoroutineWorker(appContext, workerParams) {
 
     override suspend fun doWork(): Result {
-        val app = applicationContext as? HarisLauncherApp ?: return Result.success()
+        val app = applicationContext as? HarpaLauncherApp ?: return Result.success()
         return runCatching {
             val settings = app.preferences.getSettings()
             if (!settings.fileSearchEnabled) {

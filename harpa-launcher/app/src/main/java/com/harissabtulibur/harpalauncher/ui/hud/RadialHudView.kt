@@ -47,6 +47,8 @@ class RadialHudView @JvmOverloads constructor(
     private var selectedIndex: Int = -1
     private var anchorX: Float = -1f
     private var anchorY: Float = -1f
+    private var openedByLongPress: Boolean = false
+    private var downOutsideWheel: Boolean = false
     var onWedgeSelected: ((HudWedge) -> Unit)? = null
     var onDismissRequested: (() -> Unit)? = null
     var onBoundsComputed: ((cx: Float, cy: Float, outerRadius: Float) -> Unit)? = null
@@ -128,6 +130,11 @@ class RadialHudView @JvmOverloads constructor(
         invalidate()
     }
 
+    fun setOpenedByLongPress(active: Boolean) {
+        openedByLongPress = active
+        downOutsideWheel = false
+    }
+
     fun clearSelection() {
         if (selectedIndex != -1) {
             selectedIndex = -1
@@ -137,7 +144,9 @@ class RadialHudView @JvmOverloads constructor(
 
     /**
      * Handles ongoing touch events forwarded from MainActivity.dispatchTouchEvent
-     * so long-press -> immediately slide -> lift finger selects a wedge without re-tapping!
+     * so long-press -> immediately slide -> lift finger selects a wedge without re-tapping.
+     * Moving or releasing outside the wheel after opening keeps the HUD active; only a fresh
+     * tap outside the wheel dismisses it.
      */
     fun handleForwardedTouch(rawX: Float, rawY: Float, actionMasked: Int): Boolean {
         val loc = IntArray(2)
@@ -146,7 +155,20 @@ class RadialHudView @JvmOverloads constructor(
         val localY = rawY - loc[1]
 
         when (actionMasked) {
-            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
+            MotionEvent.ACTION_DOWN -> {
+                val nextIndex = hitTestWedge(localX, localY)
+                downOutsideWheel = nextIndex < 0
+                if (nextIndex != selectedIndex) {
+                    selectedIndex = nextIndex
+                    if (nextIndex >= 0) {
+                        performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    }
+                    invalidate()
+                }
+                return true
+            }
+
+            MotionEvent.ACTION_MOVE -> {
                 val nextIndex = hitTestWedge(localX, localY)
                 if (nextIndex != selectedIndex) {
                     selectedIndex = nextIndex
@@ -160,9 +182,13 @@ class RadialHudView @JvmOverloads constructor(
 
             MotionEvent.ACTION_UP -> {
                 val hit = hitTestWedge(localX, localY)
+                val wasOpeningGesture = openedByLongPress
+                val wasOutsideTap = downOutsideWheel
+                openedByLongPress = false
+                downOutsideWheel = false
                 if (hit >= 0) {
                     onWedgeSelected?.invoke(wedges[hit])
-                } else {
+                } else if (!wasOpeningGesture && wasOutsideTap) {
                     onDismissRequested?.invoke()
                 }
                 selectedIndex = -1
@@ -171,8 +197,9 @@ class RadialHudView @JvmOverloads constructor(
             }
 
             MotionEvent.ACTION_CANCEL -> {
+                openedByLongPress = false
+                downOutsideWheel = false
                 selectedIndex = -1
-                onDismissRequested?.invoke()
                 invalidate()
                 return true
             }
@@ -258,7 +285,7 @@ class RadialHudView @JvmOverloads constructor(
             (cy - outerRadius - dp(12f)).coerceAtLeast(paddingTop + dp(18f))
         }
         canvas.drawText(
-            "Geser & lepas untuk memilih • Ketuk luar tutup",
+            "Geser luar tetap aktif • Ketuk luar untuk tutup",
             width / 2f,
             hintY,
             hintPaint
@@ -267,7 +294,20 @@ class RadialHudView @JvmOverloads constructor(
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
+            MotionEvent.ACTION_DOWN -> {
+                val nextIndex = hitTestWedge(event.x, event.y)
+                downOutsideWheel = nextIndex < 0
+                if (nextIndex != selectedIndex) {
+                    selectedIndex = nextIndex
+                    if (nextIndex >= 0) {
+                        performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    }
+                    invalidate()
+                }
+                return true
+            }
+
+            MotionEvent.ACTION_MOVE -> {
                 val nextIndex = hitTestWedge(event.x, event.y)
                 if (nextIndex != selectedIndex) {
                     selectedIndex = nextIndex
@@ -281,9 +321,11 @@ class RadialHudView @JvmOverloads constructor(
 
             MotionEvent.ACTION_UP -> {
                 val hit = hitTestWedge(event.x, event.y)
+                val wasOutsideTap = downOutsideWheel
+                downOutsideWheel = false
                 if (hit >= 0) {
                     onWedgeSelected?.invoke(wedges[hit])
-                } else {
+                } else if (wasOutsideTap) {
                     onDismissRequested?.invoke()
                 }
                 selectedIndex = -1
@@ -292,6 +334,7 @@ class RadialHudView @JvmOverloads constructor(
             }
 
             MotionEvent.ACTION_CANCEL -> {
+                downOutsideWheel = false
                 selectedIndex = -1
                 invalidate()
                 return true

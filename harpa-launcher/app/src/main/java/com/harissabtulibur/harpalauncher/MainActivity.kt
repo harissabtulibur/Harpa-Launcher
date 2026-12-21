@@ -5,6 +5,8 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.Dialog
 import android.app.WallpaperManager
+import android.app.admin.DevicePolicyManager
+import android.bluetooth.BluetoothManager
 import android.appwidget.AppWidgetHost
 import android.appwidget.AppWidgetHostView
 import android.appwidget.AppWidgetManager
@@ -20,8 +22,10 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.location.LocationManager
 import android.media.AudioManager
 import android.net.Uri
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -103,6 +107,7 @@ import com.harissabtulibur.harpalauncher.ui.hud.RadialHudView
 import com.harissabtulibur.harpalauncher.ui.notes.QuickNotesActivity
 import com.harissabtulibur.harpalauncher.ui.search.SearchAdapter
 import com.harissabtulibur.harpalauncher.ui.settings.LauncherSettingsActivity
+import com.harissabtulibur.harpalauncher.util.AccentColorHelper
 import com.harissabtulibur.harpalauncher.util.AppCategoryHelper
 import com.harissabtulibur.harpalauncher.util.FileActionsHelper
 import com.harissabtulibur.harpalauncher.util.IconShapeHelper
@@ -162,6 +167,17 @@ class MainActivity : AppCompatActivity() {
     private var isRecoveringFromBlank = false
     private var activeDialog: Dialog? = null
     private var loadingDialog: Dialog? = null
+    private var pendingModeTextLoading: Boolean = false
+    private var pendingModeTextTarget: Boolean? = null
+    private var pendingAccentTarget: String? = null
+    private val modeTextLoaderFallback = Runnable {
+        if (pendingModeTextLoading) {
+            pendingModeTextLoading = false
+            pendingModeTextTarget = null
+            pendingAccentTarget = null
+            hideLoadingPopup()
+        }
+    }
 
     private lateinit var gestureDetector: GestureDetector
     private lateinit var scaleGestureDetector: ScaleGestureDetector
@@ -253,7 +269,7 @@ class MainActivity : AppCompatActivity() {
 
         applySystemBarInsets()
 
-        val app = application as HarisLauncherApp
+        val app = application as HarpaLauncherApp
         preferences = app.preferences
         fileIndexer = app.fileIndexer
         appRepository = AppRepository(this)
@@ -326,6 +342,9 @@ class MainActivity : AppCompatActivity() {
         if (hasLoadedSettings && homeViewModel.cachedApps.isEmpty()) {
             homeViewModel.loadAppsIfNeeded(currentSettings, force = false)
         }
+        if (isRadialHudOpen) {
+            syncHudQuickToggleStates()
+        }
         recoverFromBlankIfNeeded()
     }
 
@@ -355,6 +374,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        clockSyncHandler.removeCallbacks(modeTextLoaderFallback)
         hideLoadingPopup()
         dismissActiveDialogs()
         widgetViewCache.clear()
@@ -433,7 +453,10 @@ class MainActivity : AppCompatActivity() {
             .setView(view)
             .setCancelable(false)
             .create()
-        dlg.window?.setWindowAnimations(0)
+        dlg.window?.apply {
+            setBackgroundDrawableResource(android.R.color.transparent)
+            setWindowAnimations(0)
+        }
         runCatching { dlg.show() }
         loadingDialog = dlg
     }
@@ -441,6 +464,38 @@ class MainActivity : AppCompatActivity() {
     private fun hideLoadingPopup() {
         runCatching { loadingDialog?.dismiss() }
         loadingDialog = null
+    }
+
+    private fun <T> runWithDelayedLoader(
+        title: String,
+        message: String,
+        delayMs: Long = 200L,
+        work: suspend () -> T,
+        onComplete: (T) -> Unit
+    ) {
+        lifecycleScope.launch {
+            var shown = false
+            val loaderJob = launch {
+                delay(delayMs)
+                if (!isFinishing && !isDestroyed) {
+                    shown = true
+                    showLoadingPopup(title, message)
+                }
+            }
+            try {
+                val result = work()
+                loaderJob.cancel()
+                if (shown) hideLoadingPopup()
+                onComplete(result)
+            } catch (ce: CancellationException) {
+                loaderJob.cancel()
+                if (shown) hideLoadingPopup()
+                throw ce
+            } catch (e: Exception) {
+                loaderJob.cancel()
+                if (shown) hideLoadingPopup()
+            }
+        }
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
@@ -1157,42 +1212,58 @@ class MainActivity : AppCompatActivity() {
         if (cmd.startsWith("custom:")) {
             val kw = cmd.removePrefix("custom:")
             val entry = findCustomOrEnabledKeyword(kw)
-            val customIcon = entry?.let { ck ->
-                allInstalledApps.find { it.packageName == ck.packageName }?.icon
-                    ?: runCatching {
-                        IconShapeHelper.getCachedOrLoad(this, currentSettings.iconTheme, "cmd:${ck.packageName}") {
-                            packageManager.getApplicationIcon(ck.packageName)
-                        }
-                    }.getOrNull()
+            if (currentSettings.ultraMinimalMode) {
+                chip.setImageDrawable(
+                    AccentColorHelper.makeMonogramDrawable(
+                        this, entry?.label ?: kw, currentSettings.accentColor, dp(24), isFolder = false
+                    )
+                )
+            } else {
+                val customIcon = entry?.let { ck ->
+                    allInstalledApps.find { it.packageName == ck.packageName }?.icon
+                        ?: runCatching {
+                            IconShapeHelper.getCachedOrLoad(this, currentSettings.iconTheme, "cmd:${ck.packageName}") {
+                                packageManager.getApplicationIcon(ck.packageName)
+                            }
+                        }.getOrNull()
+                }
+                if (customIcon != null) chip.setImageDrawable(customIcon)
+                else chip.setImageResource(R.drawable.ic_search)
             }
-            if (customIcon != null) chip.setImageDrawable(customIcon)
-            else chip.setImageResource(R.drawable.ic_search)
             chip.visibility = View.VISIBLE
             input.hint = "Cari / kirim ke ${entry?.label ?: kw}..."
             return
         }
         val preset = ContactSearchRepository.PRESET_KEYWORDS.find { it.key == cmd }
-        val appIcon = preset?.let { p ->
-            allInstalledApps.find { it.packageName == p.packageName }?.icon
-                ?: runCatching { packageManager.getApplicationIcon(p.packageName) }.getOrNull()
-        }
-        if (appIcon != null) {
-            chip.setImageDrawable(appIcon)
+        if (currentSettings.ultraMinimalMode) {
+            chip.setImageDrawable(
+                AccentColorHelper.makeMonogramDrawable(
+                    this, preset?.label ?: cmd, currentSettings.accentColor, dp(24), isFolder = false
+                )
+            )
         } else {
-            val iconRes = when (cmd) {
-                "youtube" -> R.drawable.ic_youtube
-                "chrome" -> R.drawable.ic_chrome
-                "whatsapp" -> R.drawable.ic_whatsapp
-                "google" -> R.drawable.ic_google
-                "shopee" -> R.drawable.ic_shopee
-                "tokopedia" -> R.drawable.ic_tokopedia
-                "gmail" -> R.drawable.ic_mail
-                "maps" -> R.drawable.ic_layers
-                "spotify" -> R.drawable.ic_file_audio
-                "playstore" -> R.drawable.ic_apps
-                else -> R.drawable.ic_search
+            val appIcon = preset?.let { p ->
+                allInstalledApps.find { it.packageName == p.packageName }?.icon
+                    ?: runCatching { packageManager.getApplicationIcon(p.packageName) }.getOrNull()
             }
-            chip.setImageResource(iconRes)
+            if (appIcon != null) {
+                chip.setImageDrawable(appIcon)
+            } else {
+                val iconRes = when (cmd) {
+                    "youtube" -> R.drawable.ic_youtube
+                    "chrome" -> R.drawable.ic_chrome
+                    "whatsapp" -> R.drawable.ic_whatsapp
+                    "google" -> R.drawable.ic_google
+                    "shopee" -> R.drawable.ic_shopee
+                    "tokopedia" -> R.drawable.ic_tokopedia
+                    "gmail" -> R.drawable.ic_mail
+                    "maps" -> R.drawable.ic_layers
+                    "spotify" -> R.drawable.ic_file_audio
+                    "playstore" -> R.drawable.ic_apps
+                    else -> R.drawable.ic_search
+                }
+                chip.setImageResource(iconRes)
+            }
         }
         chip.visibility = View.VISIBLE
         input.hint = preset?.let { "Cari di ${it.label}..." } ?: "Cari di Google..."
@@ -1346,6 +1417,84 @@ class MainActivity : AppCompatActivity() {
             override fun onStartTrackingTouch(sb: SeekBar?) = Unit
             override fun onStopTrackingTouch(sb: SeekBar?) = Unit
         })
+
+        binding.hudToggleWifi.setOnClickListener {
+            handleQuickSystemToggle("wifi")
+        }
+        binding.hudToggleBluetooth.setOnClickListener {
+            handleQuickSystemToggle("bluetooth")
+        }
+        binding.hudToggleLocation.setOnClickListener {
+            handleQuickSystemToggle("location")
+        }
+    }
+
+    private fun isWifiCurrentlyOn(): Boolean = runCatching {
+        val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+        wm?.isWifiEnabled == true
+    }.getOrDefault(false)
+
+    @SuppressLint("MissingPermission")
+    private fun isBluetoothCurrentlyOn(): Boolean = runCatching {
+        val bm = getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+        bm?.adapter?.isEnabled == true
+    }.getOrDefault(false)
+
+    private fun isLocationCurrentlyOn(): Boolean = runCatching {
+        val lm = getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+        lm?.isProviderEnabled(LocationManager.GPS_PROVIDER) == true ||
+            lm?.isProviderEnabled(LocationManager.NETWORK_PROVIDER) == true
+    }.getOrDefault(false)
+
+    private fun styleQuickToggleChip(view: TextView, label: String, active: Boolean) {
+        val accent = AccentColorHelper.getColorInt(currentSettings.accentColor)
+        view.text = "$label ${if (active) "ON" else "OFF"}"
+        view.setTextColor(if (active) Color.WHITE else Color.parseColor("#CBD5E1"))
+        view.background = GradientDrawable().apply {
+            cornerRadius = dp(10).toFloat()
+            setColor(if (active) AccentColorHelper.getAlphaColor(currentSettings.accentColor, 210) else Color.parseColor("#331E293B"))
+            setStroke(dp(1), if (active) accent else Color.parseColor("#44FFFFFF"))
+        }
+    }
+
+    private fun syncHudQuickToggleStates() {
+        styleQuickToggleChip(binding.hudToggleWifi, "WiFi", isWifiCurrentlyOn())
+        styleQuickToggleChip(binding.hudToggleBluetooth, "BT", isBluetoothCurrentlyOn())
+        styleQuickToggleChip(binding.hudToggleLocation, "Lokasi", isLocationCurrentlyOn())
+    }
+
+    private fun showDeviceAdminRequiredDialog() {
+        val adminComponent = ComponentName(this, com.harissabtulibur.harpalauncher.system.LauncherDeviceAdminReceiver::class.java)
+        AlertDialog.Builder(this)
+            .setTitle("Device Admin Belum Diizinkan")
+            .setMessage("Fitur toggle cepat WiFi, Bluetooth, dan Lokasi memerlukan izin Device Admin. Silakan aktifkan terlebih dahulu.")
+            .setPositiveButton("Izinkan Sekarang") { _, _ ->
+                val intent = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {
+                    putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, adminComponent)
+                    putExtra(
+                        DevicePolicyManager.EXTRA_ADD_EXPLANATION,
+                        "Aktifkan izin Device Admin Harpa Launcher untuk mengakses toggle cepat WiFi, Bluetooth, Lokasi, dan Lock Screen."
+                    )
+                }
+                runCatching { startActivity(intent) }.onFailure {
+                    runCatching { startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS)) }
+                }
+            }
+            .setNegativeButton("Nanti", null)
+            .show()
+    }
+
+    private fun handleQuickSystemToggle(type: String) {
+        if (!PermissionHelper.hasDeviceAdmin(this)) {
+            showDeviceAdminRequiredDialog()
+            return
+        }
+        when (type) {
+            "wifi" -> novaActionManager.execute("toggle_wifi")
+            "bluetooth" -> novaActionManager.execute("toggle_bluetooth")
+            "location" -> novaActionManager.execute("toggle_location")
+        }
+        binding.rootLauncher.postDelayed({ syncHudQuickToggleStates() }, 350L)
     }
 
     private fun syncHudSliderValues() {
@@ -1366,6 +1515,7 @@ class MainActivity : AppCompatActivity() {
         binding.hudVolumeSeek.max = maxVol
         binding.hudVolumeSeek.progress = curVol
         binding.hudVolumeLabel.text = "Volume Media: ${(curVol * 100) / maxVol}%"
+        syncHudQuickToggleStates()
     }
 
     private fun positionHudSlidersCard(hudCenterY: Float, outerRadius: Float) {
@@ -1377,7 +1527,7 @@ class MainActivity : AppCompatActivity() {
         card.visibility = View.VISIBLE
         card.post {
             val parentHeight = binding.rootLauncher.height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
-            val cardHeight = card.height.takeIf { it > 0 } ?: dp(112)
+            val cardHeight = card.height.takeIf { it > 0 } ?: dp(156)
             val gap = dp(18).toFloat()
             val showAbove = hudCenterY >= parentHeight / 2f
             val targetY = if (showAbove) {
@@ -1396,6 +1546,7 @@ class MainActivity : AppCompatActivity() {
         hudActionTargetFromDock = false
         isInteractingWithHudSliders = false
         binding.radialHudView.resetToHomeWedges()
+        binding.radialHudView.setOpenedByLongPress(rawX >= 0f && rawY >= 0f)
         isRadialHudOpen = true
         hudPointerLockActive = true
         syncHudSliderValues()
@@ -1565,6 +1716,8 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             homeViewModel.state.collectLatest { state ->
                 allInstalledApps = state.apps
+                val effectiveMinimal = state.ultraMinimalMode
+                val effectiveAccent = state.accentColor
                 if (state.pages.isNotEmpty()) {
                     desktopAdapter.updateData(
                         pages = state.pages,
@@ -1576,8 +1729,8 @@ class MainActivity : AppCompatActivity() {
                         widgetsByPage = state.widgetsByPage,
                         showAddPage = state.pageCount < 8,
                         lockLayout = currentSettings.lockLayout,
-                        ultraMinimalMode = currentSettings.ultraMinimalMode,
-                        accentColor = currentSettings.accentColor
+                        ultraMinimalMode = effectiveMinimal,
+                        accentColor = effectiveAccent
                     )
                     renderPageIndicators(binding.desktopViewPager.currentItem, state.pages.size)
                 }
@@ -1586,15 +1739,28 @@ class MainActivity : AppCompatActivity() {
                     iconSizePercent = currentSettings.iconSize,
                     maxVisible = LauncherPreferences.MAX_DOCK_ICONS,
                     showAddSlot = state.dockApps.size < LauncherPreferences.MAX_DOCK_ICONS,
-                    ultraMinimalMode = currentSettings.ultraMinimalMode,
-                    accentColor = currentSettings.accentColor
+                    ultraMinimalMode = effectiveMinimal,
+                    accentColor = effectiveAccent
                 )
                 searchAdapter.updateConfig(
-                    ultraMinimalMode = currentSettings.ultraMinimalMode,
-                    accentColor = currentSettings.accentColor
+                    ultraMinimalMode = effectiveMinimal,
+                    accentColor = effectiveAccent
                 )
                 pushBadgesToAdapters()
                 filterDrawerApps(binding.drawerLayout.drawerSearchInput.text?.toString().orEmpty())
+
+                if (pendingModeTextLoading) {
+                    val modeMatched = pendingModeTextTarget == null || state.ultraMinimalMode == pendingModeTextTarget
+                    val accentMatched = pendingAccentTarget == null || state.accentColor == pendingAccentTarget
+                    val iconsReady = !state.isLoadingApps && (state.ultraMinimalMode || state.loadedWithIcons)
+                    if (modeMatched && accentMatched && iconsReady) {
+                        clockSyncHandler.removeCallbacks(modeTextLoaderFallback)
+                        pendingModeTextLoading = false
+                        pendingModeTextTarget = null
+                        pendingAccentTarget = null
+                        binding.rootLauncher.post { hideLoadingPopup() }
+                    }
+                }
             }
         }
     }
@@ -1605,11 +1771,15 @@ class MainActivity : AppCompatActivity() {
                 val isFirstEmission = !hasLoadedSettings
                 hasLoadedSettings = true
                 val themeChanged = lastLoadedIconTheme != settings.iconTheme
+                val modeTextChanged = !isFirstEmission && currentSettings.ultraMinimalMode != settings.ultraMinimalMode
+                val accentChanged = !isFirstEmission && currentSettings.accentColor != settings.accentColor
                 val needsFullAppReload = isFirstEmission ||
                     allInstalledApps.isEmpty() ||
                     themeChanged ||
+                    modeTextChanged ||
                     currentSettings.hiddenApps != settings.hiddenApps
                 val needsDesktopRebuild = needsFullAppReload ||
+                    accentChanged ||
                     currentSettings.desktopGrid != settings.desktopGrid ||
                     currentSettings.iconSize != settings.iconSize ||
                     currentSettings.showLabels != settings.showLabels ||
@@ -1620,18 +1790,38 @@ class MainActivity : AppCompatActivity() {
                     currentSettings.placedWidgets != settings.placedWidgets ||
                     currentSettings.pinnedActivities != settings.pinnedActivities ||
                     currentSettings.folders != settings.folders ||
-                    currentSettings.dockApps != settings.dockApps ||
-                    currentSettings.ultraMinimalMode != settings.ultraMinimalMode ||
-                    currentSettings.accentColor != settings.accentColor
+                    currentSettings.dockApps != settings.dockApps
 
                 currentSettings = settings
                 applyThemeMode(settings.darkMode)
                 applyLauncherAppearance(settings)
                 pushBadgesToAdapters()
 
+                if (modeTextChanged || accentChanged) {
+                    pendingModeTextLoading = true
+                    pendingModeTextTarget = settings.ultraMinimalMode
+                    pendingAccentTarget = settings.accentColor
+                    val loadTitle = when {
+                        modeTextChanged && settings.ultraMinimalMode -> "Mengaktifkan Mode Teks"
+                        modeTextChanged -> "Mengaktifkan Mode Normal"
+                        else -> "Menerapkan Warna Aksen"
+                    }
+                    val loadMsg = when {
+                        modeTextChanged && settings.ultraMinimalMode -> "Mengubah ikon ke rounded square & list teks hemat RAM..."
+                        modeTextChanged -> "Memuat ulang ikon aplikasi asli..."
+                        else -> "Memperbarui warna monogram & aksen..."
+                    }
+                    showLoadingPopup(loadTitle, loadMsg)
+                    clockSyncHandler.removeCallbacks(modeTextLoaderFallback)
+                    clockSyncHandler.postDelayed(modeTextLoaderFallback, 4000L)
+                }
+
                 if (needsFullAppReload) {
                     lastLoadedIconTheme = settings.iconTheme
-                    homeViewModel.loadAppsIfNeeded(settings, force = themeChanged || allInstalledApps.isEmpty())
+                    homeViewModel.loadAppsIfNeeded(
+                        settings,
+                        force = themeChanged || modeTextChanged || allInstalledApps.isEmpty()
+                    )
                 } else if (needsDesktopRebuild) {
                     homeViewModel.rebuildHomeState(settings)
                 } else {
@@ -1791,7 +1981,12 @@ class MainActivity : AppCompatActivity() {
             iconSizePercent = currentSettings.iconSize,
             showLabels = currentSettings.showLabels,
             badgesEnabled = currentSettings.notificationBadgesEnabled && !currentSettings.focusMode,
-            ultraMinimalMode = currentSettings.ultraMinimalMode
+            ultraMinimalMode = currentSettings.ultraMinimalMode,
+            monogramGridMode = false,
+            accentColor = currentSettings.accentColor
+        )
+        binding.drawerLayout.drawerAppsRecyclerView.setItemViewCacheSize(
+            if (currentSettings.ultraMinimalMode) 28 else 14
         )
         if (lastDrawerStyle != effectiveStyle || lastDrawerGrid != currentSettings.drawerGrid) {
             lastDrawerStyle = effectiveStyle
@@ -1812,6 +2007,7 @@ class MainActivity : AppCompatActivity() {
         val rail = binding.drawerLayout.drawerIndexRail
         val bubble = binding.drawerLayout.drawerIndexBubble
         rail.removeAllViews()
+        // Never show the separate floating bubble — Mode Text enlarges ONLY the active rail letter itself
         bubble.visibility = View.GONE
         bubble.alpha = 0f
         if (!visible || apps.isEmpty()) {
@@ -1830,7 +2026,11 @@ class MainActivity : AppCompatActivity() {
             rail.visibility = View.GONE
             return
         }
-        val accentInt = com.harissabtulibur.harpalauncher.util.AccentColorHelper.getColorInt(currentSettings.accentColor)
+        val isTextMode = currentSettings.ultraMinimalMode
+        val accentInt = AccentColorHelper.getColorInt(currentSettings.accentColor)
+        rail.layoutParams = rail.layoutParams?.apply {
+            width = dp(if (isTextMode) 30 else 22)
+        }
         val railViews = mutableListOf<TextView>()
         rail.visibility = View.VISIBLE
         letters.forEach { letter ->
@@ -1848,11 +2048,17 @@ class MainActivity : AppCompatActivity() {
             railViews.add(tv)
             rail.addView(tv)
         }
-        bubble.background = GradientDrawable().apply {
-            cornerRadius = dp(16).toFloat()
-            setColor(accentInt)
-            setStroke(dp(1), Color.parseColor("#88FFFFFF"))
+
+        fun scrollToLetter(letter: String) {
+            val targetPos = letterToIndex[letter] ?: 0
+            val lm = binding.drawerLayout.drawerAppsRecyclerView.layoutManager
+            when (lm) {
+                is GridLayoutManager -> lm.scrollToPositionWithOffset(targetPos, 0)
+                is LinearLayoutManager -> lm.scrollToPositionWithOffset(targetPos, 0)
+                else -> binding.drawerLayout.drawerAppsRecyclerView.scrollToPosition(targetPos)
+            }
         }
+
         var lastLetter = ""
         rail.setOnTouchListener { v, event ->
             val h = v.height.coerceAtLeast(1)
@@ -1860,58 +2066,50 @@ class MainActivity : AppCompatActivity() {
             val letter = letters[idx]
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
-                    val parentH = binding.drawerLayout.drawerAppsContainer.height.takeIf { it > 0 } ?: h
-                    val bubbleH = bubble.height.takeIf { it > 0 } ?: dp(56)
-                    val targetY = (event.y - bubbleH / 2f).coerceIn(dp(8).toFloat(), (parentH - bubbleH - dp(8)).coerceAtLeast(dp(8)).toFloat())
-                    if (bubble.visibility != View.VISIBLE) {
-                        bubble.y = targetY
-                        bubble.visibility = View.VISIBLE
-                    }
-                    bubble.text = letter
-                    bubble.animate()
-                        .y(targetY)
-                        .alpha(1f)
-                        .scaleX(1.08f)
-                        .scaleY(1.08f)
-                        .setDuration(110L)
-                        .start()
-
                     if (letter != lastLetter) {
                         lastLetter = letter
-                        v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                        // Smoothly enlarge only the single active letter on the right rail
-                        railViews.forEachIndexed { rIdx, tv ->
-                            val isActive = rIdx == idx
-                            tv.setTextColor(if (isActive) accentInt else Color.parseColor("#CCFFFFFF"))
-                            tv.animate()
-                                .scaleX(if (isActive) 1.65f else 1f)
-                                .scaleY(if (isActive) 1.65f else 1f)
-                                .setDuration(120L)
-                                .start()
+                        if (isTextMode) {
+                            v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            // In Mode Text only: smoothly enlarge the single active letter's font size on the rail
+                            railViews.forEachIndexed { rIdx, tv ->
+                                val isActive = rIdx == idx
+                                val targetSp = if (isActive) 18f else 9f
+                                tv.setTextColor(if (isActive) accentInt else Color.parseColor("#CCFFFFFF"))
+                                tv.setTypeface(null, if (isActive) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+                                android.animation.ValueAnimator.ofFloat(
+                                    tv.textSize / resources.displayMetrics.scaledDensity,
+                                    targetSp
+                                ).apply {
+                                    duration = 120L
+                                    addUpdateListener { anim ->
+                                        tv.textSize = anim.animatedValue as Float
+                                    }
+                                    start()
+                                }
+                            }
                         }
-                        val targetPos = letterToIndex[letter] ?: 0
-                        val lm = binding.drawerLayout.drawerAppsRecyclerView.layoutManager
-                        when (lm) {
-                            is GridLayoutManager -> lm.scrollToPositionWithOffset(targetPos, 0)
-                            is LinearLayoutManager -> lm.scrollToPositionWithOffset(targetPos, 0)
-                            else -> binding.drawerLayout.drawerAppsRecyclerView.scrollToPosition(targetPos)
-                        }
+                        scrollToLetter(letter)
                     }
                     true
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     lastLetter = ""
-                    railViews.forEach { tv ->
-                        tv.setTextColor(Color.parseColor("#CCFFFFFF"))
-                        tv.animate().scaleX(1f).scaleY(1f).setDuration(140L).start()
+                    if (isTextMode) {
+                        railViews.forEach { tv ->
+                            tv.setTextColor(Color.parseColor("#CCFFFFFF"))
+                            tv.setTypeface(null, android.graphics.Typeface.NORMAL)
+                            android.animation.ValueAnimator.ofFloat(
+                                tv.textSize / resources.displayMetrics.scaledDensity,
+                                9f
+                            ).apply {
+                                duration = 140L
+                                addUpdateListener { anim ->
+                                    tv.textSize = anim.animatedValue as Float
+                                }
+                                start()
+                            }
+                        }
                     }
-                    bubble.animate()
-                        .alpha(0f)
-                        .scaleX(0.5f)
-                        .scaleY(0.5f)
-                        .setDuration(180L)
-                        .withEndAction { bubble.visibility = View.GONE }
-                        .start()
                     true
                 }
                 else -> false
@@ -2690,7 +2888,7 @@ class MainActivity : AppCompatActivity() {
                 iconSizePercent = if (gridCols >= 5) 86 else 96,
                 showLabels = true,
                 badgesEnabled = currentSettings.notificationBadgesEnabled,
-                ultraMinimalMode = false,
+                ultraMinimalMode = currentSettings.ultraMinimalMode,
                 monogramGridMode = currentSettings.ultraMinimalMode,
                 accentColor = currentSettings.accentColor
             )
@@ -2922,10 +3120,45 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(volSeek)
 
+        // Quick System Toggles (WiFi, Bluetooth, Lokasi) below Volume slider
+        val sysTogglesRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(12), 0, 0)
+        }
+        fun addSysToggle(label: String, isOn: Boolean, type: String) {
+            val btn = TextView(this).apply {
+                textSize = 11.5f
+                gravity = Gravity.CENTER
+                setPadding(dp(8), dp(9), dp(8), dp(9))
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = if (type == "location") 0 else dp(6)
+                }
+                styleQuickToggleChip(this, label, isOn)
+                setOnClickListener {
+                    handleQuickSystemToggle(type)
+                    if (PermissionHelper.hasDeviceAdmin(this@MainActivity)) {
+                        postDelayed({
+                            val updated = when (type) {
+                                "wifi" -> isWifiCurrentlyOn()
+                                "bluetooth" -> isBluetoothCurrentlyOn()
+                                else -> isLocationCurrentlyOn()
+                            }
+                            styleQuickToggleChip(this, label, updated)
+                        }, 350L)
+                    }
+                }
+            }
+            sysTogglesRow.addView(btn)
+        }
+        addSysToggle("WiFi", isWifiCurrentlyOn(), "wifi")
+        addSysToggle("BT", isBluetoothCurrentlyOn(), "bluetooth")
+        addSysToggle("Lokasi", isLocationCurrentlyOn(), "location")
+        root.addView(sysTogglesRow)
+
         // Quick Toggles Row (Mode Teks, Fokus, Kunci Layout)
         val togglesRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(0, dp(12), 0, dp(12))
+            setPadding(0, dp(10), 0, dp(12))
         }
         fun addToggleChip(label: String, active: Boolean, onTap: () -> Unit) {
             val chip = TextView(this).apply {
@@ -3037,6 +3270,7 @@ class MainActivity : AppCompatActivity() {
             RadialHudView.HudWedge("app_uninstall", "Hapus", "Uninstall", Color.parseColor("#F87171"))
         )
         binding.radialHudView.setCustomWedges(actionWedges, app.label, "Tahan & Geser")
+        binding.radialHudView.setOpenedByLongPress(true)
         binding.hudSlidersCard.visibility = View.GONE
         isRadialHudOpen = true
         hudPointerLockActive = true

@@ -58,9 +58,7 @@ export default function App() {
   const [selectedSourcePath, setSelectedSourcePath] = useState<string | undefined>(undefined);
   const [config, setConfig] = useState<LauncherConfig>(() => {
     try {
-      const saved =
-        localStorage.getItem('harpa_launcher_preview_config') ||
-        localStorage.getItem('haris_launcher_preview_config');
+      const saved = localStorage.getItem('harpa_launcher_preview_config');
       if (!saved) return DEFAULT_LAUNCHER_CONFIG;
       const parsed = JSON.parse(saved);
       if (parsed.searchBarStyle === 'nova') parsed.searchBarStyle = 'pill';

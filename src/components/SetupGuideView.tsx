@@ -27,15 +27,18 @@ chmod +x gradlew
   },
   {
     id: 'json',
-    title: '3. Contoh Format Backup JSON (v2)',
+    title: '3. Contoh Format Backup JSON (v3)',
     code: `{
-  "version": 2,
+  "version": 3,
   "desktopGrid": "5x5",
   "homeClockDraggable": true,
   "dockDraggable": true,
-  "myAppsPopupPosition": "bottom",
-  "notificationBadgesEnabled": true,
-  "searchBarStyle": "pill",
+  "ultraMinimalMode": false,
+  "autoOrganizeFolders": true,
+  "appCategoryOverrides": { "com.whatsapp": "Sosial" },
+  "quickNotes": [
+    { "id": "note_1", "title": "Catatan.txt", "content": "Isi catatan lokal" }
+  ],
   "customSearchKeywords": [
     { "keyword": "chatgpt", "packageName": "com.openai.chatgpt", "urlTemplate": "" }
   ]
@@ -106,6 +109,22 @@ export function SetupGuideView({ onDownloadZip }: SetupGuideViewProps) {
             <li>Buka <strong>Settings → Permissions → Set Default Launcher</strong> lalu tekan <strong>Buka Setelan</strong>.</li>
             <li>Pilih <strong>Harpa Launcher</strong> sebagai aplikasi beranda default.</li>
           </ol>
+        </div>
+
+        <div className="bg-white dark:bg-[#111827] border border-[#E5E7EB] dark:border-[#1E293B] rounded-xl p-6">
+          <h3 className="text-base font-bold text-[#111827] dark:text-[#F1F5F9]">
+            Panduan Lengkap Fitur &amp; Gesture
+          </h3>
+          <ul className="mt-3 space-y-2 text-sm text-[#475569] dark:text-[#CBD5E1] list-disc list-inside leading-relaxed">
+            <li><strong>Radial HUD (area kosong Home saja)</strong>: tahan area kosong di Home Screen (tidak aktif di atas jam/tanggal, dock, atau ikon). Tahan lalu geser ke menu yang diinginkan.</li>
+            <li><strong>Geser langsung ke Slider</strong>: saat HUD muncul (slider Kecerahan &amp; Volume otomatis di atas HUD bila HUD di bawah, atau di bawah HUD bila HUD di atas), langsung geser jari ke slider tanpa mengangkat jari untuk mengatur nilainya.</li>
+            <li><strong>Jam &amp; Tanggal (padding/margin)</strong>: ketuk untuk buka Jam Android; tahan di area padding maupun margin jam &amp; tanggal <strong>tidak membuka HUD</strong>, melainkan mengaktifkan geser (move) &amp; resize (geser tepi kanan untuk resize cepat atau tahan diam untuk dialog ukuran).</li>
+            <li><strong>App Drawer</strong>: Mode Teks Ultra-Minimalis hanya mengubah App Drawer menjadi daftar nama aplikasi (Home &amp; Dock tetap ikon). Auto-Organize kategori (ON/OFF + tombol Edit) tampil di dalam App Drawer.</li>
+            <li><strong>Pencarian Cepat</strong>: ketuk aplikasi langsung buka normal; tahan aplikasi (Search/Drawer/Home/Dock) untuk membuka Radial HUD aksi aplikasi. Ketik domain seperti <span className="font-mono text-xs">example.com</span> untuk langsung membuka Chrome.</li>
+            <li><strong>Simple Read-Only File Viewer</strong>: mendukung PDF, DOC/DOCX, PPT/PPTX, XLS/XLSX/CSV, gambar, &amp; teks lengkap dengan <strong>Zoom In/Out/Reset</strong>, pinch-zoom, <strong>lokasi file</strong> di bawah ukuran/ekstensi, Buka Folder, &amp; App Lain (termasuk <strong>Mi File Manager</strong> <span className="font-mono text-xs">com.mi.android.globalFileexplorer</span>).</li>
+            <li><strong>Quick Notes (Notepad++ Simple)</strong>: buka dari Radial HUD → <strong>Notes</strong>. Beranda grid judul + 3–5 kata isi, editor bernomor baris, database lokal Room &amp; ikut backup JSON v3.</li>
+            <li><strong>Stabilitas &amp; Performa</strong>: indeks file periodik di background via <strong>WorkManager</strong>, cache ikon di memori dengan <strong>LruCache</strong>, dan state Home/Dock di <strong>ViewModel</strong> (aman saat Clear Recent).</li>
+          </ul>
         </div>
       </div>
 

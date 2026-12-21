@@ -13,6 +13,8 @@ import com.harissabtulibur.harpalauncher.data.LauncherSettings
 import com.harissabtulibur.harpalauncher.data.PlacedWidgetItem
 import com.harissabtulibur.harpalauncher.util.IconShapeHelper
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -25,7 +27,8 @@ data class HomeUiState(
     val widgetsByPage: Map<Int, List<PlacedWidgetItem>> = emptyMap(),
     val pageCount: Int = 1,
     val isLoadingApps: Boolean = true,
-    val lastIconTheme: String = ""
+    val lastIconTheme: String = "",
+    val builtWithRealSettings: Boolean = false
 )
 
 class LauncherHomeViewModel(application: Application) : AndroidViewModel(application) {
@@ -39,33 +42,66 @@ class LauncherHomeViewModel(application: Application) : AndroidViewModel(applica
     val cachedApps: List<AppInfo>
         get() = _state.value.apps
 
-    private var loadingInFlight = false
+    @Volatile
+    private var latestSettings: LauncherSettings? = null
+
+    private var loadJob: Job? = null
 
     fun loadAppsIfNeeded(settings: LauncherSettings, force: Boolean = false) {
+        // Always record the latest real settings emitted by DataStore so stale coroutines can never wipe Home/Dock
+        latestSettings = settings
         val current = _state.value
         val themeChanged = current.lastIconTheme.isNotBlank() && current.lastIconTheme != settings.iconTheme
         if (!force && !themeChanged && current.apps.isNotEmpty()) {
             rebuildHomeState(settings, current.apps)
             return
         }
-        if (loadingInFlight && !force) return
-        loadingInFlight = true
+        if (loadJob?.isActive == true && !force && !themeChanged) return
+
+        loadJob?.cancel()
         _state.value = current.copy(isLoadingApps = current.apps.isEmpty())
 
-        viewModelScope.launch(Dispatchers.IO) {
-            try {
-                val loaded = runCatching {
+        val targetTheme = settings.iconTheme
+        loadJob = viewModelScope.launch(Dispatchers.IO) {
+            var loaded = runCatching {
+                appRepository.loadInstalledApps(
+                    hiddenPackages = settings.hiddenApps,
+                    homePackages = settings.homeApps.toSet(),
+                    iconTheme = targetTheme
+                )
+            }.getOrDefault(emptyList())
+
+            // On low-RAM process restart, PackageManager can briefly return an empty list; retry once
+            if (loaded.isEmpty()) {
+                delay(450L)
+                val retrySettings = latestSettings ?: settings
+                loaded = runCatching {
                     appRepository.loadInstalledApps(
-                        hiddenPackages = settings.hiddenApps,
-                        homePackages = settings.homeApps.toSet(),
-                        iconTheme = settings.iconTheme
+                        hiddenPackages = retrySettings.hiddenApps,
+                        homePackages = retrySettings.homeApps.toSet(),
+                        iconTheme = retrySettings.iconTheme
                     )
-                }.getOrDefault(emptyList()).map { app ->
-                    app.copy(launchCount = settings.launchCounts[app.packageName] ?: 0)
+                }.getOrDefault(emptyList())
+            }
+
+            // Never wipe already-loaded apps if a transient empty query happened
+            val activeSettings = latestSettings ?: settings
+            val effectiveApps = if (loaded.isNotEmpty()) {
+                loaded.map { app ->
+                    app.copy(
+                        isHidden = app.packageName in activeSettings.hiddenApps,
+                        isOnHome = app.packageName in activeSettings.homeApps,
+                        launchCount = activeSettings.launchCounts[app.packageName] ?: 0
+                    )
                 }
-                rebuildHomeState(settings, loaded, iconTheme = settings.iconTheme)
-            } finally {
-                loadingInFlight = false
+            } else {
+                _state.value.apps
+            }
+
+            if (effectiveApps.isNotEmpty()) {
+                rebuildHomeState(activeSettings, effectiveApps, iconTheme = activeSettings.iconTheme)
+            } else {
+                _state.value = _state.value.copy(isLoadingApps = false)
             }
         }
     }
@@ -75,15 +111,23 @@ class LauncherHomeViewModel(application: Application) : AndroidViewModel(applica
         appsOverride: List<AppInfo>? = null,
         iconTheme: String = settings.iconTheme
     ) {
+        latestSettings = settings
         val sourceApps = appsOverride ?: _state.value.apps
+        // Guard against rendering empty pages/dock before PackageManager finishes loading apps
+        if (sourceApps.isEmpty() && (settings.homeApps.isNotEmpty() || settings.dockApps.isNotEmpty() || settings.folders.isNotEmpty())) {
+            return
+        }
+
         val visibleApps = sourceApps.filterNot { it.packageName in settings.hiddenApps }
+        val appByPkg = sourceApps.associateBy { it.packageName }
+        val visibleByPkg = visibleApps.associateBy { it.packageName }
         val folderedPkgs = settings.folders.flatMap { it.packageNames }.toSet()
         val pageSize = (settings.desktopColumns * settings.desktopRows).coerceAtLeast(16)
         val slottedItems = mutableMapOf<Int, DesktopItem>()
         val unplaced = mutableListOf<DesktopItem>()
 
         settings.folders.forEach { folder ->
-            val folderApps = folder.packageNames.mapNotNull { pkg -> visibleApps.find { it.packageName == pkg } }
+            val folderApps = folder.packageNames.mapNotNull { pkg -> visibleByPkg[pkg] }
             if (folderApps.isNotEmpty()) {
                 val slot = settings.homePlacements[folder.id]
                 val item = DesktopItem.Folder(folder, folderApps)
@@ -97,7 +141,7 @@ class LauncherHomeViewModel(application: Application) : AndroidViewModel(applica
 
         settings.homeApps
             .filterNot { it in folderedPkgs }
-            .mapNotNull { pkg -> visibleApps.find { it.packageName == pkg } }
+            .mapNotNull { pkg -> visibleByPkg[pkg] ?: appByPkg[pkg]?.takeUnless { it.packageName in settings.hiddenApps } }
             .forEach { app ->
                 val slot = settings.homePlacements[app.packageName]
                 val item = DesktopItem.SingleApp(app)
@@ -109,7 +153,7 @@ class LauncherHomeViewModel(application: Application) : AndroidViewModel(applica
             }
 
         settings.pinnedActivities.forEach { shortcut ->
-            val icon: Drawable? = visibleApps.find { it.packageName == shortcut.packageName }?.icon
+            val icon: Drawable? = visibleByPkg[shortcut.packageName]?.icon
                 ?: runCatching {
                     IconShapeHelper.getCachedOrLoad(
                         getApplication(),
@@ -154,7 +198,7 @@ class LauncherHomeViewModel(application: Application) : AndroidViewModel(applica
 
         val dockApps = settings.dockApps
             .take(LauncherPreferences.MAX_DOCK_ICONS)
-            .mapNotNull { pkg -> visibleApps.find { it.packageName == pkg } }
+            .mapNotNull { pkg -> visibleByPkg[pkg] ?: appByPkg[pkg]?.takeUnless { it.packageName in settings.hiddenApps } }
 
         _state.value = HomeUiState(
             apps = sourceApps,
@@ -163,7 +207,8 @@ class LauncherHomeViewModel(application: Application) : AndroidViewModel(applica
             widgetsByPage = widgetsByPage,
             pageCount = pageCount,
             isLoadingApps = false,
-            lastIconTheme = iconTheme
+            lastIconTheme = iconTheme,
+            builtWithRealSettings = true
         )
     }
 

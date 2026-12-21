@@ -155,6 +155,8 @@ class MainActivity : AppCompatActivity() {
     private var activeSearchCommand: String? = null
     private var isUpdatingSearchInput = false
     private var lastSearchHasRealResults = false
+    private var hasLoadedSettings = false
+    private var hudSlidersDraggingFromHold = false
     private var isDraggingClock = false
     private var isRecoveringFromBlank = false
     private var activeDialog: Dialog? = null
@@ -319,8 +321,8 @@ class MainActivity : AppCompatActivity() {
         if (currentSettings.fileSearchEnabled) {
             FileIndexWorker.schedulePeriodic(this)
         }
-        // Only reload if ViewModel has no cached apps yet (instant resume after Clear Recent / switching apps!)
-        if (homeViewModel.cachedApps.isEmpty()) {
+        // Wait for real DataStore settings before loading so default empty homeApps/dockApps never overwrite Home/Dock
+        if (hasLoadedSettings && homeViewModel.cachedApps.isEmpty()) {
             homeViewModel.loadAppsIfNeeded(currentSettings, force = false)
         }
         recoverFromBlankIfNeeded()
@@ -406,7 +408,10 @@ class MainActivity : AppCompatActivity() {
                     ultraMinimalMode = false
                 )
             }
-            homeViewModel.loadAppsIfNeeded(currentSettings, force = appsEmpty)
+            // Only call ViewModel with real loaded DataStore settings — prevents empty pinned icons after process kill!
+            if (hasLoadedSettings) {
+                homeViewModel.loadAppsIfNeeded(currentSettings, force = appsEmpty)
+            }
             isRecoveringFromBlank = false
         }
     }
@@ -440,12 +445,38 @@ class MainActivity : AppCompatActivity() {
         lastTouchRawX = ev.rawX
         lastTouchRawY = ev.rawY
         if (isRadialHudOpen) {
-            // Allow interactive sliding on Brightness & Volume card without closing HUD
-            if (binding.hudSlidersCard.visibility == View.VISIBLE &&
-                isTouchInsideView(binding.hudSlidersCard, ev.rawX, ev.rawY)
-            ) {
-                hudPointerLockActive = false
-                return super.dispatchTouchEvent(ev)
+            val card = binding.hudSlidersCard
+            val slidersVisible = card.visibility == View.VISIBLE && hudActionTargetApp == null
+            if (slidersVisible) {
+                val insideCard = isTouchInsideView(card, ev.rawX, ev.rawY)
+                if (ev.actionMasked == MotionEvent.ACTION_DOWN && insideCard) {
+                    hudPointerLockActive = false
+                    hudSlidersDraggingFromHold = false
+                    return super.dispatchTouchEvent(ev)
+                }
+                if (hudPointerLockActive && ev.actionMasked == MotionEvent.ACTION_MOVE && insideCard) {
+                    // Seamless continuous gesture: hold empty home -> slide onto Brightness/Volume slider without lifting!
+                    hudSlidersDraggingFromHold = true
+                    binding.radialHudView.clearSelection()
+                    applySliderDragFromRawTouch(ev.rawX, ev.rawY)
+                    return true
+                }
+                if (hudSlidersDraggingFromHold) {
+                    when (ev.actionMasked) {
+                        MotionEvent.ACTION_MOVE -> {
+                            applySliderDragFromRawTouch(ev.rawX, ev.rawY)
+                            return true
+                        }
+                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                            hudSlidersDraggingFromHold = false
+                            closeRadialHud()
+                            return true
+                        }
+                    }
+                }
+                if (!hudPointerLockActive && insideCard) {
+                    return super.dispatchTouchEvent(ev)
+                }
             }
             return binding.radialHudView.handleForwardedTouch(ev.rawX, ev.rawY, ev.actionMasked)
         }
@@ -771,11 +802,16 @@ class MainActivity : AppCompatActivity() {
         var startTransX = 0f
         var startTransY = 0f
         var moved = false
+        var startClockSp = 28
+        var startDateSp = 12
+        var resizeMode = false
+        var activeHoldOnly = false
         val touchSlop = dp(10)
         val holdHandler = Handler(Looper.getMainLooper())
         val holdRunnable = Runnable {
-            if (currentSettings.homeClockDraggable && !currentSettings.lockLayout) {
+            if (currentSettings.homeClockDraggable && !currentSettings.lockLayout && !moved) {
                 isDraggingClock = true
+                activeHoldOnly = true
                 binding.homeClockContainer.isActivated = true
                 binding.homeClockContainer.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                 binding.homeClockContainer.parent?.requestDisallowInterceptTouchEvent(true)
@@ -790,11 +826,17 @@ class MainActivity : AppCompatActivity() {
                     downRawY = event.rawY
                     startTransX = container.translationX
                     startTransY = container.translationY
+                    startClockSp = currentSettings.homeClockSizeSp
+                    startDateSp = currentSettings.homeDateSizeSp
                     moved = false
+                    resizeMode = false
+                    activeHoldOnly = false
                     isDraggingClock = false
+                    // Block HUD immediately when touching clock padding/margin area
+                    container.parent?.requestDisallowInterceptTouchEvent(true)
                     if (currentSettings.homeClockDraggable && !currentSettings.lockLayout) {
                         holdHandler.removeCallbacks(holdRunnable)
-                        holdHandler.postDelayed(holdRunnable, 260L)
+                        holdHandler.postDelayed(holdRunnable, 280L)
                     }
                     true
                 }
@@ -809,11 +851,24 @@ class MainActivity : AppCompatActivity() {
                         }
                         container.isActivated = true
                         moved = true
-                        container.parent?.requestDisallowInterceptTouchEvent(true)
-                        val maxX = (binding.desktopTouchOverlay.width - container.width).coerceAtLeast(0).toFloat()
-                        val maxY = (binding.desktopTouchOverlay.height - dp(120)).coerceAtLeast(0).toFloat()
-                        container.translationX = (startTransX + dx).coerceIn(-dp(12).toFloat(), maxX)
-                        container.translationY = (startTransY + dy).coerceIn(-dp(6).toFloat(), maxY)
+                        activeHoldOnly = false
+                        // Right-edge hold+drag adjusts font size (draggable resize), anywhere else moves clock
+                        val loc = IntArray(2)
+                        container.getLocationOnScreen(loc)
+                        val startedNearRightEdge = downRawX >= loc[0] + container.width - dp(32)
+                        if (resizeMode || startedNearRightEdge) {
+                            resizeMode = true
+                            val deltaSp = (dx / dp(8)).toInt()
+                            val nextClock = (startClockSp + deltaSp).coerceIn(18, 64)
+                            val nextDate = (startDateSp + (deltaSp / 2)).coerceIn(10, 26)
+                            binding.homeClockTime.textSize = nextClock.toFloat()
+                            binding.homeClockDate.textSize = nextDate.toFloat()
+                        } else {
+                            val maxX = (binding.desktopTouchOverlay.width - container.width).coerceAtLeast(0).toFloat()
+                            val maxY = (binding.desktopTouchOverlay.height - dp(120)).coerceAtLeast(0).toFloat()
+                            container.translationX = (startTransX + dx).coerceIn(-dp(12).toFloat(), maxX)
+                            container.translationY = (startTransY + dy).coerceIn(-dp(6).toFloat(), maxY)
+                        }
                     }
                     true
                 }
@@ -822,16 +877,28 @@ class MainActivity : AppCompatActivity() {
                     container.isActivated = false
                     container.isPressed = false
                     container.parent?.requestDisallowInterceptTouchEvent(false)
-                    if (isDraggingClock || moved) {
+                    if (resizeMode && moved) {
+                        val finalClockSp = (binding.homeClockTime.textSize / resources.displayMetrics.scaledDensity).toInt().coerceIn(18, 64)
+                        val finalDateSp = (binding.homeClockDate.textSize / resources.displayMetrics.scaledDensity).toInt().coerceIn(10, 26)
+                        lifecycleScope.launch {
+                            preferences.setHomeClockSize(finalClockSp)
+                            preferences.setHomeDateSize(finalDateSp)
+                        }
+                        Toast.makeText(this, "Ukuran jam disimpan (${finalClockSp}sp)", Toast.LENGTH_SHORT).show()
+                    } else if (moved) {
                         val finalX = container.translationX.toInt()
                         val finalY = container.translationY.toInt()
                         lifecycleScope.launch { preferences.setHomeClockOffset(finalX, finalY) }
-                        isDraggingClock = false
-                        moved = false
+                    } else if (activeHoldOnly) {
+                        showClockMoveResizeSheet()
                     } else {
                         v.performClick()
                         openAndroidClockApp()
                     }
+                    isDraggingClock = false
+                    moved = false
+                    resizeMode = false
+                    activeHoldOnly = false
                     true
                 }
                 MotionEvent.ACTION_CANCEL -> {
@@ -841,13 +908,74 @@ class MainActivity : AppCompatActivity() {
                     container.parent?.requestDisallowInterceptTouchEvent(false)
                     isDraggingClock = false
                     moved = false
+                    resizeMode = false
+                    activeHoldOnly = false
                     true
                 }
                 else -> false
             }
         }
-        // Single listener on padded container so entire area from clock through date opens Clock or drags
+        // Single listener on padded container so entire area from clock through date opens Clock or drags/resizes
         binding.homeClockContainer.setOnTouchListener(listener)
+    }
+
+    private fun showClockMoveResizeSheet() {
+        val options = arrayOf(
+            "Ubah Ukuran Jam (${currentSettings.homeClockSizeSp} sp)",
+            "Ubah Ukuran Tanggal (${currentSettings.homeDateSizeSp} sp)",
+            "Reset Posisi Jam & Tanggal"
+        )
+        AlertDialog.Builder(this)
+            .setTitle("Jam & Tanggal (Geser / Resize)")
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> showClockResizeDialog(isTime = true)
+                    1 -> showClockResizeDialog(isTime = false)
+                    2 -> lifecycleScope.launch {
+                        preferences.setHomeClockOffset(0, 0)
+                        Toast.makeText(this@MainActivity, "Posisi jam di-reset.", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+            .setNegativeButton("Tutup", null)
+            .show()
+    }
+
+    private fun applySliderDragFromRawTouch(rawX: Float, rawY: Float) {
+        val card = binding.hudSlidersCard
+        val cardLoc = IntArray(2)
+        card.getLocationOnScreen(cardLoc)
+        val midY = cardLoc[1] + card.height / 2f
+        val isBrightness = rawY < midY
+        val seek = if (isBrightness) binding.hudBrightnessSeek else binding.hudVolumeSeek
+        val seekLoc = IntArray(2)
+        seek.getLocationOnScreen(seekLoc)
+        val width = (seek.width - seek.paddingLeft - seek.paddingRight).coerceAtLeast(1)
+        val frac = ((rawX - seekLoc[0] - seek.paddingLeft) / width).coerceIn(0f, 1f)
+        val nextProgress = (frac * seek.max).toInt().coerceIn(0, seek.max)
+        if (isBrightness) {
+            seek.progress = nextProgress
+            val pct = (10 + nextProgress).coerceIn(10, 100)
+            binding.hudBrightnessLabel.text = "Kecerahan: $pct%"
+            val lp = window.attributes
+            lp.screenBrightness = pct / 100f
+            window.attributes = lp
+            if (Settings.System.canWrite(this)) {
+                runCatching {
+                    Settings.System.putInt(
+                        contentResolver,
+                        Settings.System.SCREEN_BRIGHTNESS,
+                        (pct * 255 / 100).coerceIn(15, 255)
+                    )
+                }
+            }
+        } else {
+            seek.progress = nextProgress
+            val mv = seek.max.coerceAtLeast(1)
+            binding.hudVolumeLabel.text = "Volume Media: ${(nextProgress * 100) / mv}%"
+            val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            runCatching { audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, nextProgress, 0) }
+        }
     }
 
     private fun openAndroidClockApp() {
@@ -1275,9 +1403,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openRadialHud(rawX: Float = -1f, rawY: Float = -1f) {
-        if (isRadialHudOpen) return
+        if (isRadialHudOpen || isDraggingClock) return
+        if (rawX >= 0f && rawY >= 0f && isTouchInsideClockArea(rawX, rawY)) return
         hudActionTargetApp = null
         hudActionTargetFromDock = false
+        hudSlidersDraggingFromHold = false
         binding.radialHudView.resetToHomeWedges()
         isRadialHudOpen = true
         hudPointerLockActive = true
@@ -1299,6 +1429,7 @@ class MainActivity : AppCompatActivity() {
     private fun closeRadialHud() {
         isRadialHudOpen = false
         hudPointerLockActive = false
+        hudSlidersDraggingFromHold = false
         hudActionTargetApp = null
         hudActionTargetFromDock = false
         binding.radialHudView.visibility = View.GONE
@@ -1358,9 +1489,9 @@ class MainActivity : AppCompatActivity() {
             }
 
             override fun onLongPress(e: MotionEvent) {
-                if (!isDrawerOpen && !isSearchOpen && !isRadialHudOpen) {
+                if (!isDrawerOpen && !isSearchOpen && !isRadialHudOpen && !isDraggingClock) {
                     if (!isTouchInsideView(binding.homeSearchBar, e.rawX, e.rawY) &&
-                        !isTouchInsideView(binding.homeClockContainer, e.rawX, e.rawY) &&
+                        !isTouchInsideClockArea(e.rawX, e.rawY) &&
                         !isTouchInsideView(binding.dockContainer, e.rawX, e.rawY) &&
                         !isTouchInsideView(binding.desktopViewPager, e.rawX, e.rawY)
                     ) {
@@ -1383,14 +1514,28 @@ class MainActivity : AppCompatActivity() {
         )
 
         binding.desktopTouchOverlay.setOnLongClickListener {
-            if (!isDrawerOpen && !isSearchOpen && !isRadialHudOpen) {
+            if (!isDrawerOpen && !isSearchOpen && !isRadialHudOpen && !isDraggingClock &&
+                !isTouchInsideClockArea(lastTouchRawX, lastTouchRawY)
+            ) {
                 it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                openRadialHud()
+                openRadialHud(lastTouchRawX, lastTouchRawY)
                 true
             } else {
                 false
             }
         }
+    }
+
+    private fun isTouchInsideClockArea(rawX: Float, rawY: Float): Boolean {
+        val v = binding.homeClockContainer
+        if (v.visibility != View.VISIBLE) return false
+        val loc = IntArray(2)
+        v.getLocationOnScreen(loc)
+        // Include full layout margin & extra generous padding around clock + date so hold never opens HUD
+        val marginX = dp(16)
+        val marginY = dp(12)
+        return rawX >= loc[0] - marginX && rawX <= loc[0] + v.width + marginX &&
+            rawY >= loc[1] - marginY && rawY <= loc[1] + v.height + marginY
     }
 
     private fun isTouchInsideView(view: View, rawX: Float, rawY: Float): Boolean {
@@ -1464,8 +1609,11 @@ class MainActivity : AppCompatActivity() {
     private fun observeSettings() {
         lifecycleScope.launch {
             preferences.settingsFlow.collectLatest { settings ->
+                val isFirstEmission = !hasLoadedSettings
+                hasLoadedSettings = true
                 val themeChanged = lastLoadedIconTheme != settings.iconTheme
-                val needsFullAppReload = allInstalledApps.isEmpty() ||
+                val needsFullAppReload = isFirstEmission ||
+                    allInstalledApps.isEmpty() ||
                     themeChanged ||
                     currentSettings.hiddenApps != settings.hiddenApps
                 val needsDesktopRebuild = needsFullAppReload ||

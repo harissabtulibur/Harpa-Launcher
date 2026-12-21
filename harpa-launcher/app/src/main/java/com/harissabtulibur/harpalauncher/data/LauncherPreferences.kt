@@ -5,15 +5,18 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.IOException
 
 private val Context.launcherDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "harpa_launcher_settings"
@@ -85,7 +88,11 @@ class LauncherPreferences(private val context: Context) {
         val APP_CATEGORY_OVERRIDES_JSON = stringPreferencesKey("app_category_overrides_json")
     }
 
-    val settingsFlow: Flow<LauncherSettings> = context.launcherDataStore.data.map { prefs ->
+    val settingsFlow: Flow<LauncherSettings> = context.launcherDataStore.data
+        .catch { exception ->
+            if (exception is IOException) emit(emptyPreferences()) else throw exception
+        }
+        .map { prefs ->
         val rawSearchStyle = prefs[Keys.SEARCH_BAR_STYLE] ?: "pill"
         LauncherSettings(
             desktopGrid = prefs[Keys.DESKTOP_GRID] ?: "5x5",

@@ -28,20 +28,39 @@ class HelpActivity : AppCompatActivity() {
         val container = binding.helpContentContainer
         container.removeAllViews()
 
-        addSectionHeader("1. Cara Penggunaan Dasar")
+        addSectionHeader("1. Cara Penggunaan Dasar & Gesture")
         addCard(
             listOf(
-                "Tahan Area Kosong Home" to "Membuka HUD Radial — tahan lalu langsung geser ke pilihan (Pengaturan, Widget, My Apps, Search, Quick Actions, Wallpaper).",
-                "Jam & Tanggal Home" to "Ketuk sekali untuk membuka aplikasi Jam/Alarm Android. Tahan untuk menggeser (drag) posisi jam tanpa terganggu HUD.",
-                "Swipe Up / Swipe Down" to "Geser ke atas membuka App Drawer. Geser ke bawah di dalam App Drawer kembali ke Home Screen.",
+                "Radial HUD (Khusus Area Kosong Home Screen)" to "Radial HUD hanya berfungsi ketika Anda menahan area kosong di Home Screen (tidak berlaku di atas jam/tanggal, dock, atau ikon). Tahan lalu langsung geser jari ke pilihan (Pengaturan, Widget, My Apps, Quick Notes, Search, Quick Actions, Wallpaper) lalu lepaskan jari.",
+                "Atur Slider Tanpa Mengangkat Jari" to "Saat HUD terbuka di Home Screen, slider Kecerahan & Volume muncul otomatis di atas HUD (jika HUD di bagian bawah layar) atau di bawah HUD (jika HUD di bagian atas). Anda bisa langsung menahan area kosong untuk membuka HUD, lalu geser jari langsung ke slider Kecerahan atau Volume tanpa mengangkat jari untuk mengatur nilainya secara langsung.",
+                "Jam & Tanggal Home (Move & Resize)" to "Ketuk sekali di area jam/tanggal untuk membuka aplikasi Jam/Alarm Android. Tahan di dalam area padding maupun margin jam & tanggal TIDAK akan memunculkan Radial HUD — gunakan untuk menggeser (drag move) posisi jam, geser tepi kanan untuk resize cepat, atau tahan diam untuk membuka dialog ubah ukuran jam/tanggal dan reset posisi.",
+                "Swipe Up / Swipe Down" to "Geser ke atas di Home membuka App Drawer. Geser ke bawah di bagian paling atas App Drawer kembali ke Home Screen.",
                 "Tombol Home Navigasi" to "Menekan tombol Home selalu kembali ke layar utama, termasuk saat sedang mengetik di Search Bar atau membuka menu lain.",
-                "Folder & Drag Ikon" to "Tahan dan geser ikon ke atas ikon lain untuk membuat folder. Tahan ikon di Dock untuk mengurutkan ulang (maks. 7 ikon).",
-                "Geser Hasil Search" to "Geser layar hasil pencarian ke kiri atau kanan untuk berpindah tab filter (Semua, Apps, Activities, Kontak, Files, dll.).",
-                "Tombol Enter di Search" to "Jika sudah ada hasil yang cocok, Enter hanya menyembunyikan keyboard (tidak membuka Chrome). Chrome hanya dibuka jika tidak ada hasil sama sekali."
+                "Folder, Dock & Widget" to "Tahan dan geser ikon ke atas ikon lain untuk membuat folder. Tahan ikon di Dock untuk mengurutkan ulang (maks. 7 ikon). Widget di Home dapat dipindah dan diubah ukurannya (drag & resize).",
+                "Pencarian Cepat (Klik vs Tahan)" to "Ketuk aplikasi di hasil pencarian untuk langsung membukanya secara normal. Tahan (long-press) aplikasi di Search, Drawer, Home, atau Dock untuk membuka Radial HUD aksi aplikasi (Buka, Split Screen, Pin/Unpin Dock, Tambah Home, Info, Sembunyikan, Uninstall).",
+                "Geser Hasil Search & Tombol Enter" to "Geser layar hasil pencarian ke kiri atau kanan untuk berpindah tab filter. Jika mengetik domain seperti example.com maka langsung membuka Chrome. Jika sudah ada hasil yang cocok, Enter hanya menyembunyikan keyboard."
             )
         )
 
-        addSectionHeader("2. Perintah Kata Kunci → Ikon (Search Bar)")
+        addSectionHeader("2. App Drawer & Mode Teks")
+        addCard(
+            listOf(
+                "Mode Teks (Ultra-Minimalis)" to "Saat diaktifkan di Pengaturan → App Drawer, hanya App Drawer yang berubah menjadi daftar nama aplikasi sederhana (ketuk untuk langsung membuka). Home Screen dan Dock tetap menampilkan ikon normal.",
+                "Auto-Organize Kategori Aplikasi" to "Saat aktif di Pengaturan → App Drawer, bilah kategori (Semua, Sosial, Media, Produktivitas, Belanja & Keuangan, Game, Utilitas, Lainnya) tampil di dalam App Drawer. Tekan tombol Edit atau Pengaturan untuk mengubah kategori tiap aplikasi.",
+                "A–Z Quick Scroll Rail" to "Geser jari di rel huruf A–Z di sisi kanan App Drawer untuk melompat cepat ke aplikasi berdasarkan huruf awalnya."
+            )
+        )
+
+        addSectionHeader("3. Simple Read-Only File Viewer & Quick Notes")
+        addCard(
+            listOf(
+                "Viewer File Bawaan (Read-only)" to "Mendukung PDF, DOC/DOCX, PPT/PPTX, XLS/XLSX/CSV, gambar (PNG/JPG/WEBP/GIF/BMP), dan teks (TXT/MD/JSON/LOG/XML/HTML/VCF). Dilengkapi tombol Zoom In (+), Zoom Out (−), Reset, cubit layar (pinch-to-zoom), serta tampilan lokasi lengkap file di bawah informasi ukuran dan ekstensi.",
+                "Buka Folder & Aplikasi Lain (Mi File Manager)" to "Gunakan tombol Folder untuk menuju direktori file atau tombol App Lain untuk membuka file dengan aplikasi eksternal, termasuk dukungan penuh untuk Mi File Manager (com.mi.android.globalFileexplorer) pada semua jenis file.",
+                "Quick Notes (Notepad++ Simple)" to "Buka dari Radial HUD → Notes. Beranda menampilkan grid catatan berisi judul dan cuplikan 3–5 kata pertama. Editor mendukung tab nama file, nomor baris, font monospace, status bar (jumlah baris/kata/karakter), simpan lokal dengan database Room, serta otomatis ikut di backup & restore JSON v3."
+            )
+        )
+
+        addSectionHeader("4. Perintah Kata Kunci → Ikon (Search Bar)")
         addCard(
             ContactSearchRepository.PRESET_KEYWORDS.map { preset ->
                 val aliasesText = preset.aliases.joinToString(" / ") { "$it <kata kunci>" }
@@ -52,7 +71,7 @@ class HelpActivity : AppCompatActivity() {
             "Anda dapat mencentang aplikasi terinstall mana saja yang ingin dijadikan perintah kata kunci di Pengaturan → Search & Ikon, atau menambahkan template URL kustom sendiri."
         )
 
-        addSectionHeader("3. Daftar Activity Launcher Penting & Fungsinya")
+        addSectionHeader("5. Daftar Activity Launcher Penting & Fungsinya")
         addCard(
             listOf(
                 "Ekstra Redup (.Settings\$ReduceBrightColorsSettingsActivity)" to "Mengurangi kecerahan layar lebih rendah dari batas minimum agar nyaman di ruangan gelap.",
@@ -70,15 +89,14 @@ class HelpActivity : AppCompatActivity() {
             )
         )
 
-        addSectionHeader("4. Fitur Tambahan & Optimasi")
+        addSectionHeader("6. Performa, Stabilitas & Backup")
         addCard(
             listOf(
-                "Indeks Semua File (SD Card & OTG)" to "Harpa Launcher memindai file di memori internal, SD Card, dan USB OTG yang terhubung secara otomatis saat izin diberikan.",
-                "Mode Performa (Normal / Hemat RAM)" to "Atur di Pengaturan → Performa & Loading. Mode Hemat RAM menjaga penggunaan memori tetap rendah dengan layar loading pemulihan jika sistem me-refresh RAM.",
-                "Indikator Loading (Bar / Popup)" to "Pilih tampilan loading berupa garis tipis (Bar) di bawah Search Bar atau popup mengambang untuk proses yang memerlukan waktu.",
-                "Pengaturan Grid ala Windows" to "Menu Pengaturan dikelompokkan dalam grid kategori 2 kolom agar cepat dicari tanpa perlu menggulir panjang.",
+                "Indeks File Latar Belakang (WorkManager)" to "Indexing file (Internal, SD Card, dan USB OTG) berjalan periodik di background melalui WorkManager sehingga tidak memicu layar blank 5 detik saat Clear Recent.",
+                "Cache Ikon (LruCache) & State ViewModel" to "Seluruh ikon aplikasi di-cache di memori dengan LruCache dan tata letak Home/Dock disimpan di ViewModel agar pemulihan setelah Clear Recent instan dan ikon yang sudah di-pin tetap aman.",
+                "Mode Performa & Indikator Loading" to "Atur di Pengaturan → Performa & Loading. Pilih tampilan loading Bar tipis atau popup mengambang.",
                 "Badge Notifikasi Hijau" to "Menampilkan lingkaran hijau dan jumlah notifikasi belum terbaca langsung pada ikon aplikasi.",
-                "Wajib Export Sebelum Update" to "Selalu Export backup JSON sebelum memasang pembaruan dari ${AppConstants.GITHUB_URL} agar tata letak tetap aman."
+                "Wajib Export Sebelum Update" to "Selalu Export backup JSON (sudah mencakup seluruh pengaturan, kategori aplikasi, dan Quick Notes) sebelum memasang pembaruan dari ${AppConstants.GITHUB_URL}."
             )
         )
     }

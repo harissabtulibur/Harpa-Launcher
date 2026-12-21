@@ -8,11 +8,13 @@
     <!-- Top Toolbar -->
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="56dp"
+        android:layout_height="wrap_content"
         android:background="#1E293B"
         android:gravity="center_vertical"
+        android:minHeight="62dp"
         android:orientation="horizontal"
-        android:paddingHorizontal="12dp">
+        android:paddingHorizontal="12dp"
+        android:paddingVertical="8dp">
 
         <ImageButton
             android:id="@+id/btnViewerBack"
@@ -50,6 +52,18 @@
                 android:text="Read-only"
                 android:textColor="#94A3B8"
                 android:textSize="11sp" />
+
+            <TextView
+                android:id="@+id/viewerFilePath"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="1dp"
+                android:ellipsize="start"
+                android:fontFamily="monospace"
+                android:maxLines="1"
+                android:text="/storage/emulated/0/"
+                android:textColor="#64748B"
+                android:textSize="10sp" />
         </LinearLayout>
 
         <Button
@@ -175,11 +189,67 @@
             android:visibility="gone" />
     </FrameLayout>
 
+    <!-- Bottom Zoom Controls Bar (PDF, Image, DOC, PPT, XLS, TXT) -->
+    <LinearLayout
+        android:id="@+id/viewerZoomControls"
+        android:layout_width="match_parent"
+        android:layout_height="44dp"
+        android:background="#162032"
+        android:gravity="center"
+        android:orientation="horizontal"
+        android:paddingHorizontal="12dp">
+
+        <Button
+            android:id="@+id/btnZoomOut"
+            style="?attr/borderlessButtonStyle"
+            android:layout_width="44dp"
+            android:layout_height="36dp"
+            android:minWidth="0dp"
+            android:text="−"
+            android:textColor="@android:color/white"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/viewerZoomLabel"
+            android:layout_width="56dp"
+            android:layout_height="wrap_content"
+            android:fontFamily="monospace"
+            android:gravity="center"
+            android:text="100%"
+            android:textColor="#E2E8F0"
+            android:textSize="12sp" />
+
+        <Button
+            android:id="@+id/btnZoomIn"
+            style="?attr/borderlessButtonStyle"
+            android:layout_width="44dp"
+            android:layout_height="36dp"
+            android:minWidth="0dp"
+            android:text="+"
+            android:textColor="@android:color/white"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/btnZoomReset"
+            style="?attr/borderlessButtonStyle"
+            android:layout_width="wrap_content"
+            android:layout_height="36dp"
+            android:layout_marginStart="8dp"
+            android:minWidth="0dp"
+            android:paddingHorizontal="10dp"
+            android:text="Reset"
+            android:textAllCaps="false"
+            android:textColor="#38BDF8"
+            android:textSize="12sp" />
+    </LinearLayout>
+
     <!-- Bottom PDF Pagination Bar -->
     <LinearLayout
         android:id="@+id/viewerPdfControls"
         android:layout_width="match_parent"
-        android:layout_height="48dp"
+        android:layout_height="46dp"
         android:background="#1E293B"
         android:gravity="center"
         android:orientation="horizontal"

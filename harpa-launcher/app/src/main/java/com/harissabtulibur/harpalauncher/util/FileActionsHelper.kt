@@ -29,17 +29,63 @@ object FileActionsHelper {
         openExternal(context, item)
     }
 
+    private const val MI_FILE_MANAGER_PKG = "com.mi.android.globalFileexplorer"
+    private const val LEGACY_MI_FILE_MANAGER_PKG = "com.android.fileexplorer"
+
     fun openExternal(context: Context, item: IndexedFileItem) {
         val uri = resolveShareableUri(context, item) ?: run {
             Toast.makeText(context, "File tidak ditemukan atau izin penyimpanan belum aktif.", Toast.LENGTH_SHORT).show()
             return
         }
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, item.mimeType.ifBlank { "*/*" })
+        val mime = item.mimeType.ifBlank { "*/*" }
+        val baseIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, mime)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+
+        val extraIntents = mutableListOf<Intent>()
+        // Explicitly surface Mi File Manager (com.mi.android.globalFileexplorer) for ALL file types
+        val pm = context.packageManager
+        val fileManagerPkgs = listOf(MI_FILE_MANAGER_PKG, LEGACY_MI_FILE_MANAGER_PKG)
+        for (pkg in fileManagerPkgs) {
+            if (isPackageInstalled(pm, pkg)) {
+                val miViewTyped = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(uri, mime)
+                    setPackage(pkg)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                val miViewAny = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(uri, "*/*")
+                    setPackage(pkg)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                val matched = runCatching { pm.queryIntentActivities(miViewTyped, 0) }.getOrDefault(emptyList())
+                if (matched.isNotEmpty()) {
+                    extraIntents.add(miViewTyped)
+                } else {
+                    val matchedAny = runCatching { pm.queryIntentActivities(miViewAny, 0) }.getOrDefault(emptyList())
+                    if (matchedAny.isNotEmpty()) {
+                        extraIntents.add(miViewAny)
+                    } else {
+                        // Fallback: ensure Mi File Manager is still explicitly targetable even if MIME filter omits it
+                        pm.getLaunchIntentForPackage(pkg)?.apply {
+                            setDataAndType(uri, mime)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                            extraIntents.add(this)
+                        }
+                    }
+                }
+            }
+        }
+
+        val chooser = Intent.createChooser(baseIntent, "Buka ${item.name} dengan...").apply {
+            if (extraIntents.isNotEmpty()) {
+                putExtra(Intent.EXTRA_INITIAL_INTENTS, extraIntents.toTypedArray())
+            }
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         try {
-            context.startActivity(Intent.createChooser(intent, "Buka ${item.name} dengan..."))
+            context.startActivity(chooser)
         } catch (_: ActivityNotFoundException) {
             Toast.makeText(context, "Tidak ada aplikasi untuk membuka .${item.extension}", Toast.LENGTH_SHORT).show()
         } catch (_: SecurityException) {
@@ -47,6 +93,10 @@ object FileActionsHelper {
         } catch (_: Exception) {
             Toast.makeText(context, "Gagal membuka ${item.name}", Toast.LENGTH_SHORT).show()
         }
+    }
+
+    private fun isPackageInstalled(pm: android.content.pm.PackageManager, pkg: String): Boolean {
+        return runCatching { pm.getPackageInfo(pkg, 0) }.isSuccess
     }
 
     fun shareFile(context: Context, item: IndexedFileItem) {
@@ -67,14 +117,57 @@ object FileActionsHelper {
     }
 
     fun openContainingFolder(context: Context, item: IndexedFileItem) {
-        if (item.contentUri.startsWith("content://")) {
-            val uri = Uri.parse(item.contentUri)
-            val viewIntent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, DocumentsContract.Document.MIME_TYPE_DIR)
+        val pm = context.packageManager
+        val parentDir = File(item.path).parentFile
+        val folderUri = when {
+            parentDir != null && parentDir.exists() -> runCatching {
+                FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", parentDir)
+            }.getOrNull()
+            item.contentUri.startsWith("content://") -> runCatching { Uri.parse(item.contentUri) }.getOrNull()
+            else -> null
+        }
+
+        // Prefer Mi File Manager in chooser when installed
+        val candidates = mutableListOf<Intent>()
+        if (folderUri != null) {
+            for (pkg in listOf(MI_FILE_MANAGER_PKG, LEGACY_MI_FILE_MANAGER_PKG)) {
+                if (isPackageInstalled(pm, pkg)) {
+                    candidates.add(
+                        Intent(Intent.ACTION_VIEW).apply {
+                            setDataAndType(folderUri, DocumentsContract.Document.MIME_TYPE_DIR)
+                            setPackage(pkg)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                    )
+                    candidates.add(
+                        Intent(Intent.ACTION_VIEW).apply {
+                            setDataAndType(folderUri, "resource/folder")
+                            setPackage(pkg)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                    )
+                }
+            }
+            val genericDir = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(folderUri, DocumentsContract.Document.MIME_TYPE_DIR)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            if (runCatching { context.startActivity(viewIntent) }.isSuccess) return
+            val chooser = Intent.createChooser(genericDir, "Buka folder ${item.folderName}").apply {
+                if (candidates.isNotEmpty()) {
+                    putExtra(Intent.EXTRA_INITIAL_INTENTS, candidates.toTypedArray())
+                }
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (runCatching { context.startActivity(chooser) }.isSuccess) return
         }
+
+        for (pkg in listOf(MI_FILE_MANAGER_PKG, LEGACY_MI_FILE_MANAGER_PKG)) {
+            val launch = pm.getLaunchIntentForPackage(pkg)?.apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (launch != null && runCatching { context.startActivity(launch) }.isSuccess) return
+        }
+
         val docFallback = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
             type = "*/*"

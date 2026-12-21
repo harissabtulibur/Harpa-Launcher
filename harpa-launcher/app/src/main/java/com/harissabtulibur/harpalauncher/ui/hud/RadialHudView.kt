@@ -128,6 +128,13 @@ class RadialHudView @JvmOverloads constructor(
         invalidate()
     }
 
+    fun clearSelection() {
+        if (selectedIndex != -1) {
+            selectedIndex = -1
+            invalidate()
+        }
+    }
+
     /**
      * Handles ongoing touch events forwarded from MainActivity.dispatchTouchEvent
      * so long-press -> immediately slide -> lift finger selects a wedge without re-tapping!

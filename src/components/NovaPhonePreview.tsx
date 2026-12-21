@@ -496,6 +496,9 @@ export function NovaPhonePreview({
   const [hudVolume, setHudVolume] = useState(60);
   const [viewerFile, setViewerFile] = useState<MockIndexedFile | null>(null);
   const [viewerPdfPage, setViewerPdfPage] = useState(1);
+  const [viewerZoom, setViewerZoom] = useState(1);
+  const hudSlidersCardRef = useRef<HTMLDivElement>(null);
+  const hudDraggedSliderRef = useRef(false);
   const [showNotesModal, setShowNotesModal] = useState(false);
   const [quickNotesList, setQuickNotesList] = useState<QuickNoteItem[]>(() => {
     try {
@@ -1514,6 +1517,28 @@ export function NovaPhonePreview({
 
   const handleHomePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (hudOpenRef.current) {
+      // Allow seamless continuous hold -> drag straight onto Brightness/Volume slider without lifting
+      const cardEl = hudSlidersCardRef.current;
+      if (cardEl && !hudActionApp) {
+        const rect = cardEl.getBoundingClientRect();
+        if (
+          e.clientX >= rect.left &&
+          e.clientX <= rect.right &&
+          e.clientY >= rect.top &&
+          e.clientY <= rect.bottom
+        ) {
+          hudDraggedSliderRef.current = true;
+          hudActiveWedgeRef.current = null;
+          setActiveHudWedge(null);
+          const frac = Math.min(1, Math.max(0, (e.clientX - (rect.left + 32)) / Math.max(40, rect.width - 78)));
+          if (e.clientY < rect.top + rect.height / 2) {
+            setHudBrightness(Math.round(10 + frac * 90));
+          } else {
+            setHudVolume(Math.round(frac * 100));
+          }
+          return;
+        }
+      }
       const hit = hitTestHudClient(e.clientX, e.clientY);
       if (hit !== hudActiveWedgeRef.current) {
         hudActiveWedgeRef.current = hit;
@@ -1539,9 +1564,14 @@ export function NovaPhonePreview({
       longPressTimer.current = null;
     }
     if (hudOpenRef.current) {
-      const hit = hitTestHudClient(e.clientX, e.clientY);
-      if (hit) executeHudWedge(hit);
-      else closeHud();
+      if (hudDraggedSliderRef.current) {
+        hudDraggedSliderRef.current = false;
+        closeHud();
+      } else {
+        const hit = hitTestHudClient(e.clientX, e.clientY);
+        if (hit) executeHudWedge(hit);
+        else closeHud();
+      }
       gestureStartY.current = null;
       gestureStartX.current = null;
       return;
@@ -1813,7 +1843,12 @@ export function NovaPhonePreview({
                     notify('Membuka aplikasi Jam Android...');
                   }
                 }}
-                title="Ketuk area jam sampai tanggal untuk buka Jam · Tahan & geser untuk pindah posisi"
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setResizingTarget('clock');
+                }}
+                title="Ketuk area jam sampai tanggal untuk buka Jam · Tahan di padding/margin untuk geser/resize (tidak buka HUD)"
               >
                 <span
                   className="leading-none font-light text-white tracking-tight tabular-nums icon-label-shadow select-none"
@@ -2307,6 +2342,7 @@ export function NovaPhonePreview({
               >
                 {!hudActionApp && (
                   <div
+                    ref={hudSlidersCardRef}
                     style={{ top: sliderTop }}
                     className="absolute left-5 right-5 rounded-2xl bg-[#0F172A]/95 border border-white/20 px-3.5 py-2.5 shadow-2xl space-y-2 text-white"
                     onClick={(e) => e.stopPropagation()}
@@ -3876,13 +3912,24 @@ export function NovaPhonePreview({
               </div>
               <div className="flex-1 overflow-y-auto thin-scroll p-3 space-y-3 text-xs">
                 <section className="bg-white dark:bg-[#111827] rounded-xl p-3 border border-[#E5E7EB] dark:border-[#1E293B] space-y-1.5">
-                  <div className="font-bold text-[#2563EB]">Cara Pakai Utama</div>
-                  <div className="text-[11px] text-[#475569] dark:text-[#CBD5E1] leading-relaxed">
-                    • Ketuk <strong>Jam</strong> untuk membuka aplikasi Jam Android; <strong>tahan &amp; geser</strong> untuk memindahkan posisi.<br />
-                    • <strong>Tahan area kosong</strong> di Home untuk membuka Radial HUD.<br />
-                    • <strong>Geser kiri/kanan</strong> di hasil Search untuk pindah tab filter.<br />
-                    • Tekan <strong>Enter</strong> di Search: jika hasil ada, hanya menyembunyikan keyboard.<br />
-                    • Tombol <strong>Home</strong> selalu mengembalikan Anda ke layar beranda.
+                  <div className="font-bold text-[#2563EB]">Cara Pakai Utama &amp; Gesture</div>
+                  <div className="text-[11px] text-[#475569] dark:text-[#CBD5E1] leading-relaxed space-y-1">
+                    <div>• <strong>Radial HUD (khusus area kosong Home)</strong>: hanya aktif di area kosong Home Screen (tidak aktif di jam/tanggal, dock, atau ikon). Tahan lalu geser ke pilihan menu.</div>
+                    <div>• <strong>Geser langsung ke Slider</strong>: saat menahan area kosong dan HUD muncul, langsung geser jari ke atas ke slider Kecerahan/Volume <strong>tanpa mengangkat jari</strong> untuk mengaturnya. (Jika HUD di atas, slider muncul di bawah.)</div>
+                    <div>• <strong>Jam &amp; Tanggal (padding/margin)</strong>: ketuk untuk buka Jam Android; tahan di dalam area padding/margin untuk <strong>geser (move) &amp; resize</strong> (tidak membuka HUD).</div>
+                    <div>• <strong>Pencarian (klik vs tahan)</strong>: ketuk aplikasi langsung buka normal; tahan aplikasi untuk membuka Radial HUD aksi (Buka, Split, Dock, Home, Info, Sembunyi, Hapus).</div>
+                    <div>• <strong>Domain langsung ke Chrome</strong>: ketik alamat seperti <code>example.com</code> lalu Enter untuk membuka langsung.</div>
+                    <div>• <strong>Swipe &amp; Enter</strong>: geser kiri/kanan di hasil Search untuk pindah tab; tombol Enter hanya menyembunyikan keyboard bila hasil sudah cocok.</div>
+                  </div>
+                </section>
+
+                <section className="bg-white dark:bg-[#111827] rounded-xl p-3 border border-[#E5E7EB] dark:border-[#1E293B] space-y-1.5">
+                  <div className="font-bold text-[#2563EB]">App Drawer, File Viewer &amp; Quick Notes</div>
+                  <div className="text-[11px] text-[#475569] dark:text-[#CBD5E1] leading-relaxed space-y-1">
+                    <div>• <strong>Mode Teks Ultra-Minimalis</strong>: hanya mengubah App Drawer menjadi daftar nama aplikasi (Home &amp; Dock tetap ikon).</div>
+                    <div>• <strong>Auto-Organize Kategori</strong>: tampil di dalam App Drawer (bisa ON/OFF &amp; Edit kategori tiap aplikasi).</div>
+                    <div>• <strong>Simple Read-Only File Viewer</strong>: mendukung PDF, DOC/DOCX, PPT/PPTX, XLS/XLSX/CSV, gambar, &amp; teks dengan <strong>Zoom In / Zoom Out / Reset</strong>, info <strong>lokasi file</strong>, Buka Folder, &amp; App Lain (termasuk <strong>Mi File Manager</strong> <code>com.mi.android.globalFileexplorer</code>).</div>
+                    <div>• <strong>Quick Notes (Notepad++ Simple)</strong>: buka dari Radial HUD → <strong>Notes</strong>. Beranda grid judul + 3–5 kata isi, editor bernomor baris, database lokal Room &amp; ikut backup JSON v3.</div>
                   </div>
                 </section>
 
@@ -3915,12 +3962,12 @@ export function NovaPhonePreview({
                 </section>
 
                 <section className="bg-white dark:bg-[#111827] rounded-xl p-3 border border-[#E5E7EB] dark:border-[#1E293B] space-y-1">
-                  <div className="font-bold text-[#2563EB]">Fitur Lainnya</div>
+                  <div className="font-bold text-[#2563EB]">Performa, Stabilitas &amp; Backup</div>
                   <div className="text-[11px] text-[#475569] dark:text-[#CBD5E1] leading-relaxed">
-                    • File Search mencakup Internal Storage, <strong>SD Card</strong>, dan <strong>USB OTG</strong>.<br />
-                    • <strong>Badge Hijau</strong> notifikasi belum dibuka.<br />
-                    • Mode <strong>Normal vs Ringan</strong> untuk cegah blank saat Refresh RAM.<br />
-                    • Pengaturan grid ala Windows &amp; Export/Import JSON.
+                    • File Search mencakup Internal Storage, <strong>SD Card</strong>, dan <strong>USB OTG</strong> (indeks periodik via <strong>WorkManager</strong>).<br />
+                    • Cache ikon memakai <strong>LruCache</strong> dan state Home/Dock disimpan di <strong>ViewModel</strong> (aman saat Clear Recent).<br />
+                    • <strong>Badge Hijau</strong> notifikasi belum dibuka &amp; widget drag-pindah / drag-resize.<br />
+                    • Pengaturan grid ala Windows &amp; Export/Import Backup JSON v3 (mencakup Quick Notes).
                   </div>
                 </section>
               </div>
@@ -5158,36 +5205,46 @@ export function NovaPhonePreview({
                   <div className="min-w-0 flex-1">
                     <div className="text-xs font-bold truncate">{viewerFile.name}</div>
                     <div className="text-[10px] text-slate-400 truncate">
-                      Read-only · {viewerFile.size} · .{viewerFile.extension}
+                      Read-only · {viewerFile.size} · {viewerFile.extension.toUpperCase()}
+                    </div>
+                    <div className="text-[9.5px] font-mono text-slate-500 truncate">
+                      {viewerFile.path}
                     </div>
                   </div>
                 </div>
                 <div className="px-3 py-2 flex items-center gap-2 bg-[#1E293B]/70 border-b border-white/10">
                   <button
-                    onClick={() => notify(`Membuka folder: ${viewerFile.folder}`)}
+                    onClick={() => notify(`Membuka folder (termasuk Mi File Manager): ${viewerFile.folder}`)}
                     className="flex-1 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-[11px] font-semibold flex items-center justify-center gap-1.5"
                   >
                     <FolderOpen className="w-3.5 h-3.5 text-[#FBBF24]" />
                     <span>Buka Folder</span>
                   </button>
                   <button
-                    onClick={() => notify(`Membuka dengan aplikasi lain: ${viewerFile.name}`)}
+                    onClick={() => notify(`Chooser App Lain (+ Mi File Manager): ${viewerFile.name}`)}
                     className="flex-1 py-1.5 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] text-[11px] font-semibold flex items-center justify-center gap-1.5"
                   >
                     <ExternalLink className="w-3.5 h-3.5" />
                     <span>App Lain</span>
                   </button>
                 </div>
-                <div className="flex-1 overflow-y-auto thin-scroll p-3">
+                <div className="flex-1 overflow-auto thin-scroll p-3">
+                  <div
+                    style={{
+                      transform: `scale(${viewerZoom})`,
+                      transformOrigin: 'top left',
+                      width: viewerZoom > 1 ? `${Math.round(100 * viewerZoom)}%` : '100%',
+                    }}
+                  >
                   {isPdf && (
                     <div className="space-y-2">
-                      <div className="bg-white text-slate-900 rounded-xl p-4 min-h-[340px] shadow-inner space-y-2">
+                      <div className="bg-white text-slate-900 rounded-xl p-4 min-h-[300px] shadow-inner space-y-2">
                         <div className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">
                           PDF Renderer · Halaman {viewerPdfPage}/3
                         </div>
                         <div className="text-sm font-bold">{viewerFile.name.replace(/\.[^.]+$/, '')}</div>
                         <p className="text-[11px] leading-relaxed text-slate-700">
-                          Pratinjau dokumen PDF read-only di dalam Harpa Launcher. Gunakan tombol panah di bawah untuk berpindah halaman.
+                          Pratinjau dokumen PDF read-only di dalam Harpa Launcher. Gunakan tombol panah untuk berpindah halaman dan tombol Zoom di bawah untuk memperbesar/memperkecil.
                         </p>
                         <div className="h-24 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center text-[10.5px] text-slate-500">
                           Konten Halaman {viewerPdfPage}
@@ -5274,20 +5331,46 @@ export function NovaPhonePreview({
                         Paragraf dokumen diekstrak langsung dari word/document.xml untuk dibaca cepat tanpa meninggalkan launcher.
                       </p>
                       <p className="text-[11px] leading-relaxed text-slate-700">
-                        Pilih tombol App Lain di atas jika Anda ingin mengedit dokumen ini di aplikasi Word/Docs eksternal.
+                        Pilih tombol App Lain di atas jika Anda ingin membuka file dengan Word/Docs atau Mi File Manager.
                       </p>
                     </div>
                   )}
                   {!isPdf && !isImage && !isSheet && !isPpt && !isDoc && (
                     <pre className="bg-[#0B1120] border border-white/10 rounded-xl p-3 text-[11px] font-mono text-emerald-300 whitespace-pre-wrap leading-relaxed">
 {`# ${viewerFile.name}
-Folder: ${viewerFile.folder}
+Lokasi: ${viewerFile.path}
 Ukuran: ${viewerFile.size}
 Mode: Read-only Text Viewer
 
 Isi teks file ditampilkan di sini secara ringan menggunakan monospace viewer.`}
                     </pre>
                   )}
+                  </div>
+                </div>
+                <div className="px-3 py-1.5 bg-[#162032] border-t border-white/10 flex items-center justify-center gap-2 text-[11px]">
+                  <button
+                    onClick={() => setViewerZoom((z) => Math.max(0.5, Number((z - 0.25).toFixed(2))))}
+                    disabled={viewerZoom <= 0.5}
+                    className="w-8 h-7 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-40 font-bold"
+                  >
+                    −
+                  </button>
+                  <span className="w-12 text-center font-mono tabular-nums text-slate-200">
+                    {Math.round(viewerZoom * 100)}%
+                  </span>
+                  <button
+                    onClick={() => setViewerZoom((z) => Math.min(4, Number((z + 0.25).toFixed(2))))}
+                    disabled={viewerZoom >= 4}
+                    className="w-8 h-7 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-40 font-bold"
+                  >
+                    +
+                  </button>
+                  <button
+                    onClick={() => setViewerZoom(1)}
+                    className="ml-2 px-2.5 h-7 rounded-lg bg-[#38BDF8]/15 text-[#38BDF8] font-semibold text-[10.5px]"
+                  >
+                    Reset
+                  </button>
                 </div>
               </div>
             );

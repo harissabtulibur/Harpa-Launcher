@@ -13,6 +13,8 @@ import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.util.Xml
 import android.view.Gravity
+import android.view.MotionEvent
+import android.view.ScaleGestureDetector
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.TableRow
@@ -43,6 +45,13 @@ class FileViewerActivity : AppCompatActivity() {
     private var pdfRenderer: PdfRenderer? = null
     private var pdfPageIndex: Int = 0
     private var currentPdfBitmap: Bitmap? = null
+    private var zoomScale: Float = 1.0f
+    private var baseTextSizeSp: Float = 13f
+    private var baseImageWidthPx: Int = 0
+    private var baseImageHeightPx: Int = 0
+    private val pptBodyViews = mutableListOf<TextView>()
+    private val tableCellViews = mutableListOf<TextView>()
+    private lateinit var scaleGestureDetector: ScaleGestureDetector
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -62,9 +71,30 @@ class FileViewerActivity : AppCompatActivity() {
             contentUri = intent.getStringExtra(EXTRA_URI).orEmpty()
         )
 
+        val extLabel = currentFile.extension.ifBlank {
+            currentFile.name.substringAfterLast('.', "file")
+        }.uppercase(Locale.ROOT)
         binding.viewerFileName.text = currentFile.name
         binding.viewerFileMeta.text =
-            "Read-only · ${FileActionsHelper.formatSize(currentFile.sizeBytes)} · ${currentFile.folderName}"
+            "Read-only · ${FileActionsHelper.formatSize(currentFile.sizeBytes)} · $extLabel"
+        val displayLocation = currentFile.path.ifBlank {
+            currentFile.contentUri.ifBlank { currentFile.folderName }
+        }
+        binding.viewerFilePath.text = displayLocation
+
+        scaleGestureDetector = ScaleGestureDetector(
+            this,
+            object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                override fun onScale(detector: ScaleGestureDetector): Boolean {
+                    val next = (zoomScale * detector.scaleFactor).coerceIn(0.5f, 4.0f)
+                    if (kotlin.math.abs(next - zoomScale) > 0.01f) {
+                        zoomScale = next
+                        applyZoom()
+                    }
+                    return true
+                }
+            }
+        )
 
         binding.btnViewerBack.setOnClickListener { finish() }
         binding.btnViewerOpenFolder.setOnClickListener {
@@ -72,6 +102,18 @@ class FileViewerActivity : AppCompatActivity() {
         }
         binding.btnViewerOpenExternal.setOnClickListener {
             FileActionsHelper.openExternal(this, currentFile)
+        }
+        binding.btnZoomOut.setOnClickListener {
+            zoomScale = (zoomScale - 0.25f).coerceIn(0.5f, 4.0f)
+            applyZoom()
+        }
+        binding.btnZoomIn.setOnClickListener {
+            zoomScale = (zoomScale + 0.25f).coerceIn(0.5f, 4.0f)
+            applyZoom()
+        }
+        binding.btnZoomReset.setOnClickListener {
+            zoomScale = 1.0f
+            applyZoom()
         }
         binding.btnPdfPrev.setOnClickListener {
             if (pdfPageIndex > 0) {
@@ -87,7 +129,40 @@ class FileViewerActivity : AppCompatActivity() {
             }
         }
 
+        applyZoom()
         loadFileContent()
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (::scaleGestureDetector.isInitialized && ev.pointerCount >= 2) {
+            scaleGestureDetector.onTouchEvent(ev)
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
+    private fun applyZoom() {
+        val pct = (zoomScale * 100f).toInt()
+        binding.viewerZoomLabel.text = "$pct%"
+        binding.btnZoomOut.isEnabled = zoomScale > 0.5f
+        binding.btnZoomIn.isEnabled = zoomScale < 4.0f
+
+        if (binding.viewerImageScroll.visibility == View.VISIBLE && baseImageWidthPx > 0 && baseImageHeightPx > 0) {
+            val lp = binding.viewerImageView.layoutParams
+            lp.width = (baseImageWidthPx * zoomScale).toInt().coerceAtLeast(1)
+            lp.height = (baseImageHeightPx * zoomScale).toInt().coerceAtLeast(1)
+            binding.viewerImageView.layoutParams = lp
+        }
+        if (binding.viewerTextScroll.visibility == View.VISIBLE) {
+            binding.viewerTextContent.textSize = (baseTextSizeSp * zoomScale).coerceIn(8f, 42f)
+            pptBodyViews.forEach { tv ->
+                tv.textSize = (14f * zoomScale).coerceIn(8f, 42f)
+            }
+        }
+        if (binding.viewerTableScroll.visibility == View.VISIBLE) {
+            tableCellViews.forEach { tv ->
+                tv.textSize = (12f * zoomScale).coerceIn(7f, 34f)
+            }
+        }
     }
 
     override fun onDestroy() {
@@ -191,7 +266,11 @@ class FileViewerActivity : AppCompatActivity() {
             if (bmp != null) {
                 val prev = currentPdfBitmap
                 currentPdfBitmap = bmp
+                val screenW = resources.displayMetrics.widthPixels.coerceAtLeast(360)
+                baseImageWidthPx = screenW
+                baseImageHeightPx = (screenW.toFloat() * bmp.height / bmp.width.coerceAtLeast(1)).toInt()
                 binding.viewerImageView.setImageBitmap(bmp)
+                applyZoom()
                 if (prev != null && prev !== bmp && !prev.isRecycled) prev.recycle()
             }
         }
@@ -219,7 +298,11 @@ class FileViewerActivity : AppCompatActivity() {
                 return@launch
             }
             binding.viewerImageScroll.visibility = View.VISIBLE
+            val screenW = resources.displayMetrics.widthPixels.coerceAtLeast(360)
+            baseImageWidthPx = screenW
+            baseImageHeightPx = (screenW.toFloat() * bitmap.height / bitmap.width.coerceAtLeast(1)).toInt()
             binding.viewerImageView.setImageBitmap(bitmap)
+            applyZoom()
         }
     }
 
@@ -275,9 +358,10 @@ class FileViewerActivity : AppCompatActivity() {
                 return@launch
             }
             binding.viewerTextScroll.visibility = View.VISIBLE
+            baseTextSizeSp = 14f
             binding.viewerTextContent.typeface = Typeface.SANS_SERIF
-            binding.viewerTextContent.textSize = 14f
             binding.viewerTextContent.text = text
+            applyZoom()
         }
     }
 
@@ -345,6 +429,7 @@ class FileViewerActivity : AppCompatActivity() {
             binding.viewerTextScroll.visibility = View.VISIBLE
             val container = binding.viewerTextContainer
             container.removeAllViews()
+            pptBodyViews.clear()
             val density = resources.displayMetrics.density
             fun dp(v: Int): Int = (v * density).toInt()
             slides.forEach { (num, text) ->
@@ -374,10 +459,12 @@ class FileViewerActivity : AppCompatActivity() {
                     setTextColor(Color.parseColor("#E2E8F0"))
                     setTextIsSelectable(true)
                 }
+                pptBodyViews.add(body)
                 card.addView(title)
                 card.addView(body)
                 container.addView(card)
             }
+            applyZoom()
         }
     }
 
@@ -438,6 +525,7 @@ class FileViewerActivity : AppCompatActivity() {
         binding.viewerTableScroll.visibility = View.VISIBLE
         val table = binding.viewerTableLayout
         table.removeAllViews()
+        tableCellViews.clear()
         val density = resources.displayMetrics.density
         fun dp(v: Int): Int = (v * density).toInt()
 
@@ -461,10 +549,12 @@ class FileViewerActivity : AppCompatActivity() {
                     gravity = Gravity.START
                     maxWidth = dp(220)
                 }
+                tableCellViews.add(tv)
                 row.addView(tv)
             }
             table.addView(row)
         }
+        applyZoom()
     }
 
     private fun extractParagraphText(xmlBytes: ByteArray, textTag: String, paraTag: String): String {

@@ -33,6 +33,7 @@ import com.harissabtulibur.harpalauncher.databinding.ActivitySettingsBinding
 import com.harissabtulibur.harpalauncher.system.PermissionHelper
 import com.harissabtulibur.harpalauncher.ui.help.HelpActivity
 import com.harissabtulibur.harpalauncher.util.AccentColorHelper
+import com.harissabtulibur.harpalauncher.util.FolderOpener
 import com.harissabtulibur.harpalauncher.util.ThemeManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -360,6 +361,7 @@ class LauncherSettingsActivity : AppCompatActivity() {
 
         binding.switchFileSearch.isChecked = settings.fileSearchEnabled
         binding.valIndexedFolders.text = settings.indexedFolders.joinToString(", ")
+        binding.valPreferredExplorer.text = FolderOpener.getPreferredFileManagerLabel(this)
 
         binding.valAboutSummary.text = "${AppConstants.APP_NAME} v${AppConstants.VERSION_NAME} (${AppConstants.VERSION_CODE})"
     }
@@ -653,6 +655,7 @@ class LauncherSettingsActivity : AppCompatActivity() {
         // File Search & SD/OTG
         binding.switchFileSearch.setOnCheckedChangeListener { _, checked -> save { it.copy(fileSearchEnabled = checked) } }
         binding.rowIndexedFolders.setOnClickListener { showFolderMultiChoiceDialog() }
+        binding.rowPreferredExplorer.setOnClickListener { showPreferredExplorerDialog() }
         binding.btnRebuildIndex.setOnClickListener {
             lifecycleScope.launch {
                 showLoadingPopup("Memindai Penyimpanan", "Mengindeks memori internal, SD Card & USB OTG...")
@@ -1314,5 +1317,48 @@ class LauncherSettingsActivity : AppCompatActivity() {
         }
         startActivity(intent)
         finish()
+    }
+
+    private fun showPreferredExplorerDialog() {
+        val installed = FolderOpener.getInstalledFileManagers(this)
+        val currentPref = FolderOpener.getPreferredFileManager(this)
+
+        val labels = mutableListOf<String>()
+        val values = mutableListOf<String>()
+
+        labels.add("Otomatis (Pilih Explorer terinstall)")
+        values.add(FolderOpener.PREF_AUTO)
+
+        installed.forEach { fm ->
+            labels.add(if (fm.isBuiltIn) "${fm.label} (Bawaan)" else fm.label)
+            values.add(fm.packageName)
+        }
+
+        labels.add("Folder View Bawaan Launcher")
+        values.add(FolderOpener.PREF_IN_APP)
+
+        // Jika preferensi tersimpan sedang tidak terinstall, tetap tampilkan agar pengaturan tidak hilang
+        if (currentPref.isNotBlank() && currentPref != FolderOpener.PREF_IN_APP && currentPref !in values) {
+            labels.add("$currentPref (tersimpan, belum terinstall)")
+            values.add(currentPref)
+        }
+
+        val checkedIdx = values.indexOf(currentPref).coerceAtLeast(0)
+        AlertDialog.Builder(this)
+            .setTitle("Pilih File Explorer")
+            .setSingleChoiceItems(labels.toTypedArray(), checkedIdx) { dialog, which ->
+                val chosen = values[which]
+                FolderOpener.savePreferredFileManager(this, chosen)
+                binding.valPreferredExplorer.text = FolderOpener.getPreferredFileManagerLabel(this)
+                dialog.dismiss()
+                Toast.makeText(
+                    this,
+                    if (chosen.isBlank()) "File Explorer diatur ke Otomatis."
+                    else "Preferensi File Explorer disimpan.",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+            .setNegativeButton("Tutup", null)
+            .show()
     }
 }

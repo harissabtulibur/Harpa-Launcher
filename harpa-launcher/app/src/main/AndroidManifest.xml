@@ -50,6 +50,7 @@
     <!-- Android 11+ package visibility for universal file managers & external viewers -->
     <queries>
         <package android:name="com.google.android.documentsui" />
+        <package android:name="com.android.documentsui" />
         <package android:name="pl.solidexplorer2" />
         <package android:name="com.cxinventor.file.explorer" />
         <package android:name="com.mi.android.globalFileexplorer" />

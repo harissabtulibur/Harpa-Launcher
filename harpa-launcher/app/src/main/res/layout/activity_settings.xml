@@ -618,6 +618,11 @@
                     <TextView android:id="@+id/valIndexedFolders" style="@style/SettingsRowValue" android:text="Semua" />
                 </LinearLayout>
 
+                <LinearLayout android:id="@+id/rowPreferredExplorer" style="@style/SettingsRow">
+                    <TextView style="@style/SettingsRowTitle" android:text="File Explorer Pilihan" />
+                    <TextView android:id="@+id/valPreferredExplorer" style="@style/SettingsRowValue" android:text="Otomatis" />
+                </LinearLayout>
+
                 <LinearLayout style="@style/SettingsRowVertical">
                     <TextView style="@style/SettingsRowTitle" android:text="Penyimpanan Terdeteksi (Internal / SD Card / OTG)" />
                     <TextView

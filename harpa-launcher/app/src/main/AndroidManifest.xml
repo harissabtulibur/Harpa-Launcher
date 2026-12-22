@@ -47,10 +47,30 @@
         android:name="android.hardware.usb.host"
         android:required="false" />
 
-    <!-- Android 11+ package visibility so Mi File Manager and external viewers always appear in chooser -->
+    <!-- Android 11+ package visibility for universal file managers & external viewers -->
     <queries>
+        <package android:name="com.google.android.documentsui" />
+        <package android:name="pl.solidexplorer2" />
+        <package android:name="com.cxinventor.file.explorer" />
         <package android:name="com.mi.android.globalFileexplorer" />
+        <package android:name="com.mi.android.fileexplorer" />
         <package android:name="com.android.fileexplorer" />
+        <package android:name="com.sec.android.app.myfiles" />
+        <package android:name="com.ghisler.android.TotalCommander" />
+        <package android:name="me.zhanghai.android.files" />
+        <package android:name="com.alphainventor.filemanager" />
+        <package android:name="com.rs.explorer.filemanager" />
+        <package android:name="com.amaze.filemanager" />
+        <package android:name="com.coloros.filemanager" />
+        <package android:name="com.oppo.filemanager" />
+        <package android:name="com.vivo.filemanager" />
+        <package android:name="com.iqoo.filemanager" />
+        <package android:name="nextapp.fx" />
+        <package android:name="com.transsion.filemanager" />
+        <package android:name="com.transsion.filemanagerx" />
+        <package android:name="com.asus.filemanager" />
+        <package android:name="com.oneplus.filemanager" />
+        <package android:name="com.huawei.hidisk" />
         <package android:name="com.google.android.apps.nbu.files" />
         <intent>
             <action android:name="android.intent.action.VIEW" />
@@ -63,6 +83,9 @@
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:mimeType="vnd.android.document/directory" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.OPEN_DOCUMENT_TREE" />
         </intent>
         <intent>
             <action android:name="android.intent.action.OPEN_DOCUMENT" />
@@ -137,6 +160,14 @@
             android:name=".ui.viewer.FileViewerActivity"
             android:exported="false"
             android:label="Harpa Viewer"
+            android:parentActivityName=".MainActivity"
+            android:theme="@style/Theme.HarpaLauncher.Settings" />
+
+        <!-- Built-in In-App Folder Viewer Activity (Fallback Lapis 4) -->
+        <activity
+            android:name=".ui.viewer.FolderViewActivity"
+            android:exported="false"
+            android:label="Folder"
             android:parentActivityName=".MainActivity"
             android:theme="@style/Theme.HarpaLauncher.Settings" />
 

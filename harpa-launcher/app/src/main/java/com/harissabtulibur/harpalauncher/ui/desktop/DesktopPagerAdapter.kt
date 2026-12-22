@@ -55,6 +55,7 @@ class DesktopPagerAdapter(
     private var lockLayout: Boolean = false
     private var ultraMinimalMode: Boolean = false
     private var accentColor: String = "blue"
+    private var themeColor: String = "blue"
     private var badgesEnabled: Boolean = true
     private var badgeCounts: Map<String, Int> = emptyMap()
 
@@ -69,7 +70,8 @@ class DesktopPagerAdapter(
         showAddPage: Boolean = true,
         lockLayout: Boolean = false,
         ultraMinimalMode: Boolean = false,
-        accentColor: String = "blue"
+        accentColor: String = "blue",
+        themeColor: String = this.themeColor
     ) {
         this.pages = pages
         this.columns = columns.coerceIn(4, 6)
@@ -82,7 +84,16 @@ class DesktopPagerAdapter(
         this.lockLayout = lockLayout
         this.ultraMinimalMode = ultraMinimalMode
         this.accentColor = com.harissabtulibur.harpalauncher.util.AccentColorHelper.sanitize(accentColor)
+        this.themeColor = com.harissabtulibur.harpalauncher.util.AccentColorHelper.sanitize(themeColor)
         notifyDataSetChanged()
+    }
+
+    fun updateThemeColor(colorId: String) {
+        val clean = com.harissabtulibur.harpalauncher.util.AccentColorHelper.sanitize(colorId)
+        if (this.themeColor != clean) {
+            this.themeColor = clean
+            notifyDataSetChanged()
+        }
     }
 
     fun getRealPageCount(): Int = pages.size
@@ -213,7 +224,10 @@ class DesktopPagerAdapter(
                         background = GradientDrawable().apply {
                             cornerRadius = dp(14).toFloat()
                             setColor(Color.parseColor("#24000000"))
-                            setStroke(dp(1), Color.parseColor("#33FFFFFF"))
+                            setStroke(
+                                dp(1).coerceAtLeast(1),
+                                com.harissabtulibur.harpalauncher.util.ThemeManager.getOutlineColor(themeColor, 200)
+                            )
                         }
                         clipToOutline = true
                         setOnLongClickListener {

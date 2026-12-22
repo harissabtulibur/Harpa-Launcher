@@ -32,7 +32,10 @@ import com.harissabtulibur.harpalauncher.data.IndexedFileItem
 import com.harissabtulibur.harpalauncher.databinding.ActivityFileViewerBinding
 import com.harissabtulibur.harpalauncher.util.AccentColorHelper
 import com.harissabtulibur.harpalauncher.util.FileActionsHelper
+import com.harissabtulibur.harpalauncher.util.FolderOpener
+import com.harissabtulibur.harpalauncher.util.ThemeManager
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.xmlpull.v1.XmlPullParser
@@ -56,17 +59,21 @@ class FileViewerActivity : AppCompatActivity() {
     private var baseTextSizeSp: Float = 13f
     private var baseImageWidthPx: Int = 0
     private var baseImageHeightPx: Int = 0
+    private val pptCardViews = mutableListOf<LinearLayout>()
     private val pptBodyViews = mutableListOf<TextView>()
     private val pptTitleViews = mutableListOf<TextView>()
     private val tableCellViews = mutableListOf<TextView>()
+    private val tableDataRows = mutableListOf<TableRow>()
     private var tableHeaderRow: TableRow? = null
     private var accentColorInt: Int = Color.parseColor("#3B82F6")
+    private var currentPalette: ThemeManager.ThemePalette = ThemeManager.getPalette("blue")
     private lateinit var scaleGestureDetector: ScaleGestureDetector
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityFileViewerBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        currentPalette = ThemeManager.getPalette(ThemeManager.getThemeColor(this))
         applyAccentTheme()
         lifecycleScope.launch {
             val savedAccent = runCatching {
@@ -74,6 +81,12 @@ class FileViewerActivity : AppCompatActivity() {
             }.getOrDefault("blue")
             accentColorInt = AccentColorHelper.getColorInt(savedAccent)
             applyAccentTheme()
+        }
+        lifecycleScope.launch {
+            ThemeManager.themeColorFlow.collectLatest { colorId ->
+                currentPalette = ThemeManager.getPalette(colorId)
+                applyAccentTheme()
+            }
         }
 
         currentFile = IndexedFileItem(
@@ -119,7 +132,7 @@ class FileViewerActivity : AppCompatActivity() {
 
         binding.btnViewerBack.setOnClickListener { finish() }
         binding.btnViewerOpenFolder.setOnClickListener {
-            FileActionsHelper.openContainingFolder(this, currentFile)
+            FolderOpener.openFolderUniversal(this, currentFile.path.ifBlank { currentFile.folderName })
         }
         binding.btnViewerOpenExternal.setOnClickListener {
             FileActionsHelper.openExternal(this, currentFile)
@@ -162,12 +175,66 @@ class FileViewerActivity : AppCompatActivity() {
     }
 
     private fun applyAccentTheme() {
-        binding.viewerLoading.indeterminateTintList = ColorStateList.valueOf(accentColorInt)
+        val p = currentPalette
+        val density = resources.displayMetrics.density
+        binding.viewerRoot.setBackgroundColor(p.background)
+        binding.viewerToolbar.setBackgroundColor(p.surface)
+        binding.viewerZoomControls.setBackgroundColor(p.subtleBg)
+        binding.viewerPdfControls.setBackgroundColor(p.surface)
+        window.statusBarColor = p.surface
+
+        binding.btnViewerBack.imageTintList = ColorStateList.valueOf(p.iconTint)
+        binding.viewerFileName.setTextColor(p.textPrimary)
+        binding.viewerFileMeta.setTextColor(p.textSecondary)
+        binding.viewerFilePath.setTextColor(p.textSecondary)
+        binding.viewerTextContent.setTextColor(p.textPrimary)
+        binding.viewerErrorText.setTextColor(p.textSecondary)
+        binding.viewerZoomLabel.setTextColor(p.textPrimary)
+        binding.viewerPdfPageLabel.setTextColor(p.textPrimary)
+
+        binding.btnZoomOut.setTextColor(p.textPrimary)
+        binding.btnZoomIn.setTextColor(p.textPrimary)
+        binding.btnPdfPrev.setTextColor(p.textPrimary)
+        binding.btnPdfNext.setTextColor(p.textPrimary)
         binding.btnZoomReset.setTextColor(accentColorInt)
-        binding.btnViewerOpenFolder.setTextColor(Color.WHITE)
-        binding.btnViewerOpenExternal.setTextColor(Color.WHITE)
-        pptTitleViews.forEach { it.setTextColor(accentColorInt) }
+
+        val btnDrawable = ThemeManager.makeOutlinedDrawable(
+            fillColor = if (p.isLight) p.subtleBg else Color.parseColor("#26FFFFFF"),
+            borderColor = ThemeManager.getOutlineColor(p.id, 180),
+            cornerDp = 8f,
+            strokeDp = 1f,
+            density = density
+        )
+        binding.btnViewerOpenFolder.background = btnDrawable
+        binding.btnViewerOpenExternal.background = btnDrawable.constantState?.newDrawable()?.mutate() ?: btnDrawable
+        binding.btnViewerOpenFolder.setTextColor(p.textPrimary)
+        binding.btnViewerOpenExternal.setTextColor(p.textPrimary)
+
+        binding.viewerLoading.indeterminateTintList = ColorStateList.valueOf(accentColorInt)
+        pptCardViews.forEach { card ->
+            card.background = ThemeManager.makeOutlinedDrawable(
+                fillColor = p.cardBg,
+                borderColor = ThemeManager.getOutlineColor(p.id, 140),
+                cornerDp = 12f,
+                strokeDp = 1f,
+                density = density
+            )
+        }
+        pptTitleViews.forEach { it.setTextColor(if (p.isLight) p.iconTint else accentColorInt) }
+        pptBodyViews.forEach { it.setTextColor(p.textPrimary) }
         tableHeaderRow?.setBackgroundColor(accentColorInt)
+        val headerTextColor = ThemeManager.getContrastTextColor(accentColorInt)
+        tableHeaderRow?.let { row ->
+            for (i in 0 until row.childCount) {
+                (row.getChildAt(i) as? TextView)?.setTextColor(headerTextColor)
+            }
+        }
+        tableDataRows.forEachIndexed { idx, row ->
+            row.setBackgroundColor(if (idx % 2 == 0) p.background else p.cardBg)
+            for (i in 0 until row.childCount) {
+                (row.getChildAt(i) as? TextView)?.setTextColor(p.textPrimary)
+            }
+        }
     }
 
     private fun applyZoom() {
@@ -229,7 +296,7 @@ class FileViewerActivity : AppCompatActivity() {
             .setTitle("Lokasi File")
             .setMessage(msg)
             .setPositiveButton("Buka Folder") { _, _ ->
-                FileActionsHelper.openContainingFolder(this, currentFile)
+                FolderOpener.openFolderUniversal(this, currentFile.path.ifBlank { currentFile.folderName })
             }
             .setNeutralButton("Salin Path") { _, _ ->
                 val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -504,6 +571,7 @@ class FileViewerActivity : AppCompatActivity() {
             binding.viewerTextScroll.visibility = View.VISIBLE
             val container = binding.viewerTextContainer
             container.removeAllViews()
+            pptCardViews.clear()
             pptBodyViews.clear()
             pptTitleViews.clear()
             val density = resources.displayMetrics.density
@@ -512,28 +580,31 @@ class FileViewerActivity : AppCompatActivity() {
                 val card = LinearLayout(this@FileViewerActivity).apply {
                     orientation = LinearLayout.VERTICAL
                     setPadding(dp(14), dp(12), dp(14), dp(12))
-                    background = GradientDrawable().apply {
-                        cornerRadius = dp(12).toFloat()
-                        setColor(Color.parseColor("#1E293B"))
-                        setStroke(dp(1), Color.parseColor("#334155"))
-                    }
+                    background = ThemeManager.makeOutlinedDrawable(
+                        fillColor = currentPalette.cardBg,
+                        borderColor = ThemeManager.getOutlineColor(currentPalette.id, 140),
+                        cornerDp = 12f,
+                        strokeDp = 1f,
+                        density = density
+                    )
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT,
                         LinearLayout.LayoutParams.WRAP_CONTENT
                     ).apply { bottomMargin = dp(12) }
                 }
+                pptCardViews.add(card)
                 val title = TextView(this@FileViewerActivity).apply {
                     this.text = "Slide $num"
                     textSize = 12f
                     typeface = Typeface.DEFAULT_BOLD
-                    setTextColor(accentColorInt)
+                    setTextColor(if (currentPalette.isLight) currentPalette.iconTint else accentColorInt)
                     setPadding(0, 0, 0, dp(6))
                 }
                 pptTitleViews.add(title)
                 val body = TextView(this@FileViewerActivity).apply {
                     this.text = text.ifBlank { "(Tanpa teks / hanya gambar)" }
                     textSize = 14f
-                    setTextColor(Color.parseColor("#E2E8F0"))
+                    setTextColor(currentPalette.textPrimary)
                     setTextIsSelectable(true)
                 }
                 pptBodyViews.add(body)
@@ -603,26 +674,28 @@ class FileViewerActivity : AppCompatActivity() {
         val table = binding.viewerTableLayout
         table.removeAllViews()
         tableCellViews.clear()
+        tableDataRows.clear()
         tableHeaderRow = null
         val density = resources.displayMetrics.density
         fun dp(v: Int): Int = (v * density).toInt()
+        val headerTextColor = ThemeManager.getContrastTextColor(accentColorInt)
 
         rows.take(150).forEachIndexed { rIdx, cols ->
             val row = TableRow(this).apply {
                 setBackgroundColor(
                     when {
                         rIdx == 0 -> accentColorInt
-                        rIdx % 2 == 0 -> Color.parseColor("#1E293B")
-                        else -> Color.parseColor("#0F172A")
+                        rIdx % 2 == 0 -> currentPalette.cardBg
+                        else -> currentPalette.background
                     }
                 )
             }
-            if (rIdx == 0) tableHeaderRow = row
+            if (rIdx == 0) tableHeaderRow = row else tableDataRows.add(row)
             cols.take(20).forEach { cellText ->
                 val tv = TextView(this).apply {
                     text = cellText
                     textSize = 12f
-                    setTextColor(Color.WHITE)
+                    setTextColor(if (rIdx == 0) headerTextColor else currentPalette.textPrimary)
                     typeface = if (rIdx == 0) Typeface.DEFAULT_BOLD else Typeface.MONOSPACE
                     setPadding(dp(10), dp(7), dp(10), dp(7))
                     gravity = Gravity.START

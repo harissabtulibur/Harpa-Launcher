@@ -99,6 +99,7 @@ class SettingsExportImportManager(private val context: Context) {
             put("hudColorMode", if (settings.hudColorMode == "accent") "accent" else "random")
             put("appCategoryOverrides", catOverridesObj)
             put("accentColor", com.harissabtulibur.harpalauncher.util.AccentColorHelper.sanitize(settings.accentColor))
+            put("themeColor", com.harissabtulibur.harpalauncher.util.AccentColorHelper.sanitize(settings.themeColor))
             put("homeClockOffsetX", settings.homeClockOffsetX)
             put("homeClockOffsetY", settings.homeClockOffsetY)
             put("myAppsGridColumns", settings.myAppsGridColumns)
@@ -294,6 +295,7 @@ class SettingsExportImportManager(private val context: Context) {
             hudColorMode = if (json.optString("hudColorMode") == "accent") "accent" else "random",
             appCategoryOverrides = catOverrides,
             accentColor = com.harissabtulibur.harpalauncher.util.AccentColorHelper.sanitize(json.optString("accentColor", "blue")),
+            themeColor = com.harissabtulibur.harpalauncher.util.AccentColorHelper.sanitize(json.optString("themeColor", "blue")),
             homeClockOffsetX = json.optInt("homeClockOffsetX", 0),
             homeClockOffsetY = json.optInt("homeClockOffsetY", 0),
             myAppsGridColumns = json.optInt("myAppsGridColumns", 4).coerceIn(3, 5),

@@ -117,69 +117,7 @@ object FileActionsHelper {
     }
 
     fun openContainingFolder(context: Context, item: IndexedFileItem) {
-        val pm = context.packageManager
-        val parentDir = File(item.path).parentFile
-        val folderUri = when {
-            parentDir != null && parentDir.exists() -> runCatching {
-                FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", parentDir)
-            }.getOrNull()
-            item.contentUri.startsWith("content://") -> runCatching { Uri.parse(item.contentUri) }.getOrNull()
-            else -> null
-        }
-
-        // Prefer Mi File Manager in chooser when installed
-        val candidates = mutableListOf<Intent>()
-        if (folderUri != null) {
-            for (pkg in listOf(MI_FILE_MANAGER_PKG, LEGACY_MI_FILE_MANAGER_PKG)) {
-                if (isPackageInstalled(pm, pkg)) {
-                    candidates.add(
-                        Intent(Intent.ACTION_VIEW).apply {
-                            setDataAndType(folderUri, DocumentsContract.Document.MIME_TYPE_DIR)
-                            setPackage(pkg)
-                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-                        }
-                    )
-                    candidates.add(
-                        Intent(Intent.ACTION_VIEW).apply {
-                            setDataAndType(folderUri, "resource/folder")
-                            setPackage(pkg)
-                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-                        }
-                    )
-                }
-            }
-            val genericDir = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(folderUri, DocumentsContract.Document.MIME_TYPE_DIR)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            val chooser = Intent.createChooser(genericDir, "Buka folder ${item.folderName}").apply {
-                if (candidates.isNotEmpty()) {
-                    putExtra(Intent.EXTRA_INITIAL_INTENTS, candidates.toTypedArray())
-                }
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            if (runCatching { context.startActivity(chooser) }.isSuccess) return
-        }
-
-        for (pkg in listOf(MI_FILE_MANAGER_PKG, LEGACY_MI_FILE_MANAGER_PKG)) {
-            val launch = pm.getLaunchIntentForPackage(pkg)?.apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            if (launch != null && runCatching { context.startActivity(launch) }.isSuccess) return
-        }
-
-        val docFallback = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-            addCategory(Intent.CATEGORY_OPENABLE)
-            type = "*/*"
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        runCatching {
-            context.startActivity(docFallback)
-        }.onFailure {
-            val fallback = Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            runCatching { context.startActivity(fallback) }
-        }
+        FolderOpener.openFolderUniversal(context, item.path.ifBlank { item.folderName })
     }
 
     fun deleteFile(context: Context? = null, item: IndexedFileItem): Boolean {

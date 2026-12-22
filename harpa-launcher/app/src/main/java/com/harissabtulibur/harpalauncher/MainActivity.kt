@@ -110,10 +110,12 @@ import com.harissabtulibur.harpalauncher.ui.settings.LauncherSettingsActivity
 import com.harissabtulibur.harpalauncher.util.AccentColorHelper
 import com.harissabtulibur.harpalauncher.util.AppCategoryHelper
 import com.harissabtulibur.harpalauncher.util.FileActionsHelper
+import com.harissabtulibur.harpalauncher.util.FolderOpener
 import com.harissabtulibur.harpalauncher.util.IconShapeHelper
 import com.harissabtulibur.harpalauncher.util.FuzzySearchHelper
 import com.harissabtulibur.harpalauncher.util.QuickCalcHelper
 import com.harissabtulibur.harpalauncher.util.QuickConvertHelper
+import com.harissabtulibur.harpalauncher.util.ThemeManager
 import androidx.lifecycle.ViewModelProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -163,6 +165,9 @@ class MainActivity : AppCompatActivity() {
     private var hasLoadedSettings = false
     private var isInteractingWithHudSliders = false
     private var activeFloatingFolderId: String? = null
+    private var activeFloatingFolderAdapter: AppDrawerAdapter? = null
+    private var packageChangeReceiver: PackageChangeReceiver? = null
+    private var pendingUninstallPackage: String? = null
     private var isDraggingClock = false
     private var isClockEditMode = false
     private var isRecoveringFromBlank = false
@@ -263,6 +268,17 @@ class MainActivity : AppCompatActivity() {
         checkSpecialPermissionsSequentially()
     }
 
+    private val uninstallLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val pkg = pendingUninstallPackage
+        pendingUninstallPackage = null
+        if (result.resultCode == Activity.RESULT_OK && !pkg.isNullOrBlank()) {
+            handleUninstalledPackage(pkg)
+        }
+        // Jika RESULT_CANCELED (user membatalkan uninstall), jangan hapus apapun.
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
@@ -300,7 +316,9 @@ class MainActivity : AppCompatActivity() {
         setupBackNavigation()
         observeHomeViewModel()
         observeSettings()
+        observeThemeColor()
         observeTelemetryAndNotifications()
+        packageChangeReceiver = PackageChangeReceiver.registerDynamic(this)
         observePackageChanges()
         updateHomeClock()
 
@@ -375,6 +393,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        PackageChangeReceiver.unregisterDynamic(this, packageChangeReceiver)
+        packageChangeReceiver = null
         clockSyncHandler.removeCallbacks(modeTextLoaderFallback)
         hideLoadingPopup()
         dismissActiveDialogs()
@@ -428,7 +448,8 @@ class MainActivity : AppCompatActivity() {
                     showAddPage = false,
                     lockLayout = currentSettings.lockLayout,
                     ultraMinimalMode = currentSettings.ultraMinimalMode,
-                    accentColor = currentSettings.accentColor
+                    accentColor = currentSettings.accentColor,
+                    themeColor = ThemeManager.getThemeColor(this)
                 )
             }
             // Only call ViewModel with real loaded DataStore settings — prevents empty pinned icons after process kill!
@@ -1076,6 +1097,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupSearchBarAndFilters() {
         binding.homeSearchBar.setOnClickListener { openUnifiedSearch() }
+        binding.homeFilesButton.setOnClickListener {
+            FolderOpener.openInAppFolderViewer(this, "/storage/emulated/0")
+        }
         binding.homeSettingsButton.setOnClickListener {
             startActivity(Intent(this, LauncherSettingsActivity::class.java))
         }
@@ -1467,7 +1491,8 @@ class MainActivity : AppCompatActivity() {
         view.background = GradientDrawable().apply {
             cornerRadius = dp(10).toFloat()
             setColor(if (active) AccentColorHelper.getAlphaColor(currentSettings.accentColor, 210) else Color.parseColor("#331E293B"))
-            setStroke(dp(1), if (active) accent else Color.parseColor("#44FFFFFF"))
+            val outline = ThemeManager.getOutlineColor(ThemeManager.getThemeColor(this@MainActivity), 210)
+            setStroke(dp(1).coerceAtLeast(1), if (active) accent else outline)
         }
     }
 
@@ -1751,7 +1776,8 @@ class MainActivity : AppCompatActivity() {
                         showAddPage = state.pageCount < 8,
                         lockLayout = currentSettings.lockLayout,
                         ultraMinimalMode = effectiveMinimal,
-                        accentColor = effectiveAccent
+                        accentColor = effectiveAccent,
+                        themeColor = ThemeManager.getThemeColor(this@MainActivity)
                     )
                     renderPageIndicators(binding.desktopViewPager.currentItem, state.pages.size)
                 }
@@ -1826,13 +1852,18 @@ class MainActivity : AppCompatActivity() {
                     currentSettings.dockApps != settings.dockApps
 
                 currentSettings = settings
+                val activeThemeColor = ThemeManager.getThemeColor(this@MainActivity)
                 binding.radialHudView.setHudAppearance(
                     settings.hudSizePercent,
                     settings.hudColorMode,
                     AccentColorHelper.getColorInt(settings.accentColor)
                 )
+                binding.radialHudView.setThemeOutlineColor(
+                    ThemeManager.getOutlineColor(activeThemeColor, 220)
+                )
                 applyThemeMode(settings.darkMode)
                 applyLauncherAppearance(settings)
+                applyThemeToMainUi(activeThemeColor)
                 pushBadgesToAdapters()
 
                 if (modeTextChanged || accentChanged) {
@@ -1915,21 +1946,194 @@ class MainActivity : AppCompatActivity() {
         drawerAdapter.updateBadges(latestUnreadBadges, enabled)
     }
 
+    private fun observeThemeColor() {
+        lifecycleScope.launch {
+            ThemeManager.themeColorFlow.collectLatest { colorId ->
+                applyThemeToMainUi(colorId)
+            }
+        }
+    }
+
+    private fun applyThemeToMainUi(colorId: String) {
+        val palette = ThemeManager.getPalette(colorId)
+        val iconTint = android.content.res.ColorStateList.valueOf(palette.iconTint)
+        val outlineColor = ThemeManager.getOutlineColor(colorId, 220)
+        val density = resources.displayMetrics.density
+
+        // 5d. Ikon-ikon di dalam Search Bar (Home, Overlay Search, Drawer Search)
+        binding.homeSearchIcon.imageTintList = iconTint
+        binding.homeFilesButton.imageTintList = iconTint
+        binding.homeSettingsButton.imageTintList = iconTint
+        binding.searchOverlay.searchBackButton.imageTintList = iconTint
+        binding.searchOverlay.searchClearButton.imageTintList = iconTint
+        binding.drawerLayout.drawerSearchIcon.imageTintList = iconTint
+        // 5e. Ikon Panduan / Guide di Search Bar
+        binding.searchOverlay.searchHelpButton.imageTintList = iconTint
+        binding.searchOverlay.searchProgressBar.indeterminateTintList =
+            android.content.res.ColorStateList.valueOf(palette.primary)
+
+        // 5c. Outline HUD (Radial HUD, slider card, toggle buttons, floating folder, widget cards)
+        binding.radialHudView.setThemeOutlineColor(outlineColor)
+        binding.hudSlidersCard.background = ThemeManager.makeOutlinedDrawable(
+            fillColor = Color.argb(232, 15, 23, 42),
+            borderColor = outlineColor,
+            cornerDp = 16f,
+            strokeDp = 1.5f,
+            density = density
+        )
+        if (isRadialHudOpen) {
+            syncHudQuickToggleStates()
+        }
+        binding.homeSearchBar.background = ThemeManager.makeOutlinedDrawable(
+            fillColor = if (currentSettings.searchBarStyle == "pixel") Color.parseColor("#E61E293B") else Color.parseColor("#D90F172A"),
+            borderColor = ThemeManager.getOutlineColor(colorId, 175),
+            cornerDp = 24f,
+            strokeDp = 1.25f,
+            density = density
+        )
+        binding.drawerLayout.drawerSearchContainer.background = ThemeManager.makeOutlinedDrawable(
+            fillColor = Color.parseColor("#D91E293B"),
+            borderColor = ThemeManager.getOutlineColor(colorId, 175),
+            cornerDp = 24f,
+            strokeDp = 1.25f,
+            density = density
+        )
+        applyFloatingFolderAppearance(currentSettings, colorId)
+        desktopAdapter.updateThemeColor(colorId)
+    }
+
     private fun observePackageChanges() {
         lifecycleScope.launch {
             PackageChangeReceiver.events.collectLatest { event ->
-                if (event.type == PackageChangeReceiver.EventType.ADDED) {
-                    if (currentSettings.addNewAppsToHome) {
-                        preferences.addHomeApp(event.packageName)
+                when (event.type) {
+                    PackageChangeReceiver.EventType.ADDED -> {
+                        handleInstalledPackage(event.packageName)
                     }
-                    activityRepository.ensureIndexedInBackground(forceRefresh = true)
-                } else if (event.type == PackageChangeReceiver.EventType.REMOVED) {
-                    preferences.removeHomeApp(event.packageName)
-                    preferences.unpinDockApp(event.packageName)
-                    activityRepository.removePackageIndex(event.packageName)
+                    PackageChangeReceiver.EventType.REMOVED -> {
+                        if (!event.isReplacing) {
+                            handleUninstalledPackage(event.packageName)
+                        }
+                    }
+                    PackageChangeReceiver.EventType.CHANGED -> {
+                        reloadApps()
+                    }
                 }
-                reloadApps()
             }
+        }
+    }
+
+    /**
+     * Point 2: Hapus aplikasi dari App Drawer, semua Folder Homescreen (hapus folder jika kosong),
+     * Dock, serta SharedPreferences/DataStore secara bersamaan tanpa meninggalkan ikon hantu.
+     */
+    private fun handleUninstalledPackage(packageName: String) {
+        if (packageName.isBlank()) return
+        // 1. Hapus langsung dari App Drawer adapter dengan notifyItemRemoved
+        drawerAdapter.removeAppByPackage(packageName)
+
+        // 2. Hapus dari floating folder yang sedang terbuka jika ada
+        val openFolderId = activeFloatingFolderId
+        if (openFolderId != null) {
+            val openFolder = currentSettings.folders.find { it.id == openFolderId }
+            if (openFolder != null && packageName in openFolder.packageNames) {
+                val remainingInFolder = openFolder.packageNames.filterNot { it == packageName }
+                if (remainingInFolder.isEmpty()) {
+                    closeFloatingFolder()
+                } else {
+                    activeFloatingFolderAdapter?.removeAppByPackage(packageName)
+                }
+            }
+        }
+
+        // 3. Bersihkan daftar in-memory dan perbarui Home, Folder, Dock secara bersamaan
+        allInstalledApps = allInstalledApps.filterNot { it.packageName == packageName }
+        currentSettings = homeViewModel.removeAppImmediately(packageName, currentSettings)
+        persistDrawerAppCache(allInstalledApps)
+
+        // 4. Refresh index rel A–Z jika drawer menampilkan daftar tanpa filter
+        val currentQuery = binding.drawerLayout.drawerSearchInput.text?.toString().orEmpty()
+        renderDrawerIndexRail(
+            drawerAdapter.currentList,
+            currentQuery.isBlank() && currentSettings.drawerStyle != "horizontal"
+        )
+
+        // 5. Bersihkan seluruh data persisten (DataStore + folder_prefs, dock_prefs, hidden_apps)
+        lifecycleScope.launch {
+            preferences.removePackageEverywhere(packageName)
+            activityRepository.removePackageIndex(packageName)
+        }
+    }
+
+    /**
+     * Point 3: Tambahkan aplikasi baru ter-install secara otomatis HANYA ke App Drawer
+     * (terurut abjad, anti-duplikat, patuhi hiddenApps, simpan ke cache) tanpa menambah ke Home/Dock.
+     */
+    private fun handleInstalledPackage(packageName: String) {
+        if (packageName.isBlank() || packageName == this.packageName) return
+        // Anti-duplikat: cek berdasarkan packageName sebelum menambahkan
+        if (allInstalledApps.any { it.packageName == packageName }) return
+
+        lifecycleScope.launch {
+            val newApp = appRepository.loadAppInfo(
+                packageName = packageName,
+                hiddenPackages = currentSettings.hiddenApps,
+                homePackages = emptySet(),
+                iconTheme = currentSettings.iconTheme,
+                loadIcons = !currentSettings.ultraMinimalMode
+            ) ?: return@launch
+
+            // Cek ulang duplikat setelah IO selesai
+            if (allInstalledApps.any { it.packageName == packageName }) return@launch
+
+            // Tambahkan ke cache ViewModel / state internal
+            homeViewModel.addAppImmediately(newApp, currentSettings)
+            allInstalledApps = (allInstalledApps + newApp)
+                .distinctBy { it.packageName }
+                .sortedBy { it.label.lowercase(Locale.ROOT) }
+            persistDrawerAppCache(allInstalledApps)
+
+            // Jika aplikasi termasuk hiddenApps, jangan tampilkan di App Drawer
+            if (packageName !in currentSettings.hiddenApps) {
+                val query = binding.drawerLayout.drawerSearchInput.text?.toString().orEmpty()
+                val matchesQuery = query.isBlank() ||
+                    newApp.label.contains(query, ignoreCase = true) ||
+                    newApp.packageName.contains(query, ignoreCase = true)
+                if (matchesQuery) {
+                    drawerAdapter.insertAppSorted(newApp)
+                    val effectiveStyle = if (currentSettings.ultraMinimalMode) "list" else currentSettings.drawerStyle
+                    renderDrawerIndexRail(
+                        drawerAdapter.currentList,
+                        query.isBlank() && effectiveStyle != "horizontal"
+                    )
+                }
+            }
+
+            activityRepository.ensureIndexedInBackground(forceRefresh = true)
+        }
+    }
+
+    private fun persistDrawerAppCache(apps: List<AppInfo>) {
+        val pkgs = apps.map { it.packageName }.toSet()
+        getSharedPreferences("harpa_app_cache", Context.MODE_PRIVATE)
+            .edit()
+            .putStringSet("cached_packages", pkgs)
+            .putLong("updated_at", System.currentTimeMillis())
+            .apply()
+    }
+
+    private fun requestUninstallWithResult(packageName: String) {
+        pendingUninstallPackage = packageName
+        val intent = Intent(Intent.ACTION_DELETE).apply {
+            data = Uri.parse("package:$packageName")
+            putExtra(Intent.EXTRA_RETURN_RESULT, true)
+        }
+        val launched = runCatching {
+            uninstallLauncher.launch(intent)
+            true
+        }.getOrDefault(false)
+        if (!launched) {
+            pendingUninstallPackage = null
+            appRepository.requestUninstall(packageName)
         }
     }
 
@@ -2721,14 +2925,17 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun applyFloatingFolderAppearance(settings: LauncherSettings = currentSettings) {
+    private fun applyFloatingFolderAppearance(
+        settings: LauncherSettings = currentSettings,
+        themeColorId: String = ThemeManager.getThemeColor(this)
+    ) {
         val transparency = settings.folderTransparencyPercent.coerceIn(0, 100)
         val alpha = (((100 - transparency) / 100f) * 255f).toInt().coerceIn(0, 255)
-        val accentInt = AccentColorHelper.getColorInt(settings.accentColor)
+        val outlineInt = ThemeManager.getOutlineColor(themeColorId, 200)
         val cardBg = android.graphics.drawable.GradientDrawable().apply {
             cornerRadius = dp(22).toFloat()
             setColor(Color.argb(alpha, 15, 23, 42))
-            setStroke(dp(1), Color.argb(120, Color.red(accentInt), Color.green(accentInt), Color.blue(accentInt)))
+            setStroke(dp(1).coerceAtLeast(1), outlineInt)
         }
         binding.floatingFolderCard.background = cardBg
         val scrimAlpha = (((100 - transparency) / 100f) * 52f).toInt().coerceIn(0, 64)
@@ -2737,6 +2944,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun closeFloatingFolder() {
         activeFloatingFolderId = null
+        activeFloatingFolderAdapter = null
         hideKeyboard(binding.floatingFolderNameInput)
         binding.floatingFolderOverlay.visibility = View.GONE
     }
@@ -2792,6 +3000,7 @@ class MainActivity : AppCompatActivity() {
         adapter.updateBadges(latestUnreadBadges, currentSettings.notificationBadgesEnabled && !currentSettings.focusMode)
         rv.layoutManager = GridLayoutManager(this, 4)
         rv.adapter = adapter
+        activeFloatingFolderAdapter = adapter
         adapter.submitList(apps)
 
         binding.floatingFolderOverlay.bringToFront()
@@ -3440,7 +3649,7 @@ class MainActivity : AppCompatActivity() {
                     Toast.LENGTH_SHORT
                 ).show()
             }
-            "app_uninstall" -> appRepository.requestUninstall(app.packageName)
+            "app_uninstall" -> requestUninstallWithResult(app.packageName)
         }
     }
 
@@ -3477,7 +3686,7 @@ class MainActivity : AppCompatActivity() {
         }
         view.findViewById<View>(R.id.btnInfoUninstall).setOnClickListener {
             dialog.dismiss()
-            appRepository.requestUninstall(app.packageName)
+            requestUninstallWithResult(app.packageName)
         }
         view.findViewById<View>(R.id.btnInfoForceStop).setOnClickListener {
             dialog.dismiss()
@@ -3558,7 +3767,7 @@ class MainActivity : AppCompatActivity() {
         }
         view.findViewById<View>(R.id.btnFileOpenFolder).setOnClickListener {
             dialog.dismiss()
-            FileActionsHelper.openContainingFolder(this, file)
+            FolderOpener.openFolderUniversal(this, file.path.ifBlank { file.folderName })
         }
         dialog.setContentView(view)
         dialog.show()

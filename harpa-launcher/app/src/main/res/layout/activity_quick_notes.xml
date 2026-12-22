@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/notesRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="#0F172A">
@@ -12,6 +13,7 @@
         android:orientation="vertical">
 
         <LinearLayout
+            android:id="@+id/notesGridToolbar"
             android:layout_width="match_parent"
             android:layout_height="56dp"
             android:background="#1E293B"
@@ -29,6 +31,7 @@
                 android:tint="@android:color/white" />
 
             <TextView
+                android:id="@+id/notesGridTitle"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="8dp"
@@ -84,6 +87,7 @@
 
         <!-- Notesly style toolbar -->
         <LinearLayout
+            android:id="@+id/notesEditorToolbar"
             android:layout_width="match_parent"
             android:layout_height="48dp"
             android:background="#1E293B"
@@ -148,6 +152,7 @@
 
         <!-- Active document tab strip (Notesly style) -->
         <LinearLayout
+            android:id="@+id/notesTabStrip"
             android:layout_width="match_parent"
             android:layout_height="36dp"
             android:background="#0B1120"
@@ -156,6 +161,7 @@
             android:paddingHorizontal="8dp">
 
             <LinearLayout
+                android:id="@+id/notesTabChip"
                 android:layout_width="wrap_content"
                 android:layout_height="30dp"
                 android:background="#1E293B"
@@ -194,12 +200,14 @@
             android:textStyle="bold" />
 
         <View
+            android:id="@+id/notesTitleDivider"
             android:layout_width="match_parent"
             android:layout_height="1dp"
             android:background="#334155" />
 
         <!-- Editor Body with Line Number Gutter (Notesly style) -->
         <ScrollView
+            android:id="@+id/notesBodyScroll"
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1"
@@ -228,6 +236,7 @@
                     android:textSize="13sp" />
 
                 <View
+                    android:id="@+id/notesGutterDivider"
                     android:layout_width="1dp"
                     android:layout_height="match_parent"
                     android:background="#1E293B" />
@@ -253,6 +262,7 @@
 
         <!-- Bottom Status Bar (Notesly style) -->
         <LinearLayout
+            android:id="@+id/notesStatusBar"
             android:layout_width="match_parent"
             android:layout_height="28dp"
             android:background="#1E293B"
@@ -271,6 +281,7 @@
                 android:textSize="10.5sp" />
 
             <TextView
+                android:id="@+id/editorEncodingLabel"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:fontFamily="monospace"

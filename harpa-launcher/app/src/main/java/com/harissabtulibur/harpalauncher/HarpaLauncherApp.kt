@@ -23,6 +23,7 @@ class HarpaLauncherApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        com.harissabtulibur.harpalauncher.util.ThemeManager.init(this)
         preferences = LauncherPreferences(this)
         fileDatabase = FileDatabase.getInstance(this)
         fileIndexer = FileIndexer(this, fileDatabase.fileDao())

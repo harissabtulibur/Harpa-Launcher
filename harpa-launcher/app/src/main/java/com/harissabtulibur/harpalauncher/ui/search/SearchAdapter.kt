@@ -17,6 +17,8 @@ import com.harissabtulibur.harpalauncher.data.NovaActionItem
 import com.harissabtulibur.harpalauncher.data.SearchResultItem
 import com.harissabtulibur.harpalauncher.data.SystemSettingItem
 import com.harissabtulibur.harpalauncher.util.FileActionsHelper
+import com.harissabtulibur.harpalauncher.util.FolderOpener
+import android.content.Context
 
 class SearchAdapter(
     private val onActionClick: (NovaActionItem) -> Unit,
@@ -236,5 +238,9 @@ class SearchAdapter(
     companion object {
         private const val TYPE_HEADER = 0
         private const val TYPE_ROW = 1
+
+        fun openFolder(context: Context, file: IndexedFileItem) {
+            FolderOpener.openFolderUniversal(context, file.path.ifBlank { file.folderName })
+        }
     }
 }

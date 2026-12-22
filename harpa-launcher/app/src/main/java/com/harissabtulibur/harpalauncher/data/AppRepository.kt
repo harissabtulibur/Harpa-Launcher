@@ -61,6 +61,40 @@ class AppRepository(private val context: Context) {
             .sortedBy { it.label.lowercase(Locale.ROOT) }
     }
 
+    suspend fun loadAppInfo(
+        packageName: String,
+        hiddenPackages: Set<String> = emptySet(),
+        homePackages: Set<String> = emptySet(),
+        iconTheme: String = "rounded",
+        loadIcons: Boolean = true
+    ): AppInfo? = withContext(Dispatchers.IO) {
+        if (packageName.isBlank() || packageName == context.packageName) return@withContext null
+        val intent = Intent(Intent.ACTION_MAIN)
+            .addCategory(Intent.CATEGORY_LAUNCHER)
+            .setPackage(packageName)
+        val info = runCatching { pm.queryIntentActivities(intent, 0).firstOrNull() }.getOrNull()
+            ?: return@withContext null
+        val shapedIcon = if (loadIcons) {
+            val cacheKey = "$packageName:${info.activityInfo.name}"
+            IconShapeHelper.getCachedOrLoad(context, iconTheme, cacheKey) {
+                info.loadIcon(pm)
+            }
+        } else {
+            null
+        }
+        val pkgInfo = runCatching { pm.getPackageInfo(packageName, 0) }.getOrNull()
+        AppInfo(
+            label = info.loadLabel(pm)?.toString()?.trim().orEmpty().ifEmpty { packageName },
+            packageName = packageName,
+            activityName = info.activityInfo.name,
+            icon = shapedIcon,
+            isHidden = packageName in hiddenPackages,
+            isOnHome = packageName in homePackages,
+            installTime = pkgInfo?.firstInstallTime ?: System.currentTimeMillis(),
+            versionName = pkgInfo?.versionName.orEmpty()
+        )
+    }
+
     suspend fun loadAvailableWidgets(): List<WidgetInfoItem> = withContext(Dispatchers.IO) {
         val widgetManager = AppWidgetManager.getInstance(context)
         runCatching { widgetManager.installedProviders }.getOrDefault(emptyList()).map { provider ->

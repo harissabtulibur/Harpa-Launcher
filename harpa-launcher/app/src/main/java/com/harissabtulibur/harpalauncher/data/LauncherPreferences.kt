@@ -94,6 +94,7 @@ class LauncherPreferences(private val context: Context) {
         val HUD_COLOR_MODE = stringPreferencesKey("hud_color_mode")
         val APP_CATEGORY_OVERRIDES_JSON = stringPreferencesKey("app_category_overrides_json")
         val ACCENT_COLOR = stringPreferencesKey("accent_color")
+        val THEME_COLOR = stringPreferencesKey("theme_color")
     }
 
     val settingsFlow: Flow<LauncherSettings> = context.launcherDataStore.data
@@ -168,7 +169,9 @@ class LauncherPreferences(private val context: Context) {
             hudSizePercent = (prefs[Keys.HUD_SIZE_PERCENT] ?: 100).coerceIn(70, 130),
             hudColorMode = if (prefs[Keys.HUD_COLOR_MODE] == "accent") "accent" else "random",
             appCategoryOverrides = decodeStringMap(prefs[Keys.APP_CATEGORY_OVERRIDES_JSON]),
-            accentColor = prefs[Keys.ACCENT_COLOR] ?: "blue"
+            accentColor = prefs[Keys.ACCENT_COLOR] ?: "blue",
+            themeColor = prefs[Keys.THEME_COLOR]
+                ?: com.harissabtulibur.harpalauncher.util.ThemeManager.getThemeColor(context)
         )
     }
 
@@ -205,6 +208,7 @@ class LauncherPreferences(private val context: Context) {
             prefs[Keys.HUD_COLOR_MODE] = if (settings.hudColorMode == "accent") "accent" else "random"
             prefs[Keys.APP_CATEGORY_OVERRIDES_JSON] = encodeStringMap(settings.appCategoryOverrides)
             prefs[Keys.ACCENT_COLOR] = com.harissabtulibur.harpalauncher.util.AccentColorHelper.sanitize(settings.accentColor)
+            prefs[Keys.THEME_COLOR] = com.harissabtulibur.harpalauncher.util.AccentColorHelper.sanitize(settings.themeColor)
             prefs[Keys.HOME_CLOCK_OFFSET_X] = settings.homeClockOffsetX
             prefs[Keys.HOME_CLOCK_OFFSET_Y] = settings.homeClockOffsetY
             prefs[Keys.MY_APPS_GRID_COLUMNS] = settings.myAppsGridColumns.coerceIn(3, 5)
@@ -292,6 +296,71 @@ class LauncherPreferences(private val context: Context) {
                 homeApps = current.homeApps.filterNot { it == packageName },
                 homePlacements = nextPlacements
             )
+        }
+    }
+
+    suspend fun removePackageEverywhere(packageName: String) {
+        if (packageName.isBlank()) return
+        updateSettings { current ->
+            val nextPlacements = current.homePlacements.toMutableMap().apply { remove(packageName) }
+            val updatedFolders = current.folders.mapNotNull { folder ->
+                val remaining = folder.packageNames.filterNot { it == packageName }
+                if (remaining.isEmpty()) {
+                    nextPlacements.remove(folder.id)
+                    null
+                } else {
+                    folder.copy(packageNames = remaining)
+                }
+            }
+            val removedShortcutIds = current.pinnedActivities
+                .filter { it.packageName == packageName }
+                .map { it.id }
+                .toSet()
+            removedShortcutIds.forEach { nextPlacements.remove(it) }
+            val updatedOverrides = current.appCategoryOverrides.toMutableMap().apply { remove(packageName) }
+            val updatedCounts = current.launchCounts.toMutableMap().apply { remove(packageName) }
+
+            current.copy(
+                homeApps = current.homeApps.filterNot { it == packageName },
+                dockApps = current.dockApps.filterNot { it == packageName },
+                folders = updatedFolders,
+                hiddenApps = current.hiddenApps - packageName,
+                pinnedActivities = current.pinnedActivities.filterNot { it.packageName == packageName },
+                hudQuickApps = current.hudQuickApps.filterNot { it == packageName },
+                enabledKeywordPackages = current.enabledKeywordPackages - packageName,
+                customSearchKeywords = current.customSearchKeywords.filterNot { it.packageName == packageName },
+                appCategoryOverrides = updatedOverrides,
+                launchCounts = updatedCounts,
+                homePlacements = nextPlacements
+            )
+        }
+
+        // Bersihkan juga cache SharedPreferences legacy jika ada
+        runCatching {
+            val legacyPrefs = listOf("folder_prefs", "dock_prefs", "hidden_apps")
+            legacyPrefs.forEach { prefsName ->
+                val sp = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
+                val editor = sp.edit()
+                var changed = false
+                sp.all.forEach { (key, value) ->
+                    when {
+                        key == packageName -> {
+                            editor.remove(key)
+                            changed = true
+                        }
+                        value is Set<*> && value.contains(packageName) -> {
+                            val filtered = value.filterIsInstance<String>().filterNot { it == packageName }.toSet()
+                            if (filtered.isEmpty()) editor.remove(key) else editor.putStringSet(key, filtered)
+                            changed = true
+                        }
+                        value is String && value == packageName -> {
+                            editor.remove(key)
+                            changed = true
+                        }
+                    }
+                }
+                if (changed) editor.apply()
+            }
         }
     }
 

@@ -1,13 +1,18 @@
 package com.harissabtulibur.harpalauncher.ui.settings
 
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.net.Uri
 import android.os.Bundle
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
 import com.harissabtulibur.harpalauncher.AppConstants
 import com.harissabtulibur.harpalauncher.databinding.ActivityAboutBinding
+import com.harissabtulibur.harpalauncher.util.ThemeManager
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 
 class AboutActivity : AppCompatActivity() {
 
@@ -19,6 +24,12 @@ class AboutActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         binding.aboutToolbar.setNavigationOnClickListener { finish() }
+        applyTheme(ThemeManager.getThemeColor(this))
+        lifecycleScope.launch {
+            ThemeManager.themeColorFlow.collectLatest { colorId ->
+                applyTheme(colorId)
+            }
+        }
 
         binding.aboutAppName.text = "Nama Aplikasi: ${AppConstants.APP_NAME}"
         binding.aboutVersion.text = "Versi: ${AppConstants.VERSION_NAME} (${AppConstants.VERSION_CODE})"
@@ -64,5 +75,23 @@ class AboutActivity : AppCompatActivity() {
                 Toast.makeText(this, "Browser tidak ditemukan.", Toast.LENGTH_SHORT).show()
             }
         }
+    }
+
+    private fun applyTheme(colorId: String) {
+        val p = ThemeManager.getPalette(colorId)
+        binding.aboutRoot.setBackgroundColor(p.background)
+        binding.aboutToolbar.setBackgroundColor(p.surface)
+        binding.aboutToolbar.setTitleTextColor(p.textPrimary)
+        binding.aboutToolbar.navigationIcon?.setTintList(ColorStateList.valueOf(p.iconTint))
+        binding.aboutAppName.setTextColor(p.textPrimary)
+        binding.aboutVersion.setTextColor(p.textPrimary)
+        binding.aboutAuthor.setTextColor(p.textPrimary)
+        binding.aboutDescription.setTextColor(p.textSecondary)
+        binding.aboutCopyright.setTextColor(p.textSecondary)
+        binding.btnCheckUpdate.backgroundTintList = ColorStateList.valueOf(p.primary)
+        binding.btnCheckUpdate.setTextColor(ThemeManager.getContrastTextColor(p.primary))
+        binding.btnOpenGithub.strokeColor = ColorStateList.valueOf(ThemeManager.getOutlineColor(p.id, 210))
+        binding.btnOpenGithub.setTextColor(p.textPrimary)
+        window.statusBarColor = p.surface
     }
 }

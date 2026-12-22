@@ -120,6 +120,17 @@
                     android:textSize="13sp" />
 
                 <ImageView
+                    android:id="@+id/homeFilesButton"
+                    android:layout_width="34dp"
+                    android:layout_height="34dp"
+                    android:layout_marginEnd="2dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="File &amp; Folder"
+                    android:padding="7dp"
+                    android:src="@drawable/ic_folder"
+                    app:tint="@color/text_secondary" />
+
+                <ImageView
                     android:id="@+id/homeSettingsButton"
                     android:layout_width="34dp"
                     android:layout_height="34dp"

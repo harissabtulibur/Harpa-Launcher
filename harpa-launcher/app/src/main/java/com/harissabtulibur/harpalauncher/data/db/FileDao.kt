@@ -55,6 +55,9 @@ interface FileDao {
     @Query("SELECT * FROM indexed_files ORDER BY dateModified DESC LIMIT :limit")
     suspend fun getRecentFiles(limit: Int = 40): List<IndexedFileEntity>
 
+    @Query("SELECT * FROM indexed_files WHERE path LIKE :folderPrefix || '%' ORDER BY name ASC LIMIT :limit")
+    suspend fun getFilesInFolder(folderPrefix: String, limit: Int = 500): List<IndexedFileEntity>
+
     @Query("SELECT COUNT(*) FROM indexed_files")
     suspend fun countFiles(): Int
 

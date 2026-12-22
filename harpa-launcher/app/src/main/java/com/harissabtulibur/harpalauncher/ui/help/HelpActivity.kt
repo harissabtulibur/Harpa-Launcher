@@ -1,19 +1,23 @@
 package com.harissabtulibur.harpalauncher.ui.help
 
+import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.os.Bundle
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
 import com.harissabtulibur.harpalauncher.AppConstants
-import com.harissabtulibur.harpalauncher.R
 import com.harissabtulibur.harpalauncher.data.contacts.ContactSearchRepository
 import com.harissabtulibur.harpalauncher.databinding.ActivityHelpBinding
+import com.harissabtulibur.harpalauncher.util.ThemeManager
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 
 class HelpActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityHelpBinding
+    private var currentPalette: ThemeManager.ThemePalette = ThemeManager.getPalette("blue")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -21,7 +25,27 @@ class HelpActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         binding.helpToolbar.setNavigationOnClickListener { finish() }
+        currentPalette = ThemeManager.getPalette(ThemeManager.getThemeColor(this))
+        applyTheme()
         populateHelpContent()
+
+        lifecycleScope.launch {
+            ThemeManager.themeColorFlow.collectLatest { colorId ->
+                currentPalette = ThemeManager.getPalette(colorId)
+                applyTheme()
+                populateHelpContent()
+            }
+        }
+    }
+
+    private fun applyTheme() {
+        val p = currentPalette
+        binding.helpRoot.setBackgroundColor(p.background)
+        binding.helpScroll.setBackgroundColor(p.background)
+        binding.helpToolbar.setBackgroundColor(p.surface)
+        binding.helpToolbar.setTitleTextColor(p.textPrimary)
+        binding.helpToolbar.navigationIcon?.setTintList(ColorStateList.valueOf(p.iconTint))
+        window.statusBarColor = p.surface
     }
 
     private fun populateHelpContent() {
@@ -42,11 +66,11 @@ class HelpActivity : AppCompatActivity() {
             )
         )
 
-        addSectionHeader("2. App Drawer, Mode Teks & Warna Aksen")
+        addSectionHeader("2. App Drawer, Mode Teks, Warna Aksen & Warna Tema")
         addCard(
             listOf(
                 "Mode Ultra Minimalis (Mode Teks — Tanpa Ikon & Hemat RAM)" to "Saat aktif: App Drawer menjadi daftar teks murni tanpa ikon sama sekali, sedangkan Home Screen (termasuk folder), Dock, My Apps, dan Search Bar berubah menjadi rounded square berhuruf awal sesuai Warna Aksen. Ikon asli tidak dimuat ke RAM saat Mode Teks aktif. Pergantian mode menampilkan popup loading lingkaran sampai selesai.",
-                "Warna Aksen (6 Pilihan)" to "Buka Pengaturan → Dock & Tampilan → Warna Aksen. Default Biru, ditambah 5 pilihan lain: Hijau, Ungu, Oranye, Merah Rose, dan Toska.",
+                "Warna Aksen & Warna Tema (10 Pilihan Terpisah)" to "Buka Pengaturan → Dock & Tampilan. Warna Aksen dan Warna Tema adalah 2 setting terpisah dengan 10 pilihan warna yang sama (Merah, Oranye, Kuning, Hijau, Tosca, Biru, Ungu, Pink, Putih, Hitam). Warna Tema langsung diterapkan ke File Viewer, Notesly, Outline HUD, Search Bar, Panduan, dan ikon Pengaturan tanpa restart.",
                 "Auto-Organize Kategori Aplikasi" to "Saat aktif di Pengaturan → App Drawer, bilah kategori (Semua, Sosial, Media, Produktivitas, Belanja & Keuangan, Game, Utilitas, Lainnya) tampil di dalam App Drawer. Tekan tombol Edit atau Pengaturan untuk mengubah kategori tiap aplikasi.",
                 "A–Z Quick Scroll Rail (Zoom Huruf Khusus Mode Teks)" to "Pada Mode Normal, rel huruf A–Z di kanan App Drawer hanya melompat cepat tanpa animasi. Saat Mode Teks aktif, menggeser jari di rel kanan akan memperbesar ukuran huruf yang sedang dipilih secara halus (tanpa bubble terpisah)."
             )
@@ -55,10 +79,10 @@ class HelpActivity : AppCompatActivity() {
         addSectionHeader("3. Simple Read-Only File Viewer & Quick Notes")
         addCard(
             listOf(
-                "Viewer File Bawaan (Read-only & Tanpa Cache Gambar)" to "Mendukung PDF, DOC/DOCX, PPT/PPTX, XLS/XLSX/CSV, gambar (PNG/JPG/WEBP/GIF/BMP), dan teks (TXT/MD/JSON/LOG/XML/HTML/VCF). Dilengkapi tombol Zoom In (+), Zoom Out (−), Reset, cubit layar (pinch-to-zoom), serta lokasi file lengkap di bawah ukuran/ekstensi. Gambar dibuka murni di RAM dan tidak disimpan ke cache maupun penyimpanan.",
+                "Viewer File Bawaan (Read-only & Tanpa Cache Gambar)" to "Mendukung PDF, DOC/DOCX, PPT/PPTX, XLS/XLSX/CSV, gambar (PNG/JPG/WEBP/GIF/BMP), dan teks (TXT/MD/JSON/LOG/XML/HTML/VCF). Dilengkapi tombol Zoom In (+), Zoom Out (−), Reset, cubit layar (pinch-to-zoom), serta lokasi file lengkap di bawah ukuran/ekstensi. Background dan teks otomatis mengikuti Warna Tema dengan kontras tinggi.",
                 "Klik Nama File untuk Jendela Lokasi" to "Ketuk nama file di bagian atas File Viewer untuk memunculkan floating window berisi nama folder, path lengkap, tombol Salin Path, dan Buka Folder.",
-                "Buka Folder & Aplikasi Lain (Mi File Manager)" to "Gunakan tombol Folder untuk menuju direktori file atau tombol App Lain untuk membuka file dengan aplikasi eksternal, termasuk dukungan penuh untuk Mi File Manager (com.mi.android.globalFileexplorer) pada semua jenis file.",
-                "Quick Notes (Notesly)" to "Buka dari Radial HUD → Notes. Beranda menampilkan grid catatan berisi judul dan cuplikan 3–5 kata pertama. Editor mendukung tab nama file, nomor baris, font monospace, status bar (jumlah baris/kata/karakter), simpan lokal dengan database Room, serta otomatis ikut di backup & restore JSON v3."
+                "Buka Folder Universal (Semua Merk HP)" to "Tombol Folder kini memakai sistem 4 lapis: mencoba 22 file manager populer (Google Files, Solid, CX, Mi File Manager, Samsung My Files, Total Commander, Amaze, OPPO/Vivo/iQOO/Transsion/ASUS/OnePlus/Huawei), chooser sistem, SAF Document Tree, lalu Folder View bawaan Launcher jika diperlukan.",
+                "Quick Notes (Notesly Auto-Save)" to "Buka dari Radial HUD → Notes. Catatan otomatis tersimpan saat mengetik dan saat keluar aplikasi. Jika belum diberi judul, nama catatan otomatis memakai kata pertama dari isi catatan."
             )
         )
 
@@ -109,16 +133,23 @@ class HelpActivity : AppCompatActivity() {
             text = title
             textSize = 15f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(ContextCompat.getColor(context, R.color.accent_blue))
+            setTextColor(if (currentPalette.isLight) currentPalette.iconTint else currentPalette.primary)
             setPadding(dp(4), dp(14), dp(4), dp(8))
         }
         binding.helpContentContainer.addView(tv)
     }
 
     private fun addCard(items: List<Pair<String, String>>) {
+        val density = resources.displayMetrics.density
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundResource(R.drawable.bg_settings_row)
+            background = ThemeManager.makeOutlinedDrawable(
+                fillColor = currentPalette.cardBg,
+                borderColor = ThemeManager.getOutlineColor(currentPalette.id, if (currentPalette.isLight) 160 else 110),
+                cornerDp = 12f,
+                strokeDp = 1f,
+                density = density
+            )
             setPadding(dp(14), dp(10), dp(14), dp(10))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -130,13 +161,13 @@ class HelpActivity : AppCompatActivity() {
                 text = heading
                 textSize = 13.5f
                 setTypeface(null, Typeface.BOLD)
-                setTextColor(ContextCompat.getColor(context, R.color.text_primary))
+                setTextColor(currentPalette.textPrimary)
                 setPadding(0, if (idx == 0) 0 else dp(10), 0, dp(2))
             }
             val b = TextView(this).apply {
                 text = body
                 textSize = 12.5f
-                setTextColor(ContextCompat.getColor(context, R.color.text_secondary))
+                setTextColor(currentPalette.textSecondary)
                 setLineSpacing(2f, 1.15f)
             }
             card.addView(h)
@@ -149,7 +180,7 @@ class HelpActivity : AppCompatActivity() {
         val tv = TextView(this).apply {
             this.text = text
             textSize = 12f
-            setTextColor(ContextCompat.getColor(context, R.color.text_secondary))
+            setTextColor(currentPalette.textSecondary)
             setPadding(dp(6), dp(2), dp(6), dp(8))
         }
         binding.helpContentContainer.addView(tv)

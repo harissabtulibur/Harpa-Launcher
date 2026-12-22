@@ -235,7 +235,8 @@ data class LauncherSettings(
     val hudSizePercent: Int = 100,
     val hudColorMode: String = "random",
     val appCategoryOverrides: Map<String, String> = emptyMap(),
-    val accentColor: String = "blue"
+    val accentColor: String = "blue",
+    val themeColor: String = "blue"
 ) {
     val desktopColumns: Int
         get() = desktopGrid.substringBefore("x").toIntOrNull()?.coerceIn(4, 6) ?: 5

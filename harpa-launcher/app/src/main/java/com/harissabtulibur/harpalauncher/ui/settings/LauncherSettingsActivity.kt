@@ -32,9 +32,12 @@ import com.harissabtulibur.harpalauncher.data.settings.SettingsExportImportManag
 import com.harissabtulibur.harpalauncher.databinding.ActivitySettingsBinding
 import com.harissabtulibur.harpalauncher.system.PermissionHelper
 import com.harissabtulibur.harpalauncher.ui.help.HelpActivity
+import com.harissabtulibur.harpalauncher.util.AccentColorHelper
+import com.harissabtulibur.harpalauncher.util.ThemeManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -183,13 +186,24 @@ class LauncherSettingsActivity : AppCompatActivity() {
 
         lifecycleScope.launch {
             settings = preferences.getSettings()
+            val storedTheme = ThemeManager.getThemeColor(this@LauncherSettingsActivity)
+            if (settings.themeColor != storedTheme) {
+                settings = settings.copy(themeColor = storedTheme)
+            }
             bindCategoryTiles()
             bindUI()
             bindHandlers()
+            applyThemeToSettingsIcons(settings.themeColor)
             renderPermissions()
             refreshIndexCount()
             refreshStorageVolumes()
             showCategoryGrid()
+        }
+
+        lifecycleScope.launch {
+            ThemeManager.themeColorFlow.collectLatest { colorId ->
+                applyThemeToSettingsIcons(colorId)
+            }
         }
     }
 
@@ -306,9 +320,12 @@ class LauncherSettingsActivity : AppCompatActivity() {
         binding.valDockBg.text = settings.dockBackground.replaceFirstChar { it.uppercase() }
 
         binding.valIconTheme.text = settings.iconTheme.replaceFirstChar { it.uppercase() }
-        val accentOpt = com.harissabtulibur.harpalauncher.util.AccentColorHelper.getOption(settings.accentColor)
+        val accentOpt = AccentColorHelper.getOption(settings.accentColor)
         binding.valAccentColor.text = accentOpt.label
-        binding.valAccentColor.setTextColor(com.harissabtulibur.harpalauncher.util.AccentColorHelper.getColorInt(settings.accentColor))
+        binding.valAccentColor.setTextColor(ThemeManager.getOutlineColor(settings.accentColor, 255))
+        val themeOpt = ThemeManager.getOption(settings.themeColor)
+        binding.valThemeColor.text = themeOpt.label
+        binding.valThemeColor.setTextColor(ThemeManager.getOutlineColor(settings.themeColor, 255))
         binding.seekHudSize.progress = (settings.hudSizePercent - 70).coerceIn(0, 60)
         binding.valHudSize.text = "${settings.hudSizePercent}%"
         binding.valHudColorMode.text = if (settings.hudColorMode == "accent") "Ikuti Aksen (${accentOpt.label})" else "Random"
@@ -498,54 +515,22 @@ class LauncherSettingsActivity : AppCompatActivity() {
             }
         }
         binding.rowAccentColor.setOnClickListener {
-            val opts = com.harissabtulibur.harpalauncher.util.AccentColorHelper.OPTIONS
-            val density = resources.displayMetrics.density
-            val container = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding((20 * density).toInt(), (8 * density).toInt(), (20 * density).toInt(), (8 * density).toInt())
+            showColorPickerDialog(
+                title = "Pilih Warna Aksen",
+                currentColorId = settings.accentColor
+            ) { chosenId ->
+                save { it.copy(accentColor = chosenId) }
             }
-            var dlg: AlertDialog? = null
-            opts.forEach { opt ->
-                val isSelected = com.harissabtulibur.harpalauncher.util.AccentColorHelper.sanitize(settings.accentColor) == opt.id
-                val row = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = android.view.Gravity.CENTER_VERTICAL
-                    setPadding((10 * density).toInt(), (12 * density).toInt(), (10 * density).toInt(), (12 * density).toInt())
-                    setBackgroundResource(android.R.color.transparent)
-                    setOnClickListener {
-                        save { it.copy(accentColor = opt.id) }
-                        dlg?.dismiss()
-                    }
-                }
-                val swatch = View(this).apply {
-                    val s = (24 * density).toInt()
-                    layoutParams = LinearLayout.LayoutParams(s, s).apply { marginEnd = (14 * density).toInt() }
-                    background = android.graphics.drawable.GradientDrawable().apply {
-                        cornerRadius = 7 * density
-                        setColor(android.graphics.Color.parseColor(opt.hex))
-                        if (isSelected) setStroke((2.5f * density).toInt(), android.graphics.Color.WHITE)
-                    }
-                }
-                val label = TextView(this).apply {
-                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                    text = if (opt.id == "blue") "${opt.label} (Default)" else opt.label
-                    textSize = 15f
-                }
-                val check = TextView(this).apply {
-                    text = if (isSelected) "✓" else ""
-                    textSize = 16f
-                    setTextColor(android.graphics.Color.parseColor(opt.hex))
-                }
-                row.addView(swatch)
-                row.addView(label)
-                row.addView(check)
-                container.addView(row)
+        }
+        binding.rowThemeColor.setOnClickListener {
+            showColorPickerDialog(
+                title = "Pilih Warna Tema",
+                currentColorId = settings.themeColor
+            ) { chosenId ->
+                ThemeManager.applyThemeColor(this, chosenId)
+                save { it.copy(themeColor = chosenId) }
+                applyThemeToSettingsIcons(chosenId)
             }
-            dlg = AlertDialog.Builder(this)
-                .setTitle("Pilih Warna Aksen")
-                .setView(container)
-                .setNegativeButton("Tutup", null)
-                .show()
         }
         binding.seekHudSize.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
@@ -743,8 +728,10 @@ class LauncherSettingsActivity : AppCompatActivity() {
                 .setPositiveButton("Reset") { _, _ ->
                     lifecycleScope.launch {
                         preferences.resetToDefaults()
+                        ThemeManager.applyThemeColor(this@LauncherSettingsActivity, ThemeManager.DEFAULT_THEME_COLOR)
                         settings = preferences.getSettings()
                         bindUI()
+                        applyThemeToSettingsIcons(settings.themeColor)
                         Toast.makeText(this@LauncherSettingsActivity, "Pengaturan direset ke default.", Toast.LENGTH_SHORT).show()
                     }
                 }
@@ -1241,6 +1228,84 @@ class LauncherSettingsActivity : AppCompatActivity() {
                     .show()
             }
         )
+    }
+
+    private fun showColorPickerDialog(
+        title: String,
+        currentColorId: String,
+        onColorSelected: (String) -> Unit
+    ) {
+        val opts = AccentColorHelper.OPTIONS
+        val density = resources.displayMetrics.density
+        val selectedId = AccentColorHelper.sanitize(currentColorId)
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding((20 * density).toInt(), (8 * density).toInt(), (20 * density).toInt(), (8 * density).toInt())
+        }
+        val scroll = android.widget.ScrollView(this).apply {
+            addView(container)
+        }
+        var dlg: AlertDialog? = null
+        opts.forEach { opt ->
+            val isSelected = selectedId == opt.id
+            val optColor = android.graphics.Color.parseColor(opt.hex)
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                setPadding((10 * density).toInt(), (11 * density).toInt(), (10 * density).toInt(), (11 * density).toInt())
+                setBackgroundResource(android.R.color.transparent)
+                setOnClickListener {
+                    onColorSelected(opt.id)
+                    dlg?.dismiss()
+                }
+            }
+            val swatch = View(this).apply {
+                val s = (24 * density).toInt()
+                layoutParams = LinearLayout.LayoutParams(s, s).apply { marginEnd = (14 * density).toInt() }
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    cornerRadius = 7 * density
+                    setColor(optColor)
+                    val borderColor = if (opt.id == "white") {
+                        android.graphics.Color.parseColor("#94A3B8")
+                    } else if (isSelected) {
+                        android.graphics.Color.WHITE
+                    } else {
+                        android.graphics.Color.argb(90, 148, 163, 184)
+                    }
+                    setStroke((if (isSelected) 2.5f else 1f).let { (it * density).toInt().coerceAtLeast(1) }, borderColor)
+                }
+            }
+            val label = TextView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                text = if (opt.id == "blue") "${opt.label} (Default)" else opt.label
+                textSize = 15f
+            }
+            val check = TextView(this).apply {
+                text = if (isSelected) "✓" else ""
+                textSize = 16f
+                setTextColor(ThemeManager.getOutlineColor(opt.id, 255))
+            }
+            row.addView(swatch)
+            row.addView(label)
+            row.addView(check)
+            container.addView(row)
+        }
+        dlg = AlertDialog.Builder(this)
+            .setTitle(title)
+            .setView(scroll)
+            .setNegativeButton("Tutup", null)
+            .show()
+    }
+
+    private fun applyThemeToSettingsIcons(colorId: String) {
+        if (!::binding.isInitialized) return
+        val palette = ThemeManager.getPalette(colorId)
+        val tintColor = palette.iconTint
+        ThemeManager.tintAllImageViews(binding.settingsRoot, tintColor)
+        binding.settingsToolbar.navigationIcon?.setTint(tintColor)
+        val opt = ThemeManager.getOption(colorId)
+        binding.valThemeColor.text = opt.label
+        binding.valThemeColor.setTextColor(ThemeManager.getOutlineColor(colorId, 255))
     }
 
     private fun restartLauncher() {

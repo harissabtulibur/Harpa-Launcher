@@ -52,6 +52,7 @@ class RadialHudView @JvmOverloads constructor(
     private var hudSizePercent: Int = 100
     private var hudColorMode: String = "random"
     private var accentColorInt: Int = Color.parseColor("#3B82F6")
+    private var themeOutlineColorInt: Int = Color.parseColor("#3B82F6")
     var onWedgeSelected: ((HudWedge) -> Unit)? = null
     var onDismissRequested: (() -> Unit)? = null
     var onBoundsComputed: ((cx: Float, cy: Float, outerRadius: Float) -> Unit)? = null
@@ -141,6 +142,13 @@ class RadialHudView @JvmOverloads constructor(
             hudColorMode = nextMode
             accentColorInt = accentColor
             lastReportedCx = -1f
+            invalidate()
+        }
+    }
+
+    fun setThemeOutlineColor(outlineColor: Int) {
+        if (themeOutlineColorInt != outlineColor) {
+            themeOutlineColorInt = outlineColor
             invalidate()
         }
     }
@@ -274,20 +282,15 @@ class RadialHudView @JvmOverloads constructor(
             }
 
             canvas.drawArc(outerRect, startAngle, sweep - 2f, true, wedgePaint)
-            if (hudColorMode == "accent" && !isSelected) {
-                strokePaint.color = Color.argb(
-                    115,
-                    Color.red(effectiveAccent),
-                    Color.green(effectiveAccent),
-                    Color.blue(effectiveAccent)
-                )
+            strokePaint.color = if (isSelected) {
+                Color.argb(255, Color.red(themeOutlineColorInt), Color.green(themeOutlineColorInt), Color.blue(themeOutlineColorInt))
             } else {
-                strokePaint.color = Color.parseColor("#44FFFFFF")
+                Color.argb(190, Color.red(themeOutlineColorInt), Color.green(themeOutlineColorInt), Color.blue(themeOutlineColorInt))
             }
             canvas.drawArc(outerRect, startAngle, sweep - 2f, true, strokePaint)
 
             if (isSelected) {
-                activeRingPaint.color = effectiveAccent
+                activeRingPaint.color = themeOutlineColorInt
                 canvas.drawArc(outerRect, startAngle, sweep - 2f, false, activeRingPaint)
             }
 
@@ -300,11 +303,12 @@ class RadialHudView @JvmOverloads constructor(
         }
 
         // Inner hub
-        strokePaint.color = if (hudColorMode == "accent") {
-            Color.argb(150, Color.red(accentColorInt), Color.green(accentColorInt), Color.blue(accentColorInt))
-        } else {
-            Color.parseColor("#44FFFFFF")
-        }
+        strokePaint.color = Color.argb(
+            220,
+            Color.red(themeOutlineColorInt),
+            Color.green(themeOutlineColorInt),
+            Color.blue(themeOutlineColorInt)
+        )
         canvas.drawCircle(cx, cy, innerRadius, centerFillPaint)
         canvas.drawCircle(cx, cy, innerRadius, strokePaint)
 

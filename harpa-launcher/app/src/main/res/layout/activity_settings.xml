@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/settingsRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/surface_bg"
@@ -492,8 +493,29 @@
                 </LinearLayout>
 
                 <LinearLayout android:id="@+id/rowAccentColor" style="@style/SettingsRow">
+                    <ImageView
+                        android:id="@+id/iconAccentColor"
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
+                        android:layout_marginEnd="12dp"
+                        android:contentDescription="Warna Aksen"
+                        android:src="@drawable/ic_tune"
+                        app:tint="@color/accent_blue" />
                     <TextView style="@style/SettingsRowTitle" android:text="Warna Aksen" />
                     <TextView android:id="@+id/valAccentColor" style="@style/SettingsRowValue" android:text="Biru" />
+                </LinearLayout>
+
+                <LinearLayout android:id="@+id/rowThemeColor" style="@style/SettingsRow">
+                    <ImageView
+                        android:id="@+id/iconThemeColor"
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
+                        android:layout_marginEnd="12dp"
+                        android:contentDescription="Warna Tema"
+                        android:src="@drawable/ic_layers"
+                        app:tint="@color/accent_blue" />
+                    <TextView style="@style/SettingsRowTitle" android:text="Warna Tema" />
+                    <TextView android:id="@+id/valThemeColor" style="@style/SettingsRowValue" android:text="Biru" />
                 </LinearLayout>
 
                 <TextView style="@style/SettingsSectionHeader" android:text="Menu HUD (Radial)" />
@@ -794,8 +816,16 @@
                     android:text="Reset ke Default" />
 
                 <LinearLayout android:id="@+id/rowAbout" style="@style/SettingsRow" android:layout_marginTop="12dp">
+                    <ImageView
+                        android:id="@+id/iconBackupAbout"
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
+                        android:layout_marginEnd="12dp"
+                        android:contentDescription="Tentang"
+                        android:src="@drawable/ic_notifications"
+                        app:tint="@color/accent_blue" />
                     <TextView style="@style/SettingsRowTitle" android:text="Tentang Aplikasi" />
-                    <TextView android:id="@+id/valAboutSummary" style="@style/SettingsRowValue" android:text="Harpa Launcher v1.0.2 (3)" />
+                    <TextView android:id="@+id/valAboutSummary" style="@style/SettingsRowValue" android:text="Harpa Launcher v1.0.3 (4)" />
                 </LinearLayout>
             </LinearLayout>
 

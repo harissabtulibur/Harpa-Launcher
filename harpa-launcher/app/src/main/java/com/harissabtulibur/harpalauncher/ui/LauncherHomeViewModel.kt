@@ -247,4 +247,51 @@ class LauncherHomeViewModel(application: Application) : AndroidViewModel(applica
         }
         _state.value = current.copy(apps = updated)
     }
+
+    /**
+     * Menghapus aplikasi secara instan dari App Drawer, Homescreen, Folder (menghapus folder jika kosong),
+     * dan Dock tanpa perlu menunggu reload penuh.
+     */
+    fun removeAppImmediately(packageName: String, settings: LauncherSettings): LauncherSettings {
+        val updatedFolders = settings.folders
+            .map { folder -> folder.copy(packageNames = folder.packageNames.filterNot { it == packageName }) }
+            .filter { it.packageNames.isNotEmpty() }
+        val removedFolderIds = settings.folders.map { it.id }.toSet() - updatedFolders.map { it.id }.toSet()
+        val updatedPlacements = settings.homePlacements.toMutableMap().apply {
+            remove(packageName)
+            removedFolderIds.forEach { remove(it) }
+        }
+        val cleanedSettings = settings.copy(
+            homeApps = settings.homeApps.filterNot { it == packageName },
+            dockApps = settings.dockApps.filterNot { it == packageName },
+            folders = updatedFolders,
+            hiddenApps = settings.hiddenApps - packageName,
+            pinnedActivities = settings.pinnedActivities.filterNot { it.packageName == packageName },
+            homePlacements = updatedPlacements
+        )
+        val remainingApps = _state.value.apps.filterNot { it.packageName == packageName }
+        IconShapeHelper.clearCache()
+        rebuildHomeState(
+            settings = cleanedSettings,
+            appsOverride = remainingApps,
+            iconTheme = cleanedSettings.iconTheme,
+            loadedWithIcons = !cleanedSettings.ultraMinimalMode
+        )
+        return cleanedSettings
+    }
+
+    /**
+     * Menambahkan aplikasi baru secara instan ke App Drawer saja (urut abjad, anti duplikat).
+     * TIDAK menambahkan ke Homescreen atau Dock secara otomatis.
+     */
+    fun addAppImmediately(app: AppInfo, settings: LauncherSettings): Boolean {
+        val current = _state.value
+        if (current.apps.any { it.packageName == app.packageName }) return false
+        val updatedApps = (current.apps + app.copy(
+            isHidden = app.packageName in settings.hiddenApps,
+            isOnHome = false
+        )).sortedBy { it.label.lowercase(java.util.Locale.ROOT) }
+        _state.value = current.copy(apps = updatedApps)
+        return true
+    }
 }

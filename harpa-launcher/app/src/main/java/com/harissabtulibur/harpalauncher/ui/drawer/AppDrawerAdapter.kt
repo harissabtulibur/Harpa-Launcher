@@ -5,17 +5,18 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.TextView
-import androidx.recyclerview.widget.DiffUtil
-import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import com.harissabtulibur.harpalauncher.R
 import com.harissabtulibur.harpalauncher.data.AppInfo
+import java.util.Locale
 
 class AppDrawerAdapter(
     private val onAppClick: (AppInfo) -> Unit,
     private val onAppLongClick: (AppInfo) -> Unit,
     private val onArrowClick: (AppInfo) -> Unit
-) : ListAdapter<AppInfo, AppDrawerAdapter.AppViewHolder>(DiffCallback) {
+) : RecyclerView.Adapter<AppDrawerAdapter.AppViewHolder>() {
+
+    private val items = mutableListOf<AppInfo>()
 
     private var drawerStyle: String = "vertical"
     private var iconSizePercent: Int = 100
@@ -27,6 +28,49 @@ class AppDrawerAdapter(
     private var textModeFontSizeSp: Int = 17
     private var drawerTextSizeSp: Int = 12
     private var badgeCounts: Map<String, Int> = emptyMap()
+
+    val currentList: List<AppInfo>
+        get() = items.toList()
+
+    fun submitList(newList: List<AppInfo>) {
+        items.clear()
+        items.addAll(newList)
+        notifyDataSetChanged()
+    }
+
+    /**
+     * Menghapus aplikasi berdasarkan packageName langsung dari list App Drawer
+     * dan memanggil notifyItemRemoved agar animasi & refresh instan tanpa restart.
+     */
+    fun removeAppByPackage(packageName: String): Boolean {
+        var removedAny = false
+        var idx = items.indexOfFirst { it.packageName == packageName }
+        while (idx >= 0) {
+            items.removeAt(idx)
+            notifyItemRemoved(idx)
+            removedAny = true
+            idx = items.indexOfFirst { it.packageName == packageName }
+        }
+        return removedAny
+    }
+
+    /**
+     * Menambahkan aplikasi baru secara terurut abjad dengan anti-duplikat (cek packageName)
+     * dan memanggil notifyItemInserted tanpa crash meski App Drawer sedang terbuka.
+     */
+    fun insertAppSorted(app: AppInfo): Boolean {
+        if (items.any { it.packageName == app.packageName }) return false
+        val targetKey = app.label.lowercase(Locale.ROOT)
+        val insertIdx = items.indexOfFirst { it.label.lowercase(Locale.ROOT) > targetKey }
+            .let { if (it < 0) items.size else it }
+        items.add(insertIdx, app)
+        notifyItemInserted(insertIdx)
+        return true
+    }
+
+    private fun getItem(position: Int): AppInfo = items[position]
+
+    override fun getItemCount(): Int = items.size
 
     fun updateConfig(
         style: String,
@@ -74,7 +118,6 @@ class AppDrawerAdapter(
             notifyItemRangeChanged(0, itemCount, PAYLOAD_BADGE)
             return
         }
-        // Only refresh items whose unread count actually changed (zero scroll stutter!)
         for (i in 0 until itemCount) {
             val pkg = getItem(i).packageName
             if ((oldCounts[pkg] ?: 0) != (counts[pkg] ?: 0)) {
@@ -199,16 +242,6 @@ class AppDrawerAdapter(
                 tv.visibility = View.GONE
             }
         }
-    }
-
-    private object DiffCallback : DiffUtil.ItemCallback<AppInfo>() {
-        override fun areItemsTheSame(oldItem: AppInfo, newItem: AppInfo): Boolean =
-            oldItem.packageName == newItem.packageName && oldItem.activityName == newItem.activityName
-
-        override fun areContentsTheSame(oldItem: AppInfo, newItem: AppInfo): Boolean =
-            oldItem.label == newItem.label &&
-                oldItem.packageName == newItem.packageName &&
-                oldItem.isHidden == newItem.isHidden
     }
 
     companion object {

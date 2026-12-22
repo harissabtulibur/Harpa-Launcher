@@ -35,6 +35,7 @@ class RadialHudView @JvmOverloads constructor(
         HudWedge("widgets", "Widget", "Daftar Widget", Color.parseColor("#A78BFA")),
         HudWedge("search", "Search", "Cari Cepat", Color.parseColor("#34D399")),
         HudWedge("my_apps", "My Apps", "Grid Popup", Color.parseColor("#FBBF24")),
+        HudWedge("harpa_manager", "Harpa Mngr", "File Explorer", Color.parseColor("#60A5FA")),
         HudWedge("quick_notes", "Notes", "Quick Notes", Color.parseColor("#2DD4BF")),
         HudWedge("wallpaper", "Wallpaper", "Ganti Latar", Color.parseColor("#F472B6")),
         HudWedge("quick_actions", "Actions", "Aksi Cepat", Color.parseColor("#FB923C"))

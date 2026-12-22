@@ -36,6 +36,9 @@
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission
+        android:name="android.permission.PACKAGE_USAGE_STATS"
+        tools:ignore="ProtectedPermissions" />
 
     <uses-feature
         android:name="android.hardware.camera"
@@ -164,7 +167,16 @@
             android:parentActivityName=".MainActivity"
             android:theme="@style/Theme.HarpaLauncher.Settings" />
 
-        <!-- Built-in In-App Folder Viewer Activity (Fallback Lapis 4) -->
+        <!-- Built-in Harpa Manager File Explorer Activity -->
+        <activity
+            android:name=".ui.manager.HarpaManagerActivity"
+            android:exported="false"
+            android:label="Harpa Manager"
+            android:parentActivityName=".MainActivity"
+            android:theme="@style/Theme.HarpaLauncher.Settings"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- Built-in In-App Folder Viewer Activity (Legacy Fallback) -->
         <activity
             android:name=".ui.viewer.FolderViewActivity"
             android:exported="false"

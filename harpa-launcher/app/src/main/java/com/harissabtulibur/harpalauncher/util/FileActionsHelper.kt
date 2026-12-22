@@ -163,7 +163,7 @@ object FileActionsHelper {
         return sdf.format(Date(timestampMs))
     }
 
-    private fun resolveShareableUri(context: Context, item: IndexedFileItem): Uri? {
+    fun resolveShareableUri(context: Context, item: IndexedFileItem): Uri? {
         // Prefer SAF / MediaStore content:// URIs for SD Card & USB OTG reliability
         if (item.contentUri.startsWith("content://")) {
             return runCatching { Uri.parse(item.contentUri) }.getOrNull()

@@ -50,6 +50,27 @@ object PermissionHelper {
             .contains(context.packageName)
     }
 
+    fun hasUsageAccess(context: Context): Boolean {
+        return runCatching {
+            val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as android.app.AppOpsManager
+            val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                appOps.unsafeCheckOpNoThrow(
+                    android.app.AppOpsManager.OPSTR_GET_USAGE_STATS,
+                    android.os.Process.myUid(),
+                    context.packageName
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                appOps.checkOpNoThrow(
+                    android.app.AppOpsManager.OPSTR_GET_USAGE_STATS,
+                    android.os.Process.myUid(),
+                    context.packageName
+                )
+            }
+            mode == android.app.AppOpsManager.MODE_ALLOWED
+        }.getOrDefault(false)
+    }
+
     fun buildStatuses(context: Context): List<PermissionStatusItem> {
         val packageUri = Uri.fromParts("package", context.packageName, null)
         val adminComponent = ComponentName(context, LauncherDeviceAdminReceiver::class.java)
@@ -71,7 +92,7 @@ object PermissionHelper {
             PermissionStatusItem(
                 id = "all_files",
                 title = "All Files Access",
-                description = "Diperlukan untuk mengindeks file dokumen, APK, ZIP, dan media di File Search.",
+                description = "Diperlukan untuk Harpa Manager, copy/cut/paste, hidden files & File Search.",
                 isGranted = hasAllFilesAccess(),
                 intent = allFilesIntent
             ),
@@ -98,9 +119,16 @@ object PermissionHelper {
             PermissionStatusItem(
                 id = "notification_access",
                 title = "Notification Access",
-                description = "Mendukung pembacaan badge notifikasi dan kontrol panel notifikasi.",
+                description = "Mendukung pembacaan badge notifikasi hijau dan kontrol panel notifikasi.",
                 isGranted = hasNotificationAccess(context),
                 intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+            ),
+            PermissionStatusItem(
+                id = "usage_access",
+                title = "Akses Penggunaan (Info Penyimpanan)",
+                description = "Menampilkan rincian ukuran APK, data, cache & file aplikasi di menu Info App Drawer.",
+                isGranted = hasUsageAccess(context),
+                intent = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
             ),
             PermissionStatusItem(
                 id = "sd_otg_storage",

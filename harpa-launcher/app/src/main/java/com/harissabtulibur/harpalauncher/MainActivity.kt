@@ -117,11 +117,21 @@ import com.harissabtulibur.harpalauncher.util.QuickCalcHelper
 import com.harissabtulibur.harpalauncher.util.QuickConvertHelper
 import com.harissabtulibur.harpalauncher.util.ThemeManager
 import androidx.lifecycle.ViewModelProvider
+import android.app.usage.StorageStatsManager
+import android.content.res.ColorStateList
+import android.os.Process
+import android.os.storage.StorageManager
+import android.widget.ProgressBar
+import com.harissabtulibur.harpalauncher.ui.manager.HarpaManagerActivity
+import com.harissabtulibur.harpalauncher.ui.viewer.FileViewerActivity
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -155,6 +165,7 @@ class MainActivity : AppCompatActivity() {
     private var isRadialHudOpen = false
     private var hudActionTargetApp: AppInfo? = null
     private var hudActionTargetFromDock: Boolean = false
+    private var hudActionTargetFromHome: Boolean = false
     private var hudPointerLockActive: Boolean = false
     private var lastTouchRawX: Float = -1f
     private var lastTouchRawY: Float = -1f
@@ -174,6 +185,10 @@ class MainActivity : AppCompatActivity() {
     private var activeDialog: Dialog? = null
     private var loadingDialog: Dialog? = null
     private var pendingModeTextLoading: Boolean = false
+    private var pendingColdStartLoading: Boolean = false
+    private var pendingPermissionsPopup: Boolean = false
+    private var permissionsOnboardingDialog: AlertDialog? = null
+    private var permissionsOnboardingList: LinearLayout? = null
     private var pendingModeTextTarget: Boolean? = null
     private var pendingAccentTarget: String? = null
     private val modeTextLoaderFallback = Runnable {
@@ -181,6 +196,12 @@ class MainActivity : AppCompatActivity() {
             pendingModeTextLoading = false
             pendingModeTextTarget = null
             pendingAccentTarget = null
+            hideLoadingPopup()
+        }
+    }
+    private val coldStartLoaderFallback = Runnable {
+        if (pendingColdStartLoading) {
+            pendingColdStartLoading = false
             hideLoadingPopup()
         }
     }
@@ -265,7 +286,11 @@ class MainActivity : AppCompatActivity() {
         if (results.values.any { it }) {
             autoIndexOnFirstPermissionGrant()
         }
-        checkSpecialPermissionsSequentially()
+        if (permissionsOnboardingDialog?.isShowing == true) {
+            refreshPermissionsOnboardingRows()
+        } else {
+            checkSpecialPermissionsSequentially()
+        }
     }
 
     private val uninstallLauncher = registerForActivityResult(
@@ -364,6 +389,9 @@ class MainActivity : AppCompatActivity() {
         if (isRadialHudOpen) {
             syncHudQuickToggleStates()
         }
+        if (permissionsOnboardingDialog?.isShowing == true) {
+            refreshPermissionsOnboardingRows()
+        }
         recoverFromBlankIfNeeded()
     }
 
@@ -396,6 +424,10 @@ class MainActivity : AppCompatActivity() {
         PackageChangeReceiver.unregisterDynamic(this, packageChangeReceiver)
         packageChangeReceiver = null
         clockSyncHandler.removeCallbacks(modeTextLoaderFallback)
+        clockSyncHandler.removeCallbacks(coldStartLoaderFallback)
+        runCatching { permissionsOnboardingDialog?.dismiss() }
+        permissionsOnboardingDialog = null
+        permissionsOnboardingList = null
         hideLoadingPopup()
         dismissActiveDialogs()
         widgetViewCache.clear()
@@ -404,10 +436,13 @@ class MainActivity : AppCompatActivity() {
 
     private fun resetToHomeScreen() {
         dismissActiveDialogs()
-        hideLoadingPopup()
+        if (!pendingColdStartLoading && !pendingModeTextLoading) {
+            hideLoadingPopup()
+        }
         if (isRadialHudOpen) closeRadialHud()
         if (isSearchOpen) closeUnifiedSearch()
         if (isDrawerOpen) closeDrawer()
+        clearDrawerSearchInput()
         hideKeyboard(binding.root)
         binding.desktopTouchOverlay.visibility = View.VISIBLE
         binding.desktopTouchOverlay.alpha = 1f
@@ -415,6 +450,26 @@ class MainActivity : AppCompatActivity() {
             binding.desktopViewPager.setCurrentItem(0, false)
         }
         recoverFromBlankIfNeeded()
+    }
+
+    private fun clearDrawerSearchInput() {
+        if (!binding.drawerLayout.drawerSearchInput.text.isNullOrEmpty()) {
+            binding.drawerLayout.drawerSearchInput.setText("")
+        }
+        activeDrawerCategory = "Semua"
+    }
+
+    private fun showColdStartLoadingPopupIfNeeded() {
+        if (isFinishing || isDestroyed) return
+        if (pendingModeTextLoading) return
+        if (loadingDialog?.isShowing == true && pendingColdStartLoading) return
+        pendingColdStartLoading = true
+        showLoadingPopup(
+            "Memuat Harpa Launcher",
+            "Menyiapkan desktop, dock, folder & daftar aplikasi..."
+        )
+        clockSyncHandler.removeCallbacks(coldStartLoaderFallback)
+        clockSyncHandler.postDelayed(coldStartLoaderFallback, 8000L)
     }
 
     private fun recoverFromBlankIfNeeded() {
@@ -427,6 +482,7 @@ class MainActivity : AppCompatActivity() {
 
         if (pagerEmpty || dockEmpty || appsEmpty) {
             isRecoveringFromBlank = true
+            showColdStartLoadingPopupIfNeeded()
             if (binding.desktopViewPager.adapter == null) {
                 binding.desktopViewPager.adapter = desktopAdapter
             }
@@ -469,6 +525,9 @@ class MainActivity : AppCompatActivity() {
         if (isFinishing || isDestroyed) return
         hideLoadingPopup()
         val view = layoutInflater.inflate(R.layout.dialog_loading, null)
+        val palette = ThemeManager.getPalette(ThemeManager.getThemeColor(this))
+        view.findViewById<ProgressBar>(R.id.loadingPopupSpinner)?.indeterminateTintList =
+            ColorStateList.valueOf(palette.primary)
         view.findViewById<TextView>(R.id.loadingPopupTitle).text = title
         view.findViewById<TextView>(R.id.loadingPopupMessage).text = message
         val dlg = AlertDialog.Builder(this)
@@ -486,6 +545,10 @@ class MainActivity : AppCompatActivity() {
     private fun hideLoadingPopup() {
         runCatching { loadingDialog?.dismiss() }
         loadingDialog = null
+        if (pendingPermissionsPopup && !pendingColdStartLoading && !pendingModeTextLoading && !isFinishing && !isDestroyed) {
+            pendingPermissionsPopup = false
+            binding.rootLauncher.post { showPermissionsOnboardingDialog() }
+        }
     }
 
     private fun <T> runWithDelayedLoader(
@@ -652,7 +715,7 @@ class MainActivity : AppCompatActivity() {
     private fun setupAdapters() {
         desktopAdapter = DesktopPagerAdapter(
             onAppClick = { launchApp(it) },
-            onAppLongClick = { showAppContextMenu(it, fromDock = false) },
+            onAppLongClick = { showAppContextMenu(it, fromDock = false, fromHome = true) },
             onShortcutClick = { shortcut ->
                 activityRepository.launchActivityComponent(
                     shortcut.packageName,
@@ -664,24 +727,36 @@ class MainActivity : AppCompatActivity() {
             onFolderClick = { folder, apps -> showFolderDialog(folder, apps) },
             onFolderLongClick = { folder, apps -> showFolderContextMenu(folder, apps) },
             onMergeIntoFolder = { sourcePkg, targetPkg ->
-                lifecycleScope.launch {
-                    preferences.mergeIntoFolder(sourcePkg, targetPkg)
-                    Toast.makeText(this@MainActivity, "Aplikasi digabungkan ke folder.", Toast.LENGTH_SHORT).show()
+                if (currentSettings.lockLayout) {
+                    notifyLayoutLocked()
+                } else {
+                    lifecycleScope.launch {
+                        preferences.mergeIntoFolder(sourcePkg, targetPkg)
+                        Toast.makeText(this@MainActivity, "Aplikasi digabungkan ke folder.", Toast.LENGTH_SHORT).show()
+                    }
                 }
             },
             onMoveToSlot = { itemKey, targetSlot ->
-                lifecycleScope.launch {
-                    preferences.moveItemToSlot(itemKey, targetSlot)
+                if (currentSettings.lockLayout) {
+                    notifyLayoutLocked()
+                } else {
+                    lifecycleScope.launch {
+                        preferences.moveItemToSlot(itemKey, targetSlot)
+                    }
                 }
             },
             onEmptyLongClick = { rawX, rawY -> openRadialHud(rawX, rawY) },
             onAddHomePage = {
-                lifecycleScope.launch {
-                    val newCount = preferences.addHomePage()
-                    binding.desktopViewPager.post {
-                        binding.desktopViewPager.setCurrentItem((newCount - 1).coerceAtLeast(0), true)
+                if (currentSettings.lockLayout) {
+                    notifyLayoutLocked()
+                } else {
+                    lifecycleScope.launch {
+                        val newCount = preferences.addHomePage()
+                        binding.desktopViewPager.post {
+                            binding.desktopViewPager.setCurrentItem((newCount - 1).coerceAtLeast(0), true)
+                        }
+                        Toast.makeText(this@MainActivity, "Halaman Home $newCount ditambahkan.", Toast.LENGTH_SHORT).show()
                     }
-                    Toast.makeText(this@MainActivity, "Halaman Home $newCount ditambahkan.", Toast.LENGTH_SHORT).show()
                 }
             },
             widgetViewProvider = { widgetItem -> getOrCreateWidgetView(widgetItem) },
@@ -1126,11 +1201,13 @@ class MainActivity : AppCompatActivity() {
                 setEnsureMinTouchTargetSize(false)
                 setOnClickListener {
                     activeFilter = filter
+                    styleSearchFilterChips(ThemeManager.getThemeColor(this@MainActivity))
                     performUnifiedSearch(binding.searchOverlay.searchInput.text?.toString().orEmpty())
                 }
             }
             chipGroup.addView(chip)
         }
+        styleSearchFilterChips(ThemeManager.getThemeColor(this))
 
         // Horizontal swipe on Search Results switches filter tabs
         val searchSwipeDetector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
@@ -1230,6 +1307,7 @@ class MainActivity : AppCompatActivity() {
         val chip = chipGroup.getChildAt(idx) as? Chip
         if (chip != null) {
             chip.isChecked = true
+            styleSearchFilterChips(ThemeManager.getThemeColor(this))
             binding.searchOverlay.searchFilterScroll.post {
                 val targetX = (chip.left - dp(24)).coerceAtLeast(0)
                 binding.searchOverlay.searchFilterScroll.smoothScrollTo(targetX, 0)
@@ -1394,9 +1472,10 @@ class MainActivity : AppCompatActivity() {
         binding.radialHudView.onWedgeSelected = { wedge ->
             val targetApp = hudActionTargetApp
             val fromDock = hudActionTargetFromDock
+            val fromHome = hudActionTargetFromHome
             closeRadialHud()
             if (targetApp != null) {
-                handleAppHudAction(wedge.id, targetApp, fromDock)
+                handleAppHudAction(wedge.id, targetApp, fromDock, fromHome)
             } else {
                 when (wedge.id) {
                     "settings" -> startActivity(Intent(this, LauncherSettingsActivity::class.java))
@@ -1406,6 +1485,7 @@ class MainActivity : AppCompatActivity() {
                     }
                     "search" -> openUnifiedSearch()
                     "my_apps" -> showMyAppsFloatingPopup()
+                    "harpa_manager" -> startActivity(HarpaManagerActivity.createIntent(this, "/storage/emulated/0"))
                     "quick_notes" -> startActivity(Intent(this, QuickNotesActivity::class.java))
                     "wallpaper" -> runCatching { startActivity(Intent(Intent.ACTION_SET_WALLPAPER)) }
                     "quick_actions" -> showQuickActionsDialog()
@@ -1584,6 +1664,7 @@ class MainActivity : AppCompatActivity() {
         if (activeFloatingFolderId != null) closeFloatingFolder()
         hudActionTargetApp = null
         hudActionTargetFromDock = false
+        hudActionTargetFromHome = false
         isInteractingWithHudSliders = false
         binding.radialHudView.setHudAppearance(
             currentSettings.hudSizePercent,
@@ -1615,6 +1696,7 @@ class MainActivity : AppCompatActivity() {
         isInteractingWithHudSliders = false
         hudActionTargetApp = null
         hudActionTargetFromDock = false
+        hudActionTargetFromHome = false
         binding.radialHudView.visibility = View.GONE
         binding.hudSlidersCard.visibility = View.GONE
     }
@@ -1773,7 +1855,7 @@ class MainActivity : AppCompatActivity() {
                         showLabels = currentSettings.showLabels,
                         snapToGrid = currentSettings.snapToGrid,
                         widgetsByPage = state.widgetsByPage,
-                        showAddPage = state.pageCount < 8,
+                        showAddPage = state.pageCount < 8 && !currentSettings.lockLayout,
                         lockLayout = currentSettings.lockLayout,
                         ultraMinimalMode = effectiveMinimal,
                         accentColor = effectiveAccent,
@@ -1802,6 +1884,14 @@ class MainActivity : AppCompatActivity() {
                 )
                 pushBadgesToAdapters()
                 filterDrawerApps(binding.drawerLayout.drawerSearchInput.text?.toString().orEmpty())
+
+                if (pendingColdStartLoading && !state.isLoadingApps && state.builtWithRealSettings && state.apps.isNotEmpty()) {
+                    clockSyncHandler.removeCallbacks(coldStartLoaderFallback)
+                    pendingColdStartLoading = false
+                    if (!pendingModeTextLoading) {
+                        binding.rootLauncher.post { hideLoadingPopup() }
+                    }
+                }
 
                 if (pendingModeTextLoading) {
                     val modeMatched = pendingModeTextTarget == null || state.ultraMinimalMode == pendingModeTextTarget
@@ -1886,6 +1976,9 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 if (needsFullAppReload) {
+                    if (allInstalledApps.isEmpty() && homeViewModel.cachedApps.isEmpty() && !modeTextChanged && !accentChanged) {
+                        showColdStartLoadingPopupIfNeeded()
+                    }
                     lastLoadedIconTheme = settings.iconTheme
                     homeViewModel.loadAppsIfNeeded(
                         settings,
@@ -1998,8 +2091,41 @@ class MainActivity : AppCompatActivity() {
             strokeDp = 1.25f,
             density = density
         )
+        binding.searchOverlay.searchBarContainer.background = ThemeManager.makeOutlinedDrawable(
+            fillColor = Color.parseColor("#E61E293B"),
+            borderColor = ThemeManager.getOutlineColor(colorId, 185),
+            cornerDp = 24f,
+            strokeDp = 1.25f,
+            density = density
+        )
+        styleSearchFilterChips(colorId)
+        searchAdapter.updateThemeColor(colorId)
         applyFloatingFolderAppearance(currentSettings, colorId)
         desktopAdapter.updateThemeColor(colorId)
+    }
+
+    private fun styleSearchFilterChips(colorId: String) {
+        val palette = ThemeManager.getPalette(colorId)
+        val strokeColor = ThemeManager.getOutlineColor(colorId, 165)
+        val checkedBg = palette.primary
+        val uncheckedBg = Color.parseColor("#CC1E293B")
+        val states = arrayOf(
+            intArrayOf(android.R.attr.state_checked),
+            intArrayOf()
+        )
+        val bgColors = ColorStateList(states, intArrayOf(checkedBg, uncheckedBg))
+        val strokeColors = ColorStateList(states, intArrayOf(checkedBg, strokeColor))
+        val textColors = ColorStateList(states, intArrayOf(Color.WHITE, Color.parseColor("#E2E8F0")))
+
+        val group = binding.searchOverlay.searchFilterChips
+        for (i in 0 until group.childCount) {
+            val chip = group.getChildAt(i) as? Chip ?: continue
+            chip.chipBackgroundColor = bgColors
+            chip.chipStrokeColor = strokeColors
+            chip.chipStrokeWidth = resources.displayMetrics.density * 1f
+            chip.setTextColor(textColors)
+            chip.checkedIconTint = ColorStateList.valueOf(Color.WHITE)
+        }
     }
 
     private fun observePackageChanges() {
@@ -2464,7 +2590,10 @@ class MainActivity : AppCompatActivity() {
 
         val accentInt = com.harissabtulibur.harpalauncher.util.AccentColorHelper.getColorInt(settings.accentColor)
         val accentTintList = android.content.res.ColorStateList.valueOf(accentInt)
-        binding.homeSearchIcon.imageTintList = accentTintList
+        val themeIconTint = ColorStateList.valueOf(
+            ThemeManager.getPalette(ThemeManager.getThemeColor(this)).iconTint
+        )
+        binding.homeSearchIcon.imageTintList = themeIconTint
         binding.hudBrightnessSeek.progressTintList = accentTintList
         binding.hudBrightnessSeek.thumbTintList = accentTintList
         binding.hudVolumeSeek.progressTintList = accentTintList
@@ -2488,7 +2617,7 @@ class MainActivity : AppCompatActivity() {
         val container = binding.pageIndicatorContainer
         container.removeAllViews()
         val count = totalRealPages.coerceAtLeast(1)
-        val showAddDot = count < 8
+        val showAddDot = count < 8 && !currentSettings.lockLayout
         for (i in 0 until count) {
             val dot = View(this).apply {
                 val size = if (i == selected) dp(8) else dp(6)
@@ -2528,6 +2657,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun closeDrawer() {
         isDrawerOpen = false
+        clearDrawerSearchInput()
         hideKeyboard(binding.drawerLayout.drawerSearchInput)
         binding.drawerLayout.root.visibility = View.GONE
         binding.desktopTouchOverlay.alpha = 1f
@@ -2537,8 +2667,20 @@ class MainActivity : AppCompatActivity() {
     private fun openUnifiedSearch(initialQuery: String = "") {
         isSearchOpen = true
         binding.searchOverlay.root.visibility = View.VISIBLE
+        val activeIdx = SearchFilter.entries.indexOf(activeFilter).coerceAtLeast(0)
+        val activeChip = binding.searchOverlay.searchFilterChips.getChildAt(activeIdx) as? Chip
+        activeChip?.isChecked = true
+        styleSearchFilterChips(ThemeManager.getThemeColor(this))
+        binding.searchOverlay.searchFilterScroll.post {
+            val targetX = if (activeIdx == 0) 0 else ((activeChip?.left ?: 0) - dp(24)).coerceAtLeast(0)
+            binding.searchOverlay.searchFilterScroll.scrollTo(targetX, 0)
+        }
+        isUpdatingSearchInput = true
         binding.searchOverlay.searchInput.setText(initialQuery)
         binding.searchOverlay.searchInput.setSelection(initialQuery.length)
+        isUpdatingSearchInput = false
+        binding.searchOverlay.searchClearButton.visibility =
+            if (initialQuery.isNotEmpty() || activeSearchCommand != null) View.VISIBLE else View.GONE
         binding.searchOverlay.searchInput.requestFocus()
         showKeyboard(binding.searchOverlay.searchInput)
         performUnifiedSearch(initialQuery)
@@ -2546,7 +2688,18 @@ class MainActivity : AppCompatActivity() {
 
     private fun closeUnifiedSearch() {
         isSearchOpen = false
+        searchJob?.cancel()
         setSearchPrefixCommand(null)
+        isUpdatingSearchInput = true
+        binding.searchOverlay.searchInput.setText("")
+        isUpdatingSearchInput = false
+        binding.searchOverlay.searchClearButton.visibility = View.GONE
+        activeFilter = SearchFilter.ALL
+        val allChip = binding.searchOverlay.searchFilterChips.getChildAt(0) as? Chip
+        allChip?.isChecked = true
+        styleSearchFilterChips(ThemeManager.getThemeColor(this))
+        binding.searchOverlay.searchFilterScroll.scrollTo(0, 0)
+        clearDrawerSearchInput()
         binding.searchOverlay.searchProgressBar.visibility = View.INVISIBLE
         hideKeyboard(binding.searchOverlay.searchInput)
         binding.searchOverlay.root.visibility = View.GONE
@@ -2861,7 +3014,23 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun notifyLayoutLocked() {
+        Toast.makeText(
+            this,
+            "Layout terkunci. Matikan Kunci Layout di Pengaturan.",
+            Toast.LENGTH_SHORT
+        ).show()
+    }
+
     private fun showFolderContextMenu(folder: DesktopFolder, apps: List<AppInfo>) {
+        if (currentSettings.lockLayout) {
+            AlertDialog.Builder(this)
+                .setTitle("${folder.name} (Terkunci)")
+                .setItems(arrayOf("Buka Folder")) { _, _ -> showFolderDialog(folder, apps) }
+                .setNegativeButton("Tutup", null)
+                .show()
+            return
+        }
         val options = arrayOf(
             "Ubah Nama Folder",
             "Buka Folder",
@@ -2961,10 +3130,18 @@ class MainActivity : AppCompatActivity() {
         binding.floatingFolderCard.setOnClickListener { /* Consume tap inside floating card */ }
         binding.btnFloatingFolderClose.setOnClickListener { closeFloatingFolder() }
         binding.btnFloatingFolderAdd.setOnClickListener {
+            if (currentSettings.lockLayout) {
+                notifyLayoutLocked()
+                return@setOnClickListener
+            }
             closeFloatingFolder()
             showAddAppToFolderPicker(folder)
         }
         binding.btnFloatingFolderSave.setOnClickListener {
+            if (currentSettings.lockLayout) {
+                notifyLayoutLocked()
+                return@setOnClickListener
+            }
             lifecycleScope.launch {
                 preferences.renameFolder(folder.id, titleInput.text.toString())
                 Toast.makeText(this@MainActivity, "Nama folder disimpan.", Toast.LENGTH_SHORT).show()
@@ -2978,10 +3155,14 @@ class MainActivity : AppCompatActivity() {
                 launchApp(it)
             },
             onAppLongClick = { app ->
-                closeFloatingFolder()
-                lifecycleScope.launch {
-                    preferences.removeAppFromFolder(folder.id, app.packageName)
-                    Toast.makeText(this@MainActivity, "${app.label} dikeluarkan dari folder.", Toast.LENGTH_SHORT).show()
+                if (currentSettings.lockLayout) {
+                    notifyLayoutLocked()
+                } else {
+                    closeFloatingFolder()
+                    lifecycleScope.launch {
+                        preferences.removeAppFromFolder(folder.id, app.packageName)
+                        Toast.makeText(this@MainActivity, "${app.label} dikeluarkan dari folder.", Toast.LENGTH_SHORT).show()
+                    }
                 }
             },
             onArrowClick = { showAppInfoShortcutDialog(it) }
@@ -3077,9 +3258,15 @@ class MainActivity : AppCompatActivity() {
                             )
                         )
                     }
-                    2 -> lifecycleScope.launch {
-                        preferences.removePinnedActivity(shortcut.id)
-                        Toast.makeText(this@MainActivity, "Pintasan dihapus dari Home.", Toast.LENGTH_SHORT).show()
+                    2 -> {
+                        if (currentSettings.lockLayout) {
+                            notifyLayoutLocked()
+                        } else {
+                            lifecycleScope.launch {
+                                preferences.removePinnedActivity(shortcut.id)
+                                Toast.makeText(this@MainActivity, "Pintasan dihapus dari Home.", Toast.LENGTH_SHORT).show()
+                            }
+                        }
                     }
                 }
             }
@@ -3573,22 +3760,29 @@ class MainActivity : AppCompatActivity() {
         dialog.show()
     }
 
-    private fun showAppContextMenu(app: AppInfo, fromDock: Boolean = false) {
+    private fun showAppContextMenu(app: AppInfo, fromDock: Boolean = false, fromHome: Boolean = false) {
         // Dismiss soft keyboard so App Action Radial HUD is never obscured when opened from Search
         hideKeyboard(binding.root)
         // Aesthetic Radial HUD menu for app long-press (no ugly popup window!)
         hudActionTargetApp = app
         hudActionTargetFromDock = fromDock
+        hudActionTargetFromHome = fromHome
         val isPinnedDock = fromDock || app.packageName in currentSettings.dockApps
-        val actionWedges = listOf(
+        val actionWedges = mutableListOf(
             RadialHudView.HudWedge("app_open", "Buka", "Mode Normal", Color.parseColor("#34D399")),
             RadialHudView.HudWedge("app_split", "Split", "Split Screen", Color.parseColor("#38BDF8")),
-            RadialHudView.HudWedge("app_dock", if (isPinnedDock) "Unpin" else "Dock", if (isPinnedDock) "Lepas Dock" else "Pin Dock", Color.parseColor("#FBBF24")),
-            RadialHudView.HudWedge("app_home", "Home", "Tambah Home", Color.parseColor("#A78BFA")),
-            RadialHudView.HudWedge("app_info", "Info", "Info Aplikasi", Color.parseColor("#94A3B8")),
-            RadialHudView.HudWedge("app_hide", if (app.isHidden) "Tampil" else "Sembunyi", if (app.isHidden) "Tampilkan" else "Sembunyikan", Color.parseColor("#FB923C")),
-            RadialHudView.HudWedge("app_uninstall", "Hapus", "Uninstall", Color.parseColor("#F87171"))
+            RadialHudView.HudWedge("app_dock", if (isPinnedDock) "Unpin" else "Dock", if (isPinnedDock) "Lepas Dock" else "Pin Dock", Color.parseColor("#FBBF24"))
         )
+        if (!fromHome) {
+            actionWedges.add(RadialHudView.HudWedge("app_home", "Home", "Tambah Home", Color.parseColor("#A78BFA")))
+        }
+        actionWedges.add(RadialHudView.HudWedge("app_info", "Info", "Info Aplikasi", Color.parseColor("#94A3B8")))
+        actionWedges.add(RadialHudView.HudWedge("app_hide", if (app.isHidden) "Tampil" else "Sembunyi", if (app.isHidden) "Tampilkan" else "Sembunyikan", Color.parseColor("#FB923C")))
+        if (fromHome) {
+            actionWedges.add(RadialHudView.HudWedge("app_remove_home", "Hapus", "Hapus dr Home", Color.parseColor("#F87171")))
+        } else {
+            actionWedges.add(RadialHudView.HudWedge("app_uninstall", "Hapus", "Uninstall", Color.parseColor("#F87171")))
+        }
         binding.radialHudView.setHudAppearance(
             currentSettings.hudSizePercent,
             currentSettings.hudColorMode,
@@ -3612,7 +3806,7 @@ class MainActivity : AppCompatActivity() {
         binding.radialHudView.visibility = View.VISIBLE
     }
 
-    private fun handleAppHudAction(actionId: String, app: AppInfo, fromDock: Boolean) {
+    private fun handleAppHudAction(actionId: String, app: AppInfo, fromDock: Boolean, fromHome: Boolean = false) {
         val isPinnedDock = fromDock || app.packageName in currentSettings.dockApps
         when (actionId) {
             "app_open" -> {
@@ -3623,22 +3817,44 @@ class MainActivity : AppCompatActivity() {
                 if (isSearchOpen) closeUnifiedSearch()
                 launchApp(app, AppLaunchMode.SPLIT_SCREEN)
             }
-            "app_dock" -> lifecycleScope.launch {
-                if (isPinnedDock) {
-                    preferences.unpinDockApp(app.packageName)
-                    Toast.makeText(this@MainActivity, "${app.label} di-unpin dari Dock.", Toast.LENGTH_SHORT).show()
-                } else {
-                    val ok = preferences.pinDockApp(app.packageName, maxSlots = LauncherPreferences.MAX_DOCK_ICONS)
-                    Toast.makeText(
-                        this@MainActivity,
-                        if (ok) "${app.label} di-pin ke Dock." else "Dock sudah penuh (maksimal 7 ikon).",
-                        Toast.LENGTH_SHORT
-                    ).show()
+            "app_dock" -> {
+                if (currentSettings.lockLayout) {
+                    notifyLayoutLocked()
+                    return
+                }
+                lifecycleScope.launch {
+                    if (isPinnedDock) {
+                        preferences.unpinDockApp(app.packageName)
+                        Toast.makeText(this@MainActivity, "${app.label} di-unpin dari Dock.", Toast.LENGTH_SHORT).show()
+                    } else {
+                        val ok = preferences.pinDockApp(app.packageName, maxSlots = LauncherPreferences.MAX_DOCK_ICONS)
+                        Toast.makeText(
+                            this@MainActivity,
+                            if (ok) "${app.label} di-pin ke Dock." else "Dock sudah penuh (maksimal 7 ikon).",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
                 }
             }
-            "app_home" -> lifecycleScope.launch {
-                preferences.addHomeApp(app.packageName)
-                Toast.makeText(this@MainActivity, "${app.label} ditambahkan ke Home.", Toast.LENGTH_SHORT).show()
+            "app_home" -> {
+                if (currentSettings.lockLayout) {
+                    notifyLayoutLocked()
+                    return
+                }
+                lifecycleScope.launch {
+                    preferences.addHomeApp(app.packageName)
+                    Toast.makeText(this@MainActivity, "${app.label} ditambahkan ke Home.", Toast.LENGTH_SHORT).show()
+                }
+            }
+            "app_remove_home" -> {
+                if (currentSettings.lockLayout) {
+                    notifyLayoutLocked()
+                    return
+                }
+                lifecycleScope.launch {
+                    preferences.removeHomeApp(app.packageName)
+                    Toast.makeText(this@MainActivity, "${app.label} dihapus dari layar utama.", Toast.LENGTH_SHORT).show()
+                }
             }
             "app_info" -> showAppInfoShortcutDialog(app)
             "app_hide" -> lifecycleScope.launch {
@@ -3649,13 +3865,27 @@ class MainActivity : AppCompatActivity() {
                     Toast.LENGTH_SHORT
                 ).show()
             }
-            "app_uninstall" -> requestUninstallWithResult(app.packageName)
+            "app_uninstall" -> {
+                if (fromHome) {
+                    if (currentSettings.lockLayout) {
+                        notifyLayoutLocked()
+                        return
+                    }
+                    lifecycleScope.launch {
+                        preferences.removeHomeApp(app.packageName)
+                        Toast.makeText(this@MainActivity, "${app.label} dihapus dari layar utama.", Toast.LENGTH_SHORT).show()
+                    }
+                } else {
+                    requestUninstallWithResult(app.packageName)
+                }
+            }
         }
     }
 
     private fun showAppInfoShortcutDialog(app: AppInfo) {
         val dialog = BottomSheetDialog(this)
         val view = layoutInflater.inflate(R.layout.dialog_app_info_shortcut, null)
+        val palette = ThemeManager.getPalette(ThemeManager.getThemeColor(this))
         view.findViewById<ImageView>(R.id.infoAppIcon).setImageDrawable(app.icon)
         view.findViewById<TextView>(R.id.infoAppName).text = app.label
         val version = app.versionName.ifBlank {
@@ -3663,6 +3893,29 @@ class MainActivity : AppCompatActivity() {
         }
         view.findViewById<TextView>(R.id.infoAppMeta).text =
             "${app.packageName}${if (version.isNotBlank()) " · v$version" else ""}"
+
+        val storageHeader = view.findViewById<TextView>(R.id.infoStorageHeader)
+        val storageTotal = view.findViewById<TextView>(R.id.infoStorageTotal)
+        val storageAppSize = view.findViewById<TextView>(R.id.infoStorageAppSize)
+        val storageDataSize = view.findViewById<TextView>(R.id.infoStorageDataSize)
+        val storageCacheSize = view.findViewById<TextView>(R.id.infoStorageCacheSize)
+        val storageExternal = view.findViewById<TextView>(R.id.infoStorageExternal)
+        val btnGrantUsage = view.findViewById<TextView>(R.id.btnInfoGrantUsage)
+        storageHeader.setTextColor(palette.primary)
+        btnGrantUsage.setTextColor(palette.primary)
+        btnGrantUsage.setOnClickListener {
+            dialog.dismiss()
+            runCatching { startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
+        }
+        loadAppStorageUsage(
+            packageName = app.packageName,
+            totalTv = storageTotal,
+            appTv = storageAppSize,
+            dataTv = storageDataSize,
+            cacheTv = storageCacheSize,
+            externalTv = storageExternal,
+            grantBtn = btnGrantUsage
+        )
 
         val shortcutsContainer = view.findViewById<LinearLayout>(R.id.infoShortcutsContainer)
         val shortcuts = appRepository.getAppShortcuts(app.packageName)
@@ -3700,6 +3953,81 @@ class MainActivity : AppCompatActivity() {
         dialog.show()
     }
 
+    private fun loadAppStorageUsage(
+        packageName: String,
+        totalTv: TextView,
+        appTv: TextView,
+        dataTv: TextView,
+        cacheTv: TextView,
+        externalTv: TextView,
+        grantBtn: TextView
+    ) {
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                val hasUsage = PermissionHelper.hasUsageAccess(this@MainActivity)
+                if (hasUsage) {
+                    val ssm = getSystemService(Context.STORAGE_STATS_SERVICE) as? StorageStatsManager
+                    val stats = runCatching {
+                        ssm?.queryStatsForPackage(
+                            StorageManager.UUID_DEFAULT,
+                            packageName,
+                            Process.myUserHandle()
+                        )
+                    }.getOrNull()
+                    if (stats != null) {
+                        val appBytes = stats.appBytes
+                        val cacheBytes = stats.cacheBytes
+                        val dataBytes = (stats.dataBytes - cacheBytes).coerceAtLeast(0L)
+                        val externalCache = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            stats.externalCacheBytes
+                        } else {
+                            0L
+                        }
+                        val totalBytes = appBytes + stats.dataBytes
+                        return@withContext Triple(
+                            longArrayOf(totalBytes, appBytes, dataBytes, cacheBytes, externalCache),
+                            true,
+                            ""
+                        )
+                    }
+                }
+                val apkBytes = runCatching {
+                    val info = packageManager.getApplicationInfo(packageName, 0)
+                    var sum = File(info.sourceDir).takeIf { it.exists() }?.length() ?: 0L
+                    info.splitSourceDirs?.forEach { path ->
+                        sum += File(path).takeIf { it.exists() }?.length() ?: 0L
+                    }
+                    sum
+                }.getOrDefault(0L)
+                Triple(longArrayOf(apkBytes, apkBytes, -1L, -1L, 0L), false, if (hasUsage) "unavailable" else "no_perm")
+            }
+
+            val sizes = result.first
+            val hasFullStats = result.second
+            val reason = result.third
+            if (hasFullStats) {
+                totalTv.text = "Total ${FileActionsHelper.formatSize(sizes[0])}"
+                appTv.text = FileActionsHelper.formatSize(sizes[1])
+                dataTv.text = FileActionsHelper.formatSize(sizes[2])
+                cacheTv.text = FileActionsHelper.formatSize(sizes[3])
+                if (sizes[4] > 0L) {
+                    externalTv.text = "Cache eksternal: ${FileActionsHelper.formatSize(sizes[4])}"
+                    externalTv.visibility = View.VISIBLE
+                } else {
+                    externalTv.visibility = View.GONE
+                }
+                grantBtn.visibility = View.GONE
+            } else {
+                totalTv.text = "APK ${FileActionsHelper.formatSize(sizes[0])}"
+                appTv.text = FileActionsHelper.formatSize(sizes[1])
+                dataTv.text = "Perlu izin"
+                cacheTv.text = "Perlu izin"
+                externalTv.visibility = View.GONE
+                grantBtn.visibility = if (reason == "no_perm") View.VISIBLE else View.GONE
+            }
+        }
+    }
+
     private fun showFileContextMenu(file: IndexedFileItem) {
         val dialog = BottomSheetDialog(this)
         val view = layoutInflater.inflate(R.layout.dialog_file_actions, null)
@@ -3707,6 +4035,52 @@ class MainActivity : AppCompatActivity() {
         view.findViewById<TextView>(R.id.fileMenuMeta).text =
             "${FileActionsHelper.formatSize(file.sizeBytes)} · ${file.folderName}"
 
+        view.findViewById<View>(R.id.btnFileOpenViewer).setOnClickListener {
+            dialog.dismiss()
+            if (FileViewerActivity.isSupported(file)) {
+                runCatching { startActivity(FileViewerActivity.createIntent(this, file)) }
+                    .onFailure { FileActionsHelper.openExternal(this, file) }
+            } else {
+                FileActionsHelper.openExternal(this, file)
+            }
+        }
+        view.findViewById<View>(R.id.btnFileOpenHarpaManager).setOnClickListener {
+            dialog.dismiss()
+            val targetPath = file.path.ifBlank { "/storage/emulated/0" }
+            startActivity(HarpaManagerActivity.createIntent(this, targetPath, targetPath))
+        }
+        view.findViewById<View>(R.id.btnFileOpenWith).setOnClickListener {
+            dialog.dismiss()
+            showOpenFileWithPicker(file)
+        }
+        view.findViewById<View>(R.id.btnFileDetails).setOnClickListener {
+            dialog.dismiss()
+            val fullPath = file.path.ifBlank { file.contentUri }
+            val extLabel = file.extension.ifBlank { file.name.substringAfterLast('.', "-") }.uppercase(Locale.ROOT)
+            val detailText = "Nama: ${file.name}\n" +
+                "Ukuran: ${FileActionsHelper.formatSize(file.sizeBytes)}\n" +
+                "Folder: ${file.folderName}\n" +
+                "Ekstensi: $extLabel\n" +
+                "MIME: ${file.mimeType.ifBlank { "-" }}\n" +
+                "Diubah: ${FileActionsHelper.formatDate(file.dateModified)}\n\n" +
+                "Path Lengkap:\n$fullPath"
+            val msgView = TextView(this).apply {
+                text = detailText
+                textSize = 13f
+                setPadding(dp(20), dp(14), dp(20), dp(8))
+                setTextIsSelectable(true)
+            }
+            AlertDialog.Builder(this)
+                .setTitle("Detail File")
+                .setView(msgView)
+                .setPositiveButton("Salin Path") { _, _ ->
+                    val cb = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                    cb?.setPrimaryClip(ClipData.newPlainText("File Path", fullPath))
+                    Toast.makeText(this, "Path disalin ke clipboard.", Toast.LENGTH_SHORT).show()
+                }
+                .setNegativeButton("Tutup", null)
+                .show()
+        }
         view.findViewById<View>(R.id.btnFileShare).setOnClickListener {
             dialog.dismiss()
             FileActionsHelper.shareFile(this, file)
@@ -3751,26 +4125,112 @@ class MainActivity : AppCompatActivity() {
                 .setNegativeButton("Batal", null)
                 .show()
         }
-        view.findViewById<View>(R.id.btnFileDetails).setOnClickListener {
-            dialog.dismiss()
-            AlertDialog.Builder(this)
-                .setTitle("Detail File")
-                .setMessage(
-                    "Nama: ${file.name}\n" +
-                        "Ukuran: ${FileActionsHelper.formatSize(file.sizeBytes)}\n" +
-                        "Folder: ${file.folderName}\n" +
-                        "Path: ${file.path}\n" +
-                        "Diubah: ${FileActionsHelper.formatDate(file.dateModified)}"
-                )
-                .setPositiveButton("Tutup", null)
-                .show()
-        }
-        view.findViewById<View>(R.id.btnFileOpenFolder).setOnClickListener {
-            dialog.dismiss()
-            FolderOpener.openFolderUniversal(this, file.path.ifBlank { file.folderName })
-        }
         dialog.setContentView(view)
         dialog.show()
+    }
+
+    private fun showOpenFileWithPicker(file: IndexedFileItem) {
+        val labels = mutableListOf<String>()
+        val actions = mutableListOf<() -> Unit>()
+        val seenPackages = HashSet<String>()
+
+        labels.add("Harpa Viewer (Bawaan Launcher)")
+        actions.add {
+            if (FileViewerActivity.isSupported(file)) {
+                runCatching { startActivity(FileViewerActivity.createIntent(this, file)) }
+                    .onFailure { FileActionsHelper.openExternal(this, file) }
+            } else {
+                FileActionsHelper.openExternal(this, file)
+            }
+        }
+
+        labels.add("Harpa Manager (Bawaan Launcher)")
+        actions.add {
+            val targetPath = file.path.ifBlank { "/storage/emulated/0" }
+            startActivity(HarpaManagerActivity.createIntent(this, targetPath, targetPath))
+        }
+
+        val shareableUri = FileActionsHelper.resolveShareableUri(this, file)
+        val mime = file.mimeType.ifBlank { "*/*" }
+        val pm = packageManager
+
+        if (shareableUri != null) {
+            val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(shareableUri, mime)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val resolved = runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    pm.queryIntentActivities(viewIntent, PackageManager.ResolveInfoFlags.of(0))
+                } else {
+                    @Suppress("DEPRECATION")
+                    pm.queryIntentActivities(viewIntent, 0)
+                }
+            }.getOrDefault(emptyList())
+
+            resolved.forEach { ri ->
+                val pkg = ri.activityInfo?.packageName.orEmpty()
+                if (pkg.isBlank() || pkg == packageName || !seenPackages.add(pkg)) return@forEach
+                val appLabel = runCatching { ri.loadLabel(pm).toString() }.getOrDefault(pkg)
+                labels.add("$appLabel (Buka file)")
+                actions.add {
+                    val launch = Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(shareableUri, mime)
+                        setClassName(pkg, ri.activityInfo.name)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    runCatching { startActivity(launch) }
+                        .onFailure { FileActionsHelper.openExternal(this, file) }
+                }
+            }
+        }
+
+        val installedManagers = FolderOpener.getInstalledFileManagers(this)
+        installedManagers.forEach { fm ->
+            if (!seenPackages.add(fm.packageName)) return@forEach
+            val tag = if (fm.isBuiltIn) "Explorer Bawaan" else "File Manager"
+            labels.add("${fm.label} ($tag)")
+            actions.add {
+                val opened = if (shareableUri != null) {
+                    val direct = Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(shareableUri, mime)
+                        setPackage(fm.packageName)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    runCatching { startActivity(direct) }.isSuccess
+                } else {
+                    false
+                }
+                if (!opened) {
+                    val folderPath = file.path.substringBeforeLast('/', "/storage/emulated/0")
+                    val docUri = Uri.parse(
+                        "content://com.android.externalstorage.documents/document/" +
+                            Uri.encode("primary:" + FolderOpener.getRelativePath(folderPath))
+                    )
+                    val dirIntent = Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(docUri, "vnd.android.document/directory")
+                        setPackage(fm.packageName)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    val okDir = runCatching { startActivity(dirIntent) }.isSuccess
+                    if (!okDir) {
+                        val fallback = pm.getLaunchIntentForPackage(fm.packageName)
+                        if (fallback != null) runCatching { startActivity(fallback) }
+                    }
+                }
+            }
+        }
+
+        labels.add("Pilihan Sistem Lainnya...")
+        actions.add { FileActionsHelper.openExternal(this, file) }
+
+        AlertDialog.Builder(this)
+            .setTitle("Buka ${file.name} dengan")
+            .setItems(labels.toTypedArray()) { _, idx ->
+                actions[idx].invoke()
+            }
+            .setNegativeButton("Batal", null)
+            .show()
     }
 
     private fun registerSystemSyncReceivers() {
@@ -3838,48 +4298,223 @@ class MainActivity : AppCompatActivity() {
             SimpleDateFormat("EEEE, d MMMM", Locale("id", "ID")).format(now)
     }
 
+    private fun getMissingRuntimePermissions(): List<String> {
+        val runtimePermissions = mutableListOf<String>()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            runtimePermissions.add(Manifest.permission.READ_MEDIA_IMAGES)
+            runtimePermissions.add(Manifest.permission.READ_MEDIA_VIDEO)
+            runtimePermissions.add(Manifest.permission.READ_MEDIA_AUDIO)
+        } else {
+            runtimePermissions.add(Manifest.permission.READ_EXTERNAL_STORAGE)
+        }
+        runtimePermissions.add(Manifest.permission.READ_CONTACTS)
+        return runtimePermissions.filter {
+            ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
+        }
+    }
+
+    private fun hasMediaPermissionGranted(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED ||
+                ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED ||
+                ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_AUDIO) == PackageManager.PERMISSION_GRANTED
+        } else {
+            ContextCompat.checkSelfPermission(this, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+        } || PermissionHelper.hasAllFilesAccess()
+    }
+
     private fun requestInitialPermissionsIfNeeded() {
         lifecycleScope.launch {
             if (preferences.isOnboardingPermissionsShown()) {
                 startBackgroundFileIndexing()
                 return@launch
             }
-            preferences.markOnboardingPermissionsShown()
-
-            val runtimePermissions = mutableListOf<String>()
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                runtimePermissions.add(Manifest.permission.READ_MEDIA_IMAGES)
-                runtimePermissions.add(Manifest.permission.READ_MEDIA_VIDEO)
-                runtimePermissions.add(Manifest.permission.READ_MEDIA_AUDIO)
+            val missingRuntime = getMissingRuntimePermissions()
+            val missingSpecial = PermissionHelper.buildStatuses(this@MainActivity).filterNot { it.isGranted }
+            if (missingRuntime.isEmpty() && missingSpecial.isEmpty()) {
+                preferences.markOnboardingPermissionsShown()
+                startBackgroundFileIndexing()
+                return@launch
+            }
+            if (loadingDialog?.isShowing == true || pendingColdStartLoading) {
+                pendingPermissionsPopup = true
             } else {
-                runtimePermissions.add(Manifest.permission.READ_EXTERNAL_STORAGE)
+                showPermissionsOnboardingDialog()
             }
-            runtimePermissions.add(Manifest.permission.READ_CONTACTS)
+        }
+    }
 
-            val missing = runtimePermissions.filter {
-                ContextCompat.checkSelfPermission(this@MainActivity, it) != PackageManager.PERMISSION_GRANTED
+    private fun showPermissionsOnboardingDialog() {
+        if (isFinishing || isDestroyed) return
+        if (permissionsOnboardingDialog?.isShowing == true) {
+            refreshPermissionsOnboardingRows()
+            return
+        }
+        val palette = ThemeManager.getPalette(ThemeManager.getThemeColor(this))
+        val view = layoutInflater.inflate(R.layout.dialog_permissions_onboarding, null)
+        val card = view.findViewById<LinearLayout>(R.id.permOnboardingCard)
+        card.background = ThemeManager.makeOutlinedDrawable(
+            fillColor = Color.argb(246, 15, 23, 42),
+            borderColor = ThemeManager.getOutlineColor(ThemeManager.getThemeColor(this), 220),
+            cornerDp = 22f,
+            strokeDp = 1.5f,
+            density = resources.displayMetrics.density
+        )
+        permissionsOnboardingList = view.findViewById(R.id.permOnboardingList)
+
+        val btnLater = view.findViewById<TextView>(R.id.btnPermSettingLater)
+        btnLater.background = GradientDrawable().apply {
+            cornerRadius = dp(12).toFloat()
+            setColor(Color.parseColor("#1E293B"))
+            setStroke(dp(1), Color.parseColor("#334155"))
+        }
+
+        val btnSetupNow = view.findViewById<TextView>(R.id.btnPermSetupNow)
+        btnSetupNow.background = GradientDrawable().apply {
+            cornerRadius = dp(12).toFloat()
+            setColor(palette.primary)
+        }
+
+        val dlg = AlertDialog.Builder(this)
+            .setView(view)
+            .setCancelable(true)
+            .create()
+        dlg.window?.apply {
+            setBackgroundDrawableResource(android.R.color.transparent)
+            setWindowAnimations(0)
+        }
+        dlg.setOnDismissListener {
+            permissionsOnboardingDialog = null
+            permissionsOnboardingList = null
+        }
+
+        btnLater.setOnClickListener {
+            lifecycleScope.launch { preferences.markOnboardingPermissionsShown() }
+            dlg.dismiss()
+            startBackgroundFileIndexing()
+        }
+
+        btnSetupNow.setOnClickListener {
+            val missingRuntime = getMissingRuntimePermissions()
+            if (missingRuntime.isNotEmpty()) {
+                runtimePermissionLauncher.launch(missingRuntime.toTypedArray())
+                return@setOnClickListener
             }
+            val nextSpecial = PermissionHelper.buildStatuses(this).firstOrNull { !it.isGranted }
+            if (nextSpecial != null) {
+                runCatching { startActivity(nextSpecial.intent) }
+            } else {
+                lifecycleScope.launch { preferences.markOnboardingPermissionsShown() }
+                dlg.dismiss()
+                startBackgroundFileIndexing()
+                Toast.makeText(this, "Semua izin sudah aktif!", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        permissionsOnboardingDialog = dlg
+        refreshPermissionsOnboardingRows()
+        runCatching { dlg.show() }
+    }
+
+    private fun refreshPermissionsOnboardingRows() {
+        val list = permissionsOnboardingList ?: return
+        list.removeAllViews()
+        val palette = ThemeManager.getPalette(ThemeManager.getThemeColor(this))
+
+        fun addRow(title: String, desc: String, granted: Boolean, onTap: () -> Unit) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(12).toFloat()
+                    setColor(Color.parseColor("#1E293B"))
+                    setStroke(dp(1), if (granted) Color.parseColor("#10B981") else Color.parseColor("#334155"))
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(8) }
+                setOnClickListener { onTap() }
+            }
+
+            val textCol = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = dp(8)
+                }
+            }
+            textCol.addView(TextView(this).apply {
+                text = title
+                textSize = 13f
+                setTextColor(Color.WHITE)
+                setTypeface(null, android.graphics.Typeface.BOLD)
+            })
+            textCol.addView(TextView(this).apply {
+                text = desc
+                textSize = 11f
+                setTextColor(Color.parseColor("#94A3B8"))
+            })
+
+            val badge = TextView(this).apply {
+                text = if (granted) "Aktif" else "Belum"
+                textSize = 10.5f
+                setTextColor(if (granted) Color.parseColor("#10B981") else palette.iconTint)
+                setTypeface(null, android.graphics.Typeface.BOLD)
+                setPadding(dp(8), dp(4), dp(8), dp(4))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(8).toFloat()
+                    setColor(if (granted) Color.parseColor("#2210B981") else Color.parseColor("#2638BDF8"))
+                }
+            }
+
+            row.addView(textCol)
+            row.addView(badge)
+            list.addView(row)
+        }
+
+        val mediaGranted = hasMediaPermissionGranted()
+        addRow(
+            title = "Penyimpanan & Media",
+            desc = "Membaca foto, video, musik & dokumen untuk Search serta Harpa Manager.",
+            granted = mediaGranted
+        ) {
+            val missing = getMissingRuntimePermissions().filter { it != Manifest.permission.READ_CONTACTS }
             if (missing.isNotEmpty()) {
                 runtimePermissionLauncher.launch(missing.toTypedArray())
             } else {
-                startBackgroundFileIndexing()
-                checkSpecialPermissionsSequentially()
+                val uri = Uri.fromParts("package", packageName, null)
+                runCatching { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, uri)) }
+            }
+        }
+
+        val contactsGranted = contactRepository.hasContactsPermission()
+        addRow(
+            title = "Kontak",
+            desc = "Menampilkan hasil kontak & WhatsApp langsung di Search Bar.",
+            granted = contactsGranted
+        ) {
+            if (!contactsGranted) {
+                runtimePermissionLauncher.launch(arrayOf(Manifest.permission.READ_CONTACTS))
+            }
+        }
+
+        PermissionHelper.buildStatuses(this).forEach { status ->
+            addRow(
+                title = status.title,
+                desc = status.description,
+                granted = status.isGranted
+            ) {
+                runCatching { startActivity(status.intent) }
+                    .onFailure {
+                        Toast.makeText(this, "Tidak dapat membuka setelan ${status.title}.", Toast.LENGTH_SHORT).show()
+                    }
             }
         }
     }
 
     private fun checkSpecialPermissionsSequentially() {
-        val missing = PermissionHelper.buildStatuses(this).filterNot { it.isGranted }
-        if (missing.isEmpty()) return
-        val first = missing.first()
-        AlertDialog.Builder(this)
-            .setTitle("Izin Diperlukan: ${first.title}")
-            .setMessage(first.description)
-            .setPositiveButton("Buka Setelan") { _, _ ->
-                runCatching { startActivity(first.intent) }
-            }
-            .setNegativeButton("Nanti", null)
-            .show()
+        showPermissionsOnboardingDialog()
     }
 
     private fun autoIndexOnFirstPermissionGrant() {
@@ -4026,6 +4661,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showWidgetOptionsDialog(item: PlacedWidgetItem) {
+        if (currentSettings.lockLayout) {
+            notifyLayoutLocked()
+            return
+        }
         val options = arrayOf(
             "Ubah Tinggi Widget",
             "Pindah ke Halaman Lain",

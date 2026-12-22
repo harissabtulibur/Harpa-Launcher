@@ -38,12 +38,21 @@ class SearchAdapter(
     private val items = mutableListOf<SearchResultItem>()
     private var ultraMinimalMode: Boolean = false
     private var accentColor: String = "blue"
+    private var themeColor: String = "blue"
 
     fun updateConfig(ultraMinimalMode: Boolean, accentColor: String) {
         val cleanAccent = com.harissabtulibur.harpalauncher.util.AccentColorHelper.sanitize(accentColor)
         if (this.ultraMinimalMode != ultraMinimalMode || this.accentColor != cleanAccent) {
             this.ultraMinimalMode = ultraMinimalMode
             this.accentColor = cleanAccent
+            notifyDataSetChanged()
+        }
+    }
+
+    fun updateThemeColor(colorId: String) {
+        val clean = com.harissabtulibur.harpalauncher.util.AccentColorHelper.sanitize(colorId)
+        if (this.themeColor != clean) {
+            this.themeColor = clean
             notifyDataSetChanged()
         }
     }
@@ -93,6 +102,7 @@ class SearchAdapter(
         private val arrow: ImageView = itemView.findViewById(R.id.searchItemArrow)
 
         private fun bindMonogram(label: String, isFolder: Boolean = false) {
+            icon.imageTintList = null
             val sizePx = (40 * itemView.resources.displayMetrics.density).toInt()
             icon.setImageDrawable(
                 com.harissabtulibur.harpalauncher.util.AccentColorHelper.makeMonogramDrawable(
@@ -102,13 +112,20 @@ class SearchAdapter(
         }
 
         fun bind(item: SearchResultItem) {
+            val palette = com.harissabtulibur.harpalauncher.util.ThemeManager.getPalette(themeColor)
+            val themeTint = android.content.res.ColorStateList.valueOf(palette.iconTint)
             arrow.visibility = View.VISIBLE
+            arrow.imageTintList = themeTint
             itemView.setOnLongClickListener(null)
 
             when (item) {
                 is SearchResultItem.NovaAction -> {
-                    if (ultraMinimalMode) bindMonogram(item.action.title)
-                    else icon.setImageResource(item.action.iconRes)
+                    if (ultraMinimalMode) {
+                        bindMonogram(item.action.title)
+                    } else {
+                        icon.setImageResource(item.action.iconRes)
+                        icon.imageTintList = themeTint
+                    }
                     title.text = item.action.title
                     subtitle.text = item.action.subtitle
                     itemView.setOnClickListener { onActionClick(item.action) }
@@ -120,9 +137,15 @@ class SearchAdapter(
                         bindMonogram(item.title)
                     } else if (item.targetType.startsWith("custom:") && item.customPackage.isNotBlank()) {
                         val customDrawable = customIconProvider(item.customPackage)
-                        if (customDrawable != null) icon.setImageDrawable(customDrawable)
-                        else icon.setImageResource(R.drawable.ic_search)
+                        if (customDrawable != null) {
+                            icon.imageTintList = null
+                            icon.setImageDrawable(customDrawable)
+                        } else {
+                            icon.setImageResource(R.drawable.ic_search)
+                            icon.imageTintList = themeTint
+                        }
                     } else {
+                        val isBrandIcon = item.targetType in setOf("youtube", "chrome", "whatsapp", "google", "shopee", "tokopedia")
                         icon.setImageResource(
                             when (item.targetType) {
                                 "youtube" -> R.drawable.ic_youtube
@@ -138,6 +161,7 @@ class SearchAdapter(
                                 else -> R.drawable.ic_search
                             }
                         )
+                        icon.imageTintList = if (isBrandIcon) null else themeTint
                     }
                     title.text = item.title
                     subtitle.text = item.subtitle
@@ -146,8 +170,12 @@ class SearchAdapter(
                 }
 
                 is SearchResultItem.App -> {
-                    if (ultraMinimalMode) bindMonogram(item.app.label)
-                    else icon.setImageDrawable(item.app.icon)
+                    if (ultraMinimalMode) {
+                        bindMonogram(item.app.label)
+                    } else {
+                        icon.imageTintList = null
+                        icon.setImageDrawable(item.app.icon)
+                    }
                     title.text = item.app.label
                     subtitle.text = "${item.app.packageName} · Ketuk: Buka · Tahan: Menu HUD"
                     itemView.setOnClickListener { onAppClick(item.app) }
@@ -163,9 +191,11 @@ class SearchAdapter(
                     if (ultraMinimalMode) {
                         bindMonogram(entry.displayTitle)
                     } else if (entry.icon != null) {
+                        icon.imageTintList = null
                         icon.setImageDrawable(entry.icon)
                     } else {
                         icon.setImageResource(R.drawable.ic_layers)
+                        icon.imageTintList = themeTint
                     }
                     title.text = entry.displayTitle
                     val statusTag = if (entry.exported) "Exported" else "System"
@@ -176,8 +206,12 @@ class SearchAdapter(
 
                 is SearchResultItem.Contact -> {
                     val c = item.contact
-                    if (ultraMinimalMode) bindMonogram(c.displayName)
-                    else icon.setImageResource(if (c.isWhatsApp) R.drawable.ic_whatsapp else R.drawable.ic_person)
+                    if (ultraMinimalMode) {
+                        bindMonogram(c.displayName)
+                    } else {
+                        icon.setImageResource(if (c.isWhatsApp) R.drawable.ic_whatsapp else R.drawable.ic_person)
+                        icon.imageTintList = if (c.isWhatsApp) null else themeTint
+                    }
                     title.text = c.displayName
                     val parts = buildList {
                         if (c.phoneNumber.isNotBlank()) add(c.phoneNumber)
@@ -190,8 +224,12 @@ class SearchAdapter(
                 }
 
                 is SearchResultItem.Setting -> {
-                    if (ultraMinimalMode) bindMonogram(item.setting.title)
-                    else icon.setImageResource(R.drawable.ic_settings_gear)
+                    if (ultraMinimalMode) {
+                        bindMonogram(item.setting.title)
+                    } else {
+                        icon.setImageResource(R.drawable.ic_settings_gear)
+                        icon.imageTintList = themeTint
+                    }
                     title.text = item.setting.title
                     subtitle.text = "${item.setting.category} · ${item.setting.subtitle}"
                     itemView.setOnClickListener { onSettingClick(item.setting) }
@@ -200,8 +238,12 @@ class SearchAdapter(
 
                 is SearchResultItem.FileEntry -> {
                     val file = item.file
-                    if (ultraMinimalMode) bindMonogram(file.extension.ifBlank { file.name }, isFolder = false)
-                    else icon.setImageResource(resolveFileIcon(file.category))
+                    if (ultraMinimalMode) {
+                        bindMonogram(file.extension.ifBlank { file.name }, isFolder = false)
+                    } else {
+                        icon.setImageResource(resolveFileIcon(file.category))
+                        icon.imageTintList = themeTint
+                    }
                     title.text = file.name
                     subtitle.text = "${FileActionsHelper.formatSize(file.sizeBytes)} · ${file.folderName} · .${file.extension}"
                     itemView.setOnClickListener { onFileClick(file) }
@@ -213,8 +255,12 @@ class SearchAdapter(
                 }
 
                 is SearchResultItem.WebFallback -> {
-                    if (ultraMinimalMode) bindMonogram("G")
-                    else icon.setImageResource(R.drawable.ic_search)
+                    if (ultraMinimalMode) {
+                        bindMonogram("G")
+                    } else {
+                        icon.setImageResource(R.drawable.ic_search)
+                        icon.imageTintList = themeTint
+                    }
                     title.text = "Cari di Google: ${item.query}"
                     subtitle.text = "Tidak ada hasil lokal yang cocok"
                     itemView.setOnClickListener { onWebFallbackClick(item.query) }

@@ -8,7 +8,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.DocumentsContract
 import android.widget.Toast
-import com.harissabtulibur.harpalauncher.ui.viewer.FolderViewActivity
+import com.harissabtulibur.harpalauncher.ui.manager.HarpaManagerActivity
 import java.io.File
 
 /**
@@ -89,10 +89,11 @@ object FolderOpener {
     )
 
     fun getPreferredFileManager(context: Context): String {
-        return context.applicationContext
-            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getString(KEY_PREFERRED_EXPLORER, PREF_AUTO)
-            .orEmpty()
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (!prefs.contains(KEY_PREFERRED_EXPLORER)) {
+            return PREF_IN_APP
+        }
+        return prefs.getString(KEY_PREFERRED_EXPLORER, PREF_IN_APP).orEmpty()
     }
 
     fun savePreferredFileManager(context: Context, packageName: String) {
@@ -110,7 +111,7 @@ object FolderOpener {
     fun getPreferredFileManagerLabel(context: Context): String {
         val pref = getPreferredFileManager(context)
         if (pref.isBlank()) return "Otomatis (Explorer terinstall)"
-        if (pref == PREF_IN_APP) return "Folder View Bawaan Launcher"
+        if (pref == PREF_IN_APP) return "Harpa Manager (Bawaan Launcher)"
         val pm = context.packageManager
         val installed = getInstalledFileManagers(context).find { it.packageName == pref }
         if (installed != null) {
@@ -393,10 +394,15 @@ object FolderOpener {
     }
 
     /**
-     * Membuka folder langsung di dalam FolderViewActivity bawaan Harpa Launcher.
+     * Membuka folder langsung di dalam Harpa Manager bawaan Harpa Launcher.
      */
-    fun openInAppFolderViewer(context: Context, folderPath: String) {
-        val intent = FolderViewActivity.createIntent(context, folderPath).apply {
+    fun openInAppFolderViewer(context: Context, folderPath: String, highlightPath: String = "") {
+        val targetFolder = resolveTargetFolderPath(folderPath)
+        val intent = HarpaManagerActivity.createIntent(
+            context = context,
+            initialPath = targetFolder,
+            highlightPath = highlightPath
+        ).apply {
             if (context !is android.app.Activity) {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }

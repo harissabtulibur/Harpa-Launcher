@@ -1334,7 +1334,7 @@ class LauncherSettingsActivity : AppCompatActivity() {
             values.add(fm.packageName)
         }
 
-        labels.add("Folder View Bawaan Launcher")
+        labels.add("Harpa Manager (Bawaan Launcher)")
         values.add(FolderOpener.PREF_IN_APP)
 
         // Jika preferensi tersimpan sedang tidak terinstall, tetap tampilkan agar pengaturan tidak hilang

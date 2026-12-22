@@ -9,6 +9,7 @@
 
     <!-- Unified Search Input Bar with Inline App Command Icon Chip -->
     <LinearLayout
+        android:id="@+id/searchBarContainer"
         android:layout_width="match_parent"
         android:layout_height="52dp"
         android:layout_marginHorizontal="12dp"

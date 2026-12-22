@@ -532,9 +532,9 @@ class DesktopPagerAdapter(
             itemView.setOnDragListener { _, event ->
                 when (event.action) {
                     DragEvent.ACTION_DRAG_STARTED ->
-                        event.clipDescription?.hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN) == true
+                        !lockLayout && event.clipDescription?.hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN) == true
                     DragEvent.ACTION_DRAG_ENTERED -> {
-                        if (snapToGrid) highlight.visibility = View.VISIBLE
+                        if (snapToGrid && !lockLayout) highlight.visibility = View.VISIBLE
                         true
                     }
                     DragEvent.ACTION_DRAG_EXITED -> {
@@ -544,7 +544,7 @@ class DesktopPagerAdapter(
                     DragEvent.ACTION_DROP -> {
                         highlight.visibility = View.INVISIBLE
                         val key = event.clipData?.getItemAt(0)?.text?.toString()
-                        if (!key.isNullOrBlank() && snapToGrid) {
+                        if (!lockLayout && !key.isNullOrBlank() && snapToGrid) {
                             onMoveToSlot(key, slotIndex)
                         }
                         true
@@ -600,6 +600,11 @@ class DesktopPagerAdapter(
             itemView.setOnClickListener { onAppClick(app) }
             itemView.setOnLongClickListener { view ->
                 view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                if (lockLayout) {
+                    // Saat Kunci Layout aktif, jangan mulai drag; langsung tampilkan HUD aksi
+                    onAppLongClick(app)
+                    return@setOnLongClickListener true
+                }
                 val clip = ClipData(
                     "harpa_app",
                     arrayOf(ClipDescription.MIMETYPE_TEXT_PLAIN),
@@ -618,9 +623,9 @@ class DesktopPagerAdapter(
             itemView.setOnDragListener { v, event ->
                 when (event.action) {
                     DragEvent.ACTION_DRAG_STARTED ->
-                        event.clipDescription?.hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN) == true
+                        !lockLayout && event.clipDescription?.hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN) == true
                     DragEvent.ACTION_DRAG_ENTERED -> {
-                        v.alpha = 0.72f
+                        if (!lockLayout) v.alpha = 0.72f
                         true
                     }
                     DragEvent.ACTION_DRAG_EXITED -> {
@@ -629,6 +634,7 @@ class DesktopPagerAdapter(
                     }
                     DragEvent.ACTION_DROP -> {
                         v.alpha = 1f
+                        if (lockLayout) return@setOnDragListener true
                         val sourcePkg = event.clipData?.getItemAt(0)?.text?.toString()
                         if (!sourcePkg.isNullOrBlank() && sourcePkg != app.packageName && !sourcePkg.startsWith("folder_")) {
                             onMergeIntoFolder(sourcePkg, app.packageName)
@@ -758,6 +764,11 @@ class DesktopPagerAdapter(
             itemView.setOnClickListener { onFolderClick(folder, apps) }
             itemView.setOnLongClickListener { view ->
                 view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                if (lockLayout) {
+                    // Saat Kunci Layout aktif, jangan mulai drag folder; langsung buka opsi terkunci
+                    onFolderLongClick(folder, apps)
+                    return@setOnLongClickListener true
+                }
                 val clip = ClipData(
                     "harpa_folder",
                     arrayOf(ClipDescription.MIMETYPE_TEXT_PLAIN),
@@ -776,9 +787,9 @@ class DesktopPagerAdapter(
             itemView.setOnDragListener { v, event ->
                 when (event.action) {
                     DragEvent.ACTION_DRAG_STARTED ->
-                        event.clipDescription?.hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN) == true
+                        !lockLayout && event.clipDescription?.hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN) == true
                     DragEvent.ACTION_DRAG_ENTERED -> {
-                        v.alpha = 0.72f
+                        if (!lockLayout) v.alpha = 0.72f
                         true
                     }
                     DragEvent.ACTION_DRAG_EXITED -> {
@@ -787,6 +798,7 @@ class DesktopPagerAdapter(
                     }
                     DragEvent.ACTION_DROP -> {
                         v.alpha = 1f
+                        if (lockLayout) return@setOnDragListener true
                         val sourceKey = event.clipData?.getItemAt(0)?.text?.toString()
                         val targetPkg = folder.packageNames.firstOrNull()
                         if (sourceKey == folder.id) {

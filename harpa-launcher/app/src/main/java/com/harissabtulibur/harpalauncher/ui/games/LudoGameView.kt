@@ -9,6 +9,7 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.view.MotionEvent
 import android.view.View
+import kotlin.math.PI
 import kotlin.math.sin
 
 @SuppressLint("ViewConstructor")
@@ -18,7 +19,7 @@ class LudoGameView(
 ) : View(context) {
 
     // Ludo King-style 15x15 grid board with 4 players (0 = Merah/Anda, 1 = Hijau, 2 = Kuning, 3 = Biru)
-    // 52-cell main track + 5-cell colored home lane + center finish (57)
+    // 52-cell main track + 5-cell colored home lane + center finish (56)
     private val tokenColors = intArrayOf(
         Color.parseColor("#EF4444"),
         Color.parseColor("#16A34A"),
@@ -57,6 +58,19 @@ class LudoGameView(
     // progress: -1 = home yard, 0..50 = main track offset, 51..55 = home stretch lane, 56 = WIN
     private val progress = Array(4) { IntArray(4) { -1 } }
 
+    // Smooth animation state for active token hop, exit-from-yard, and capture-return-to-yard
+    private data class TokenAnim(
+        val player: Int,
+        val idx: Int,
+        val fromProgress: Int,
+        val toProgress: Int,
+        var frac: Float = 0f,
+        val isCaptureReturn: Boolean = false
+    )
+
+    private var activeAnim: TokenAnim? = null
+    private var isAnimatingMove = false
+
     private var turn = 0
     private var diceValue = 1
     private var displayDice = 1
@@ -94,8 +108,7 @@ class LudoGameView(
         return (board.left + (ox + sx) * cell) to (board.top + (oy + sy) * cell)
     }
 
-    private fun tokenCenter(player: Int, idx: Int, board: RectF): Pair<Float, Float> {
-        val p = progress[player][idx]
+    private fun positionForProgress(player: Int, idx: Int, p: Int, board: RectF): Pair<Float, Float> {
         val cell = board.width() / 15f
         if (p < 0) return yardSlot(player, idx, board)
         if (p >= 56) {
@@ -119,8 +132,25 @@ class LudoGameView(
         return (board.left + (rc.second + 0.5f) * cell + nudge) to (board.top + (rc.first + 0.5f) * cell)
     }
 
+    private fun tokenCenter(player: Int, idx: Int, board: RectF): Pair<Float, Float> {
+        val anim = activeAnim
+        if (anim != null && anim.player == player && anim.idx == idx) {
+            val (fx, fy) = positionForProgress(player, idx, anim.fromProgress, board)
+            val (tx, ty) = positionForProgress(player, idx, anim.toProgress, board)
+            val f = anim.frac.coerceIn(0f, 1f)
+            val cell = board.width() / 15f
+            val arcLift = when {
+                anim.isCaptureReturn -> sin(f * PI).toFloat() * cell * 1.4f
+                anim.fromProgress < 0 -> sin(f * PI).toFloat() * cell * 1.15f
+                else -> sin(f * PI).toFloat() * cell * 0.52f
+            }
+            return (fx + (tx - fx) * f) to (fy + (ty - fy) * f - arcLift)
+        }
+        return positionForProgress(player, idx, progress[player][idx], board)
+    }
+
     private fun startDiceRoll() {
-        if (winner >= 0 || waitingForMove || isRolling) return
+        if (winner >= 0 || waitingForMove || isRolling || isAnimatingMove) return
         isRolling = true
         rollTick = 0
         val finalDice = (1..6).random()
@@ -155,9 +185,9 @@ class LudoGameView(
         if (turn == 0) {
             if (movable.size == 1 && progress[0][movable.first()] >= 0) {
                 waitingForMove = false
-                statusText = "Dadu $diceValue — otomatis melangkah"
+                statusText = "Dadu $diceValue — melangkah..."
                 invalidate()
-                postDelayed({ moveToken(0, movable.first()) }, 280L)
+                postDelayed({ startMoveAnimation(0, movable.first()) }, 200L)
             } else {
                 waitingForMove = true
                 statusText = "Dadu $diceValue! Ketuk bidak Merah yang menyala."
@@ -167,7 +197,7 @@ class LudoGameView(
             statusText = "${names[turn]} dadu $diceValue"
             invalidate()
             val pick = movable.maxByOrNull { progress[turn][it] } ?: movable.first()
-            postDelayed({ moveToken(turn, pick) }, 400L)
+            postDelayed({ startMoveAnimation(turn, pick) }, 280L)
         }
     }
 
@@ -178,37 +208,114 @@ class LudoGameView(
         return p + dice <= 56
     }
 
-    private fun moveToken(player: Int, idx: Int) {
-        val prev = progress[player][idx]
-        val next = if (prev < 0) 0 else (prev + diceValue).coerceAtMost(56)
-        progress[player][idx] = next
-        waitingForMove = false
-        var capturedAny = false
+    private fun animateSegment(
+        player: Int,
+        idx: Int,
+        fromProgress: Int,
+        toProgress: Int,
+        durationMs: Long,
+        isCaptureReturn: Boolean = false,
+        onComplete: () -> Unit
+    ) {
+        val frames = ((durationMs / 16L).toInt()).coerceAtLeast(6)
+        var frame = 0
+        activeAnim = TokenAnim(player, idx, fromProgress, toProgress, 0f, isCaptureReturn)
+        val runnable = object : Runnable {
+            override fun run() {
+                if (!isAttachedToWindow) return
+                frame++
+                val frac = (frame.toFloat() / frames.toFloat()).coerceIn(0f, 1f)
+                activeAnim = activeAnim?.copy(frac = frac)
+                invalidate()
+                if (frame < frames) {
+                    postDelayed(this, 16L)
+                } else {
+                    activeAnim = null
+                    progress[player][idx] = toProgress
+                    invalidate()
+                    onComplete()
+                }
+            }
+        }
+        post(runnable)
+    }
 
-        // Capture opponent on non-safe main track cells
-        if (next in 0..50) {
-            val gPos = (startOffsets[player] + next) % 52
+    private fun startMoveAnimation(player: Int, idx: Int) {
+        if (isAnimatingMove) return
+        waitingForMove = false
+        isAnimatingMove = true
+        val prev = progress[player][idx]
+
+        // Special smooth arc exit from Home Yard box onto start cell
+        if (prev < 0) {
+            statusText = "${names[player]} keluar kotak!"
+            animateSegment(player, idx, -1, 0, durationMs = 340L) {
+                finishMoveLanding(player, idx, finalProgress = 0)
+            }
+            return
+        }
+
+        // Step-by-step cell hop animation
+        val target = (prev + diceValue).coerceAtMost(56)
+        fun hopNext(current: Int) {
+            if (current >= target) {
+                finishMoveLanding(player, idx, finalProgress = target)
+                return
+            }
+            animateSegment(player, idx, current, current + 1, durationMs = 155L) {
+                hopNext(current + 1)
+            }
+        }
+        hopNext(prev)
+    }
+
+    private fun finishMoveLanding(player: Int, idx: Int, finalProgress: Int) {
+        // Check opponent captures on non-safe main track cells
+        val captures = mutableListOf<Triple<Int, Int, Int>>() // op, opIdx, opProgress
+        if (finalProgress in 0..50) {
+            val gPos = (startOffsets[player] + finalProgress) % 52
             if (gPos !in safeCells) {
                 for (op in 0..3) {
                     if (op == player) continue
                     for (oi in 0..3) {
                         val opP = progress[op][oi]
                         if (opP in 0..50 && (startOffsets[op] + opP) % 52 == gPos) {
-                            progress[op][oi] = -1
-                            capturedAny = true
+                            captures.add(Triple(op, oi, opP))
                         }
                     }
                 }
             }
         }
 
-        if (progress[player].all { it >= 56 }) {
-            winner = player
-            statusText = "🏆 ${names[player]} MENANG!"
-            invalidate()
+        fun afterCaptures(capturedAny: Boolean) {
+            isAnimatingMove = false
+            if (progress[player].all { it >= 56 }) {
+                winner = player
+                statusText = "🏆 ${names[player]} MENANG!"
+                invalidate()
+                return
+            }
+            advanceTurn(rolledSix = (diceValue == 6 || capturedAny || finalProgress == 56))
+        }
+
+        if (captures.isEmpty()) {
+            afterCaptures(false)
             return
         }
-        advanceTurn(rolledSix = (diceValue == 6 || capturedAny || next == 56))
+
+        // Animate captured opponent token sliding smoothly from outside back into its Home Yard box
+        fun animateNextCapture(pos: Int) {
+            if (pos >= captures.size) {
+                afterCaptures(true)
+                return
+            }
+            val (op, oi, opP) = captures[pos]
+            statusText = "💥 ${names[player]} memakan bidak ${names[op].substringBefore(" ")}!"
+            animateSegment(op, oi, opP, -1, durationMs = 420L, isCaptureReturn = true) {
+                animateNextCapture(pos + 1)
+            }
+        }
+        animateNextCapture(0)
     }
 
     private fun advanceTurn(rolledSix: Boolean) {
@@ -219,13 +326,15 @@ class LudoGameView(
         } else {
             statusText = "Giliran ${names[turn]}..."
             invalidate()
-            postDelayed({ startDiceRoll() }, 500L)
+            postDelayed({ startDiceRoll() }, 450L)
         }
     }
 
     private fun resetGame() {
         handler?.removeCallbacksAndMessages(null)
         for (p in 0..3) for (i in 0..3) progress[p][i] = -1
+        activeAnim = null
+        isAnimatingMove = false
         turn = 0
         diceValue = 1
         displayDice = 1
@@ -331,32 +440,20 @@ class LudoGameView(
         drawHomeTri(canvas, hr, ht, hr, hb, cx, cy, tokenColors[2])
         drawHomeTri(canvas, hl, hb, hr, hb, cx, cy, tokenColors[3])
 
-        // Draw tokens
+        // Draw tokens (draw currently animating token LAST so it flies above all others)
         val tokR = cell * 0.36f
+        val anim = activeAnim
         for (p in 0..3) {
             for (i in 0..3) {
-                val (x, y) = tokenCenter(p, i, board)
-                val isMovable = waitingForMove && p == 0 && canMove(0, i, diceValue)
-                if (isMovable) {
-                    paint.color = Color.argb(130, 255, 255, 255)
-                    canvas.drawCircle(x, y, tokR * 1.48f, paint)
-                }
-                // Shadow
-                paint.color = Color.argb(105, 0, 0, 0)
-                canvas.drawCircle(x, y + 3f, tokR, paint)
-                // Token pin body
-                paint.color = tokenColors[p]
-                canvas.drawCircle(x, y, tokR, paint)
-                // White ring & simple center dot
-                strokePaint.strokeWidth = if (isMovable) 5f else 3f
-                strokePaint.color = Color.WHITE
-                canvas.drawCircle(x, y, tokR, strokePaint)
-                paint.color = Color.WHITE
-                canvas.drawCircle(x, y, tokR * 0.34f, paint)
+                if (anim != null && anim.player == p && anim.idx == i) continue
+                drawSingleToken(canvas, p, i, board, tokR, isAnimated = false)
             }
         }
+        if (anim != null) {
+            drawSingleToken(canvas, anim.player, anim.idx, board, tokR * 1.12f, isAnimated = true)
+        }
 
-        // Bottom Dice Arena (with animated rotating 3D-like dice)
+        // Bottom Dice Arena
         val diceRect = diceBoxRect()
         val panelRect = RectF(w * 0.08f, h * 0.745f, w * 0.92f, h * 0.965f)
         paint.color = Color.parseColor("#1E293B")
@@ -365,7 +462,6 @@ class LudoGameView(
         strokePaint.color = tokenColors[turn]
         canvas.drawRoundRect(panelRect, 26f, 26f, strokePaint)
 
-        // Player label left of dice
         textPaint.color = Color.WHITE
         textPaint.textSize = (w * 0.036f).coerceIn(18f, 32f)
         canvas.drawText(
@@ -375,7 +471,6 @@ class LudoGameView(
             textPaint
         )
 
-        // Animated rotating dice
         canvas.save()
         canvas.translate(diceRect.centerX(), diceRect.centerY())
         canvas.rotate(rollAngle)
@@ -390,15 +485,39 @@ class LudoGameView(
         drawDicePips(canvas, displayDice, half * 0.85f)
         canvas.restore()
 
-        // Action label right of dice
         textPaint.color = if (winner >= 0) Color.parseColor("#34D399") else Color.parseColor("#CBD5E1")
         textPaint.textSize = (w * 0.032f).coerceIn(16f, 28f)
         canvas.drawText(
-            if (winner >= 0) "MAIN LAGI" else if (turn == 0 && !waitingForMove) "KETUK DADU" else if (waitingForMove) "PILIH BIDAK" else "AI...",
+            if (winner >= 0) "MAIN LAGI" else if (turn == 0 && !waitingForMove && !isAnimatingMove) "KETUK DADU" else if (waitingForMove) "PILIH BIDAK" else "JALAN...",
             w * 0.76f,
             diceRect.centerY() + textPaint.textSize * 0.2f,
             textPaint
         )
+    }
+
+    private fun drawSingleToken(
+        canvas: Canvas,
+        p: Int,
+        i: Int,
+        board: RectF,
+        tokR: Float,
+        isAnimated: Boolean
+    ) {
+        val (x, y) = tokenCenter(p, i, board)
+        val isMovable = waitingForMove && p == 0 && canMove(0, i, diceValue)
+        if (isMovable || isAnimated) {
+            paint.color = Color.argb(if (isAnimated) 95 else 130, 255, 255, 255)
+            canvas.drawCircle(x, y, tokR * 1.48f, paint)
+        }
+        paint.color = Color.argb(105, 0, 0, 0)
+        canvas.drawCircle(x, y + if (isAnimated) 10f else 3f, tokR, paint)
+        paint.color = tokenColors[p]
+        canvas.drawCircle(x, y, tokR, paint)
+        strokePaint.strokeWidth = if (isMovable || isAnimated) 5f else 3f
+        strokePaint.color = Color.WHITE
+        canvas.drawCircle(x, y, tokR, strokePaint)
+        paint.color = Color.WHITE
+        canvas.drawCircle(x, y, tokR * 0.34f, paint)
     }
 
     private fun drawYard(canvas: Canvas, board: RectF, cell: Float, player: Int, ox: Float, oy: Float) {
@@ -467,6 +586,7 @@ class LudoGameView(
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (event.actionMasked != MotionEvent.ACTION_UP) return true
+        if (isAnimatingMove) return true
         if (event.y >= height * 0.74f) {
             if (winner >= 0) resetGame()
             else if (turn == 0 && !waitingForMove && !isRolling) startDiceRoll()
@@ -481,7 +601,7 @@ class LudoGameView(
                 val dx = event.x - x
                 val dy = event.y - y
                 if (dx * dx + dy * dy <= hitR * hitR) {
-                    moveToken(0, i)
+                    startMoveAnimation(0, i)
                     return true
                 }
             }
@@ -490,6 +610,8 @@ class LudoGameView(
     }
 
     override fun onDetachedFromWindow() {
+        activeAnim = null
+        isAnimatingMove = false
         handler?.removeCallbacksAndMessages(null)
         super.onDetachedFromWindow()
     }

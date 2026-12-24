@@ -1,5 +1,6 @@
 package com.harissabtulibur.harpalauncher.ui.games
 
+import android.animation.ValueAnimator
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Color
@@ -8,6 +9,7 @@ import android.os.Bundle
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
+import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -46,6 +48,8 @@ class HarpaGamesActivity : AppCompatActivity() {
     private var activeGameId: String? = null
     private var accentColorInt: Int = Color.parseColor("#3B82F6")
     private var currentPalette: ThemeManager.ThemePalette = ThemeManager.getPalette("blue")
+    private var displayedPoints: Long = -1L
+    private var pointsAnimator: ValueAnimator? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -109,8 +113,50 @@ class HarpaGamesActivity : AppCompatActivity() {
     }
 
     private fun updatePointsBadge() {
-        val pts = HarpaGamesStore.getPoints(this)
-        binding.gamesPointsBadge.text = HarpaGamesStore.formatHpoint(pts)
+        val target = HarpaGamesStore.getPoints(this)
+        val badge = binding.gamesPointsBadge
+        if (displayedPoints < 0L || displayedPoints == target) {
+            displayedPoints = target
+            badge.text = HarpaGamesStore.formatHpoint(target)
+            badge.setTextColor(Color.parseColor("#FBBF24"))
+            return
+        }
+        val start = displayedPoints
+        val isGain = target > start
+        pointsAnimator?.cancel()
+        badge.setTextColor(Color.parseColor(if (isGain) "#34D399" else "#FB7185"))
+        badge.animate().cancel()
+        badge.animate()
+            .scaleX(1.13f)
+            .scaleY(1.13f)
+            .setDuration(140L)
+            .withEndAction {
+                badge.animate().scaleX(1f).scaleY(1f).setDuration(220L).start()
+            }
+            .start()
+
+        pointsAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = if (kotlin.math.abs(target - start) > 20_000L) 680L else 480L
+            interpolator = DecelerateInterpolator(2.0f)
+            addUpdateListener { anim ->
+                val frac = anim.animatedValue as Float
+                val cur = start + ((target - start) * frac).toLong()
+                displayedPoints = cur
+                badge.text = HarpaGamesStore.formatHpoint(cur)
+                if (frac >= 0.999f) {
+                    displayedPoints = target
+                    badge.text = HarpaGamesStore.formatHpoint(target)
+                    badge.setTextColor(Color.parseColor("#FBBF24"))
+                }
+            }
+            start()
+        }
+    }
+
+    override fun onDestroy() {
+        pointsAnimator?.cancel()
+        pointsAnimator = null
+        super.onDestroy()
     }
 
     private fun applyTheme() {

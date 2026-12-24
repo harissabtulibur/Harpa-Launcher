@@ -78,10 +78,11 @@ class RadialHudView @JvmOverloads constructor(
     private val holdTickRunnable = object : Runnable {
         override fun run() {
             val key = holdTargetKey ?: return
+            val requiredMs = if (key == "center") CENTER_HOLD_BACK_MS else HOLD_SWITCH_MS
             val elapsed = SystemClock.uptimeMillis() - holdStartMs
-            holdProgress = (elapsed.toFloat() / HOLD_SWITCH_MS).coerceIn(0f, 1f)
+            holdProgress = (elapsed.toFloat() / requiredMs).coerceIn(0f, 1f)
             invalidate()
-            if (elapsed >= HOLD_SWITCH_MS) {
+            if (elapsed >= requiredMs) {
                 holdTargetKey = null
                 holdProgress = 0f
                 performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
@@ -431,7 +432,7 @@ class RadialHudView @JvmOverloads constructor(
             canvas.drawText(current.subtitle, cx, cy + dp(13f), subLabelPaint)
         } else if (isInCenter && allowCenterHoldBack) {
             canvas.drawText("KEMBALI", cx, cy - dp(3f), labelPaint)
-            canvas.drawText("Tahan 0.7d → Home", cx, cy + dp(13f), subLabelPaint)
+            canvas.drawText("Tahan 1d → Home", cx, cy + dp(13f), subLabelPaint)
         } else {
             canvas.drawText(centerTitle, cx, cy - dp(3f), labelPaint)
             canvas.drawText(centerSubtitle, cx, cy + dp(13f), subLabelPaint)
@@ -443,7 +444,7 @@ class RadialHudView @JvmOverloads constructor(
             (cy - outerRadius - dp(12f)).coerceAtLeast(paddingTop + dp(18f))
         }
         val hintText = if (allowCenterHoldBack) {
-            "Tahan tengah 0.7d untuk kembali • Lepas di luar untuk tutup"
+            "Tahan tengah 1d untuk kembali • Lepas di luar untuk tutup"
         } else {
             "Tahan Actions 0.7d • Lepas di opsi/slider • Lepas di luar untuk tutup"
         }
@@ -518,5 +519,6 @@ class RadialHudView @JvmOverloads constructor(
 
     companion object {
         private const val HOLD_SWITCH_MS = 700L
+        private const val CENTER_HOLD_BACK_MS = 1000L
     }
 }

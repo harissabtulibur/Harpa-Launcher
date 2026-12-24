@@ -101,6 +101,7 @@ class FileViewerActivity : AppCompatActivity() {
             folderName = intent.getStringExtra(EXTRA_FOLDER).orEmpty(),
             contentUri = intent.getStringExtra(EXTRA_URI).orEmpty()
         )
+        com.harissabtulibur.harpalauncher.player.LastOpenedFileStore.save(this, currentFile)
 
         val extLabel = currentFile.extension.ifBlank {
             currentFile.name.substringAfterLast('.', "file")

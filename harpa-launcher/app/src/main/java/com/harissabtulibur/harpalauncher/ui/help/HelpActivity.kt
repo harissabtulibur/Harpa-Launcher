@@ -115,7 +115,36 @@ class HelpActivity : AppCompatActivity() {
             )
         )
 
-        addSectionHeader("6. Performa, Stabilitas & Backup")
+        addSectionHeader("6. Harpa AudioPlayer & Harpa VidPlay")
+        addCard(
+            listOf(
+                "Harpa AudioPlayer (Default untuk Audio)" to "Mendukung MP3, M4A, WAV, FLAC, OGG, AAC, OPUS, WMA, AMR, MID, dan lainnya. Terbuka sebagai floating popup dengan judul lagu, path folder saja (tanpa nama file), slider durasi, tombol -10s / Play-Pause / +10s, pilihan kecepatan 1x / 1.5x / 2x, tombol Close, dan tombol Stop.",
+                "Putar Latar Belakang & Ikon Overlay Mengambang" to "Musik tetap berjalan di latar belakang dengan notifikasi media (berisi tombol Jeda/Putar & Tutup). Saat izin Overlay aktif, ikon kecil mengambang tampil di Home, App Drawer, bahkan di atas aplikasi lain. Ikon dapat digeser (drag), transparansinya diatur di Pengaturan → Dock & Tampilan → Transparansi Overlay Musik, dan menahan/ketuk ikon akan membuka ulang popup player.",
+                "Harpa VidPlay (Default untuk Video)" to "Mendukung MP4, MKV, AVI, 3GP, MOV, M4V, WEBM, TS, FLV, WMV, dan format codec perangkat. Tampil sebagai floating popup dengan judul, path folder saja, tombol Close, durasi, slider, kecepatan 1x / 1.5x / 2x, dan tombol Full Screen.",
+                "Gestur & Full Screen Harpa VidPlay" to "Ketuk sisi kiri layar untuk mundur 10 detik, sisi kanan untuk maju 10 detik, dan tahan layar untuk mempercepat sementara ke 2x (lepas untuk kembali normal). Mode Full Screen menyembunyikan navigation bar & status bar; kontrol otomatis hilang setelah 2 detik dan muncul lagi saat layar diketuk sekali. Tombol Back kembali ke Home jika dibuka dari Search Bar, atau ke posisi terakhir Harpa Manager jika dibuka dari sana."
+            )
+        )
+
+        addSectionHeader("7. Harpa Manager, Shizuku/ADB, HUD & Notesly")
+        addCard(
+            listOf(
+                "Harpa Manager & Akses Folder Sistem (Shizuku/ADB)" to "Buka dari Radial HUD → Harpa Mngr. Mendukung copy/move/rename/hapus konfirmasi 2x, penyimpanan Internal & SD Card, tombol panah ke atas dengan transparansi, dan auto-refresh saat ada file baru/terhapus. Folder terproteksi seperti Android/data & Android/obb menampilkan popup sinkronisasi Shizuku/ADB untuk akses R/W.",
+                "Radial HUD Baru (Viewer & Actions Roda)" to "Menu Wallpaper telah dipindah ke Pengaturan → Dock & Tampilan → Ganti Wallpaper. Wedge penggantinya di HUD adalah Viewer untuk langsung membuka file terakhir yang pernah dibuka. Memilih wedge Actions akan langsung mengubah roda HUD menjadi daftar tombol aksi cepat (WiFi, BT, Lokasi, Mode Teks, Fokus, Kunci Layout, Lock Screen, Screenshot, Recents, Senter, Kamera, Notif).",
+                "Notesly — Tombol '+' Kanan Bawah" to "Tombol catatan baru kini berupa tombol ikon '+' bulat mengambang di kanan bawah yang otomatis mengikuti Warna Aksen launcher.",
+                "Refresh Instan Aplikasi & Preset Search" to "Aplikasi yang di-uninstall langsung dibersihkan dari Search Bar, App Drawer, Home, Folder, dan Dock (juga diverifikasi otomatis saat kembali ke Home). Preset pencarian TikTok mendukung paket regional (Asia/Indonesia & Global) dengan deep link pencarian langsung, dan preset Instagram tidak lagi menambahkan '#' hashtag di depan."
+            )
+        )
+
+        addSectionHeader("8. Harpa Games & Poin Virtual")
+        addCard(
+            listOf(
+                "Cara Membuka Harpa Games" to "Buka Radial HUD → My Apps, lalu ketuk tombol 'Harpa Games' di pojok kanan bawah.",
+                "7 Game Ringan Bawaan" to "Tersedia Pinball (untuk mengumpulkan Poin Virtual!), Catur (vs AI), Ludo (4 pemain vs 3 AI), Game Betting (Merah/Hitam/Emas), Slot Klasik (3 reel jackpot 777), Spaceman (crash multiplier), dan Dice Betting (2 dadu <7, =7, >7).",
+                "Navigasi Aman di Dalam Game" to "Tombol Back menampilkan dialog konfirmasi untuk kembali ke menu pilihan game. Tombol Home di pojok kanan atas menampilkan dialog konfirmasi sebelum kembali ke Home Screen."
+            )
+        )
+
+        addSectionHeader("9. Performa, Stabilitas & Backup")
         addCard(
             listOf(
                 "Indeks File Latar Belakang (WorkManager)" to "Indexing file (Internal, SD Card, dan USB OTG) berjalan periodik di background melalui WorkManager sehingga tidak memicu layar blank 5 detik saat Clear Recent.",

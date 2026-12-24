@@ -343,6 +343,8 @@ class LauncherSettingsActivity : AppCompatActivity() {
         }
         binding.valClockSize.text = "${settings.homeClockSizeSp} sp"
         binding.valDateSize.text = "${settings.homeDateSizeSp} sp"
+        binding.seekAudioOverlayAlpha.progress = (settings.audioOverlayAlphaPercent - 15).coerceIn(0, 85)
+        binding.valAudioOverlayAlpha.text = "${settings.audioOverlayAlphaPercent}%"
 
         val activePresetCount = ContactSearchRepository.PRESET_KEYWORDS.count { it.key !in settings.disabledBuiltInKeywords }
         val extraCount = settings.enabledKeywordPackages.size
@@ -585,6 +587,26 @@ class LauncherSettingsActivity : AppCompatActivity() {
                 .setNegativeButton("Batal", null)
                 .show()
         }
+        binding.rowWallpaperPicker.setOnClickListener {
+            runCatching { startActivity(Intent(Intent.ACTION_SET_WALLPAPER)) }
+                .onFailure {
+                    Toast.makeText(this, "Tidak dapat membuka pemilih wallpaper.", Toast.LENGTH_SHORT).show()
+                }
+        }
+        binding.seekAudioOverlayAlpha.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                binding.valAudioOverlayAlpha.text = "${15 + progress}%"
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                val pct = (15 + (seekBar?.progress ?: 70)).coerceIn(15, 100)
+                save { it.copy(audioOverlayAlphaPercent = pct) }
+                com.harissabtulibur.harpalauncher.player.HarpaAudioService.sendAction(
+                    this@LauncherSettingsActivity,
+                    com.harissabtulibur.harpalauncher.player.HarpaAudioService.ACTION_REFRESH_OVERLAY
+                )
+            }
+        })
 
         // Search & Keyword -> Icon
         binding.rowSearchStyle.setOnClickListener {

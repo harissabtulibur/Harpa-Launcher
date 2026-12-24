@@ -557,6 +557,26 @@
                     <TextView style="@style/SettingsRowTitle" android:text="Posisi Popup My Apps (Jangkauan Jempol)" />
                     <TextView android:id="@+id/valMyAppsPosition" style="@style/SettingsRowValue" android:text="Bawah" />
                 </LinearLayout>
+
+                <TextView style="@style/SettingsSectionHeader" android:text="Wallpaper &amp; Audio Overlay" />
+
+                <LinearLayout android:id="@+id/rowWallpaperPicker" style="@style/SettingsRow">
+                    <TextView style="@style/SettingsRowTitle" android:text="Ganti Wallpaper" />
+                    <TextView style="@style/SettingsRowValue" android:text="Pilih →" />
+                </LinearLayout>
+
+                <LinearLayout style="@style/SettingsRowVertical">
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+                        <TextView style="@style/SettingsRowTitle" android:text="Transparansi Overlay Musik" />
+                        <TextView android:id="@+id/valAudioOverlayAlpha" style="@style/SettingsRowValue" android:text="85%" />
+                    </LinearLayout>
+                    <SeekBar
+                        android:id="@+id/seekAudioOverlayAlpha"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:max="85"
+                        android:progress="70" />
+                </LinearLayout>
             </LinearLayout>
 
             <!-- SECTION: SEARCH & IKON -->

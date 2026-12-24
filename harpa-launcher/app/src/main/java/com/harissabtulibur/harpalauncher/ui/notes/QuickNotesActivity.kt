@@ -54,6 +54,7 @@ class QuickNotesActivity : AppCompatActivity() {
     private var isDirty: Boolean = false
     private var suppressWatcher: Boolean = false
     private var currentPalette: ThemeManager.ThemePalette = ThemeManager.getPalette("blue")
+    private var currentAccentColor: Int = android.graphics.Color.parseColor("#3B82F6")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -146,6 +147,14 @@ class QuickNotesActivity : AppCompatActivity() {
                 applyTheme(colorId)
             }
         }
+        lifecycleScope.launch {
+            runCatching {
+                app.preferences.settingsFlow.collectLatest { st ->
+                    currentAccentColor = com.harissabtulibur.harpalauncher.util.AccentColorHelper.getColorInt(st.accentColor)
+                    applyNewNoteAccentStyle()
+                }
+            }
+        }
 
         lifecycleScope.launch {
             noteDao.observeAllNotes().collectLatest { notes ->
@@ -203,8 +212,7 @@ class QuickNotesActivity : AppCompatActivity() {
         binding.notesGridTitle.setTextColor(p.textPrimary)
         binding.notesEmptyHint.setTextColor(p.textSecondary)
 
-        binding.btnNewNote.backgroundTintList = ColorStateList.valueOf(p.primary)
-        binding.btnNewNote.setTextColor(ThemeManager.getContrastTextColor(p.primary))
+        applyNewNoteAccentStyle()
 
         binding.btnEditorList.setTextColor(p.textPrimary)
         binding.btnEditorNew.setTextColor(if (p.isLight) p.iconTint else p.primary)
@@ -233,6 +241,17 @@ class QuickNotesActivity : AppCompatActivity() {
 
         window.statusBarColor = p.surface
         adapter.updatePalette(p)
+    }
+
+    private fun applyNewNoteAccentStyle() {
+        val accent = currentAccentColor
+        binding.btnNewNote.background = android.graphics.drawable.GradientDrawable().apply {
+            shape = android.graphics.drawable.GradientDrawable.OVAL
+            setColor(accent)
+        }
+        binding.btnNewNote.imageTintList = ColorStateList.valueOf(
+            ThemeManager.getContrastTextColor(accent)
+        )
     }
 
     private fun showGridPanel() {

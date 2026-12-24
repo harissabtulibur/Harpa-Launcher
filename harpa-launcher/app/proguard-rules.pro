@@ -24,6 +24,8 @@
 -keep class com.harissabtulibur.harpalauncher.ui.viewer.** { *; }
 -keep class com.harissabtulibur.harpalauncher.ui.manager.** { *; }
 -keep class com.harissabtulibur.harpalauncher.ui.notes.** { *; }
+-keep class com.harissabtulibur.harpalauncher.player.** { *; }
+-keep class com.harissabtulibur.harpalauncher.ui.games.** { *; }
 -keep class com.harissabtulibur.harpalauncher.ui.LauncherHomeViewModel { *; }
 
 # Preserve DataStore & Kotlin Coroutines metadata

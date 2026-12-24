@@ -37,7 +37,7 @@ class RadialHudView @JvmOverloads constructor(
         HudWedge("my_apps", "My Apps", "Grid Popup", Color.parseColor("#FBBF24")),
         HudWedge("harpa_manager", "Harpa Mngr", "File Explorer", Color.parseColor("#60A5FA")),
         HudWedge("quick_notes", "Notes", "Quick Notes", Color.parseColor("#2DD4BF")),
-        HudWedge("wallpaper", "Wallpaper", "Ganti Latar", Color.parseColor("#F472B6")),
+        HudWedge("harpa_viewer", "Viewer", "File Terakhir", Color.parseColor("#F472B6")),
         HudWedge("quick_actions", "Actions", "Aksi Cepat", Color.parseColor("#FB923C"))
     )
 
@@ -235,9 +235,10 @@ class RadialHudView @JvmOverloads constructor(
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bgDimPaint)
 
         val scale = (hudSizePercent.coerceIn(70, 130) / 100f)
-        val maxSafeRadius = (min(width, height) * 0.44f).coerceAtLeast(1f)
-        outerRadius = (min(width, height) * 0.34f * scale).coerceAtMost(maxSafeRadius)
-        innerRadius = outerRadius * 0.42f
+        val densityBoost = if (wedges.size > 10) 1.12f else 1.0f
+        val maxSafeRadius = (min(width, height) * 0.46f).coerceAtLeast(1f)
+        outerRadius = (min(width, height) * 0.34f * scale * densityBoost).coerceAtMost(maxSafeRadius)
+        innerRadius = outerRadius * if (wedges.size > 10) 0.36f else 0.42f
 
         val pad = dp(18f)
         val minCx = (paddingLeft + outerRadius + pad).coerceAtMost(width / 2f)
@@ -296,12 +297,18 @@ class RadialHudView @JvmOverloads constructor(
             }
 
             val midRad = Math.toRadians((startAngle + sweep / 2f).toDouble())
-            val textR = (outerRadius + innerRadius) * 0.54f
+            val textR = (outerRadius + innerRadius) * if (wedges.size > 10) 0.56f else 0.54f
             val tx = cx + (cos(midRad) * textR).toFloat()
-            val ty = cy + (sin(midRad) * textR).toFloat() + sp(4f)
+            val ty = cy + (sin(midRad) * textR).toFloat() + sp(3.5f)
+            labelPaint.textSize = when {
+                wedges.size >= 12 -> sp(8.5f)
+                wedges.size >= 10 -> sp(9.5f)
+                else -> sp(11f)
+            }
             labelPaint.color = if (isSelected) Color.parseColor("#0B0F17") else Color.WHITE
             canvas.drawText(wedge.label, tx, ty, labelPaint)
         }
+        labelPaint.textSize = sp(11f)
 
         // Inner hub
         strokePaint.color = Color.argb(

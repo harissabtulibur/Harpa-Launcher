@@ -95,6 +95,7 @@ class LauncherPreferences(private val context: Context) {
         val APP_CATEGORY_OVERRIDES_JSON = stringPreferencesKey("app_category_overrides_json")
         val ACCENT_COLOR = stringPreferencesKey("accent_color")
         val THEME_COLOR = stringPreferencesKey("theme_color")
+        val AUDIO_OVERLAY_ALPHA_PERCENT = intPreferencesKey("audio_overlay_alpha_percent")
     }
 
     val settingsFlow: Flow<LauncherSettings> = context.launcherDataStore.data
@@ -171,7 +172,8 @@ class LauncherPreferences(private val context: Context) {
             appCategoryOverrides = decodeStringMap(prefs[Keys.APP_CATEGORY_OVERRIDES_JSON]),
             accentColor = prefs[Keys.ACCENT_COLOR] ?: "blue",
             themeColor = prefs[Keys.THEME_COLOR]
-                ?: com.harissabtulibur.harpalauncher.util.ThemeManager.getThemeColor(context)
+                ?: com.harissabtulibur.harpalauncher.util.ThemeManager.getThemeColor(context),
+            audioOverlayAlphaPercent = (prefs[Keys.AUDIO_OVERLAY_ALPHA_PERCENT] ?: 85).coerceIn(15, 100)
         )
     }
 
@@ -209,6 +211,7 @@ class LauncherPreferences(private val context: Context) {
             prefs[Keys.APP_CATEGORY_OVERRIDES_JSON] = encodeStringMap(settings.appCategoryOverrides)
             prefs[Keys.ACCENT_COLOR] = com.harissabtulibur.harpalauncher.util.AccentColorHelper.sanitize(settings.accentColor)
             prefs[Keys.THEME_COLOR] = com.harissabtulibur.harpalauncher.util.AccentColorHelper.sanitize(settings.themeColor)
+            prefs[Keys.AUDIO_OVERLAY_ALPHA_PERCENT] = settings.audioOverlayAlphaPercent.coerceIn(15, 100)
             prefs[Keys.HOME_CLOCK_OFFSET_X] = settings.homeClockOffsetX
             prefs[Keys.HOME_CLOCK_OFFSET_Y] = settings.homeClockOffsetY
             prefs[Keys.MY_APPS_GRID_COLUMNS] = settings.myAppsGridColumns.coerceIn(3, 5)

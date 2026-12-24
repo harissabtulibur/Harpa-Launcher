@@ -134,6 +134,14 @@ class HarpaManagerActivity : AppCompatActivity() {
     private var lastTouchRawX: Float = -1f
     private var lastTouchRawY: Float = -1f
     private var pendingRestoreScrollY: Int = -1
+    private var lastFolderSignature: String = ""
+    private var mediaRefreshRunnable: Runnable? = null
+    private val mediaRefreshHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val mediaStoreObserver = object : android.database.ContentObserver(mediaRefreshHandler) {
+        override fun onChange(selfChange: Boolean) {
+            scheduleAutoRefreshCurrentFolder()
+        }
+    }
 
     private val shizukuPermissionListener = Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
         if (requestCode == SystemAccessBridge.REQUEST_CODE_SHIZUKU) {
@@ -208,6 +216,13 @@ class HarpaManagerActivity : AppCompatActivity() {
         SystemAccessBridge.addPermissionListener(shizukuPermissionListener)
         SystemAccessBridge.addBinderReceivedListener(shizukuBinderReceivedListener)
         SystemAccessBridge.addBinderDeadListener(shizukuBinderDeadListener)
+        runCatching {
+            contentResolver.registerContentObserver(
+                MediaStore.Files.getContentUri("external"),
+                true,
+                mediaStoreObserver
+            )
+        }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -291,6 +306,47 @@ class HarpaManagerActivity : AppCompatActivity() {
         syncLauncherAccentFromDataStore()
         renderStorageAndQuickAccess()
         updateScrollTopButtonVisibility(binding.managerScroll.scrollY)
+        checkFolderSignatureAndRefreshIfNeeded()
+    }
+
+    private fun computeQuickFolderSignature(path: String): String {
+        val dir = File(path)
+        if (!dir.exists() || !dir.isDirectory || !dir.canRead()) return ""
+        val children = runCatching { dir.listFiles() }.getOrNull() ?: return ""
+        var count = 0
+        var maxMod = 0L
+        var nameHash = 0
+        for (c in children) {
+            count++
+            val m = runCatching { c.lastModified() }.getOrDefault(0L)
+            if (m > maxMod) maxMod = m
+            nameHash = 31 * nameHash + c.name.hashCode()
+        }
+        return "$count:$maxMod:$nameHash"
+    }
+
+    private fun checkFolderSignatureAndRefreshIfNeeded() {
+        val targetPath = currentPath
+        lifecycleScope.launch {
+            val sig = withContext(Dispatchers.IO) { computeQuickFolderSignature(targetPath) }
+            if (sig.isNotEmpty() && lastFolderSignature.isNotEmpty() && sig != lastFolderSignature) {
+                lastFolderSignature = sig
+                loadFolder(targetPath, preserveScrollY = true)
+            } else if (sig.isNotEmpty() && lastFolderSignature.isEmpty()) {
+                lastFolderSignature = sig
+            }
+        }
+    }
+
+    private fun scheduleAutoRefreshCurrentFolder() {
+        mediaRefreshRunnable?.let { mediaRefreshHandler.removeCallbacks(it) }
+        val r = Runnable {
+            if (!isFinishing && !isDestroyed && !isSelectionMode && folderLoadJob?.isActive != true) {
+                checkFolderSignatureAndRefreshIfNeeded()
+            }
+        }
+        mediaRefreshRunnable = r
+        mediaRefreshHandler.postDelayed(r, 450L)
     }
 
     override fun onPause() {
@@ -305,6 +361,8 @@ class HarpaManagerActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         folderLoadJob?.cancel()
+        mediaRefreshRunnable?.let { mediaRefreshHandler.removeCallbacks(it) }
+        runCatching { contentResolver.unregisterContentObserver(mediaStoreObserver) }
         SystemAccessBridge.removePermissionListener(shizukuPermissionListener)
         SystemAccessBridge.removeBinderReceivedListener(shizukuBinderReceivedListener)
         SystemAccessBridge.removeBinderDeadListener(shizukuBinderDeadListener)
@@ -570,8 +628,12 @@ class HarpaManagerActivity : AppCompatActivity() {
                     return@launch
                 }
                 val item = buildIndexedItemFromFile(tmp).copy(name = entry.name)
-                if (preferViewer && FileViewerActivity.isSupported(item)) {
-                    startActivity(FileViewerActivity.createIntent(this@HarpaManagerActivity, item))
+                if (preferViewer) {
+                    FileActionsHelper.openFile(
+                        this@HarpaManagerActivity,
+                        item,
+                        com.harissabtulibur.harpalauncher.player.HarpaVidPlayActivity.SOURCE_MANAGER
+                    )
                 } else {
                     FileActionsHelper.openExternal(this@HarpaManagerActivity, item)
                 }
@@ -579,8 +641,12 @@ class HarpaManagerActivity : AppCompatActivity() {
             return
         }
         val item = entry.fileItem ?: buildIndexedItemFromFile(File(entry.path))
-        if (preferViewer && FileViewerActivity.isSupported(item)) {
-            startActivity(FileViewerActivity.createIntent(this, item))
+        if (preferViewer) {
+            FileActionsHelper.openFile(
+                this,
+                item,
+                com.harissabtulibur.harpalauncher.player.HarpaVidPlayActivity.SOURCE_MANAGER
+            )
         } else {
             FileActionsHelper.openExternal(this, item)
         }

@@ -343,9 +343,9 @@ class ContactSearchRepository(
             com.harissabtulibur.harpalauncher.data.KeywordPresetInfo("maps", listOf("maps"), "Google Maps", "com.google.android.apps.maps", "maps spbu terdekat", "Cari lokasi & rute di Maps"),
             com.harissabtulibur.harpalauncher.data.KeywordPresetInfo("spotify", listOf("spotify"), "Spotify", "com.spotify.music", "spotify tulus", "Cari lagu & artis di Spotify"),
             com.harissabtulibur.harpalauncher.data.KeywordPresetInfo("playstore", listOf("playstore"), "Play Store", "com.android.vending", "playstore kalkulator", "Cari aplikasi di Google Play Store"),
-            com.harissabtulibur.harpalauncher.data.KeywordPresetInfo("tiktok", listOf("tiktok", "tt"), "TikTok", "com.zhiliaoapp.musically", "tiktok resep kopi", "Cari video di TikTok"),
-            com.harissabtulibur.harpalauncher.data.KeywordPresetInfo("instagram", listOf("instagram", "ig"), "Instagram", "com.instagram.android", "ig nasa", "Cari profil/tagar di Instagram"),
-            com.harissabtulibur.harpalauncher.data.KeywordPresetInfo("telegram", listOf("telegram", "tg"), "Telegram", "org.telegram.messenger", "telegram android dev", "Buka pencarian/pesan di Telegram"),
+            com.harissabtulibur.harpalauncher.data.KeywordPresetInfo("tiktok", listOf("tiktok", "tt"), "TikTok", "com.ss.android.ugc.trill", "tiktok resep kopi", "Cari video langsung di TikTok"),
+            com.harissabtulibur.harpalauncher.data.KeywordPresetInfo("instagram", listOf("instagram", "ig"), "Instagram", "com.instagram.android", "ig nasa", "Cari akun/pencarian di Instagram"),
+            com.harissabtulibur.harpalauncher.data.KeywordPresetInfo("telegram", listOf("telegram", "tg"), "Telegram", "org.telegram.messenger", "telegram android dev", "Buka pencarian/profil di Telegram"),
             com.harissabtulibur.harpalauncher.data.KeywordPresetInfo("github", listOf("github", "gh"), "GitHub", "com.github.android", "github harpa-launcher", "Cari repositori di GitHub"),
             com.harissabtulibur.harpalauncher.data.KeywordPresetInfo("lazada", listOf("lazada"), "Lazada", "com.lazada.android", "lazada headset", "Cari produk di Lazada"),
             com.harissabtulibur.harpalauncher.data.KeywordPresetInfo("blibli", listOf("blibli"), "Blibli", "blibli.mobile.commerce", "blibli laptop", "Cari produk di Blibli")
@@ -518,15 +518,14 @@ class ContactSearchRepository(
         }
 
         fun openShopeeSearch(context: Context, query: String) {
-            val webUrl = "https://shopee.co.id/search?keyword=" + Uri.encode(query)
-            val appIntent = Intent(Intent.ACTION_VIEW, Uri.parse(webUrl)).apply {
-                setPackage("com.shopee.id")
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            if (runCatching { context.startActivity(appIntent) }.isFailure) {
-                runCatching {
-                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(webUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                }
+            val encoded = Uri.encode(query.trim())
+            val uris = listOf(
+                "shopeeid://search?keyword=$encoded",
+                "https://shopee.co.id/search?keyword=$encoded"
+            )
+            val packages = listOf("com.shopee.id", "com.shopee.lite")
+            if (!openDeepLinksOrWeb(context, packages, uris)) {
+                Toast.makeText(context, "Tidak dapat membuka Shopee", Toast.LENGTH_SHORT).show()
             }
         }
 
@@ -630,22 +629,62 @@ class ContactSearchRepository(
             }
         }
 
-        private fun openAppOrWebUrl(context: Context, packageName: String, url: String) {
-            val appIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
-                setPackage(packageName)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            if (runCatching { context.startActivity(appIntent) }.isFailure) {
-                val webIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                if (runCatching { context.startActivity(webIntent) }.isFailure) {
-                    val launch = context.packageManager.getLaunchIntentForPackage(packageName)
-                    if (launch != null) {
-                        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        runCatching { context.startActivity(launch) }
+        private fun isPackageInstalled(pm: PackageManager, pkg: String): Boolean {
+            return runCatching { pm.getPackageInfo(pkg, 0) }.isSuccess
+        }
+
+        private fun openDeepLinksOrWeb(
+            context: Context,
+            packageNames: List<String>,
+            uris: List<String>,
+            fallbackLaunchPackages: List<String> = packageNames
+        ): Boolean {
+            val pm = context.packageManager
+            val installedPkgs = packageNames.filter { isPackageInstalled(pm, it) }
+
+            // 1. Try targeted app deep links first (installed package variants)
+            for (pkg in installedPkgs) {
+                for (rawUri in uris) {
+                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(rawUri)).apply {
+                        setPackage(pkg)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     }
+                    if (runCatching { context.startActivity(intent) }.isSuccess) return true
                 }
             }
+
+            // 2. Try untargeted custom-scheme deep links (non-http)
+            for (rawUri in uris) {
+                if (!rawUri.startsWith("http://") && !rawUri.startsWith("https://")) {
+                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(rawUri)).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    if (runCatching { context.startActivity(intent) }.isSuccess) return true
+                }
+            }
+
+            // 3. Fallback to web URL in browser
+            val webUri = uris.lastOrNull { it.startsWith("http://") || it.startsWith("https://") }
+            if (webUri != null) {
+                val webIntent = Intent(Intent.ACTION_VIEW, Uri.parse(webUri)).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                if (runCatching { context.startActivity(webIntent) }.isSuccess) return true
+            }
+
+            // 4. Last resort: launch installed app directly
+            for (pkg in fallbackLaunchPackages) {
+                val launch = pm.getLaunchIntentForPackage(pkg)
+                if (launch != null) {
+                    launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    if (runCatching { context.startActivity(launch) }.isSuccess) return true
+                }
+            }
+            return false
+        }
+
+        private fun openAppOrWebUrl(context: Context, packageName: String, url: String) {
+            openDeepLinksOrWeb(context, listOf(packageName), listOf(url))
         }
 
         fun openChatGptSearch(context: Context, query: String) {
@@ -671,44 +710,113 @@ class ContactSearchRepository(
         }
 
         fun openTikTokSearch(context: Context, query: String) {
-            openAppOrWebUrl(context, "com.zhiliaoapp.musically", "https://www.tiktok.com/search?q=" + Uri.encode(query))
+            val trimmed = query.trim()
+            val encoded = Uri.encode(trimmed)
+            val tikTokPkgs = listOf(
+                "com.ss.android.ugc.trill",      // TikTok Asia / Indonesia
+                "com.zhiliaoapp.musically",      // TikTok Global
+                "com.ss.android.ugc.aweme",      // TikTok Alt
+                "com.zhiliaoapp.musically.go"    // TikTok Lite
+            )
+            if (trimmed.isNotEmpty()) {
+                // First try ACTION_SEARCH directly on installed TikTok variant
+                for (pkg in tikTokPkgs) {
+                    if (!isPackageInstalled(context.packageManager, pkg)) continue
+                    val searchIntent = Intent(Intent.ACTION_SEARCH).apply {
+                        setPackage(pkg)
+                        putExtra(SearchManager.QUERY, trimmed)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    if (runCatching { context.startActivity(searchIntent) }.isSuccess) return
+                }
+                // Next try TikTok native search deep links (snssdk1233/1180/tiktok://)
+                val uris = listOf(
+                    "snssdk1233://search?keyword=$encoded",
+                    "snssdk1180://search?keyword=$encoded",
+                    "tiktok://search?keyword=$encoded",
+                    "https://www.tiktok.com/search?q=$encoded"
+                )
+                if (openDeepLinksOrWeb(context, tikTokPkgs, uris)) return
+            } else {
+                if (openDeepLinksOrWeb(context, tikTokPkgs, listOf("https://www.tiktok.com/"))) return
+            }
+            Toast.makeText(context, "Tidak dapat membuka TikTok", Toast.LENGTH_SHORT).show()
         }
 
         fun openInstagramSearch(context: Context, query: String) {
-            val clean = query.trim().removePrefix("@").removePrefix("#")
-            openAppOrWebUrl(context, "com.instagram.android", "https://www.instagram.com/explore/tags/" + Uri.encode(clean) + "/")
+            val clean = query.trim().removePrefix("@").removePrefix("#").trim()
+            val encoded = Uri.encode(clean)
+            val igPkgs = listOf("com.instagram.android", "com.instagram.lite")
+            val uris = if (clean.isEmpty()) {
+                listOf("https://www.instagram.com/")
+            } else if (!clean.contains(" ")) {
+                // Tanpa '#' hashtag di depan: buka profil/pencarian langsung di Instagram
+                listOf(
+                    "instagram://user?username=$encoded",
+                    "https://www.instagram.com/$encoded/",
+                    "https://www.instagram.com/explore/search/keyword/?q=$encoded"
+                )
+            } else {
+                listOf(
+                    "https://www.instagram.com/explore/search/keyword/?q=$encoded"
+                )
+            }
+            if (!openDeepLinksOrWeb(context, igPkgs, uris)) {
+                Toast.makeText(context, "Tidak dapat membuka Instagram", Toast.LENGTH_SHORT).show()
+            }
         }
 
         fun openTelegramSearch(context: Context, query: String) {
             val trimmed = query.trim()
+            val tgPkgs = listOf("org.telegram.messenger", "org.telegram.messenger.web", "org.thunderdog.challegram")
             if (trimmed.isNotEmpty()) {
-                val send = Intent(Intent.ACTION_SEND).apply {
-                    type = "text/plain"
-                    setPackage("org.telegram.messenger")
-                    putExtra(Intent.EXTRA_TEXT, trimmed)
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                val handle = trimmed.removePrefix("@").trim()
+                if (!handle.contains(" ") && handle.matches(Regex("[A-Za-z0-9_]{3,}"))) {
+                    val resolveUris = listOf(
+                        "tg://resolve?domain=$handle",
+                        "https://t.me/$handle"
+                    )
+                    if (openDeepLinksOrWeb(context, tgPkgs, resolveUris)) return
                 }
-                if (runCatching { context.startActivity(send) }.isSuccess) return
+                for (pkg in tgPkgs) {
+                    if (!isPackageInstalled(context.packageManager, pkg)) continue
+                    val send = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        setPackage(pkg)
+                        putExtra(Intent.EXTRA_TEXT, trimmed)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    if (runCatching { context.startActivity(send) }.isSuccess) return
+                }
             }
-            val launch = context.packageManager.getLaunchIntentForPackage("org.telegram.messenger")
-            if (launch != null) {
-                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                runCatching { context.startActivity(launch) }
-            } else {
+            if (!openDeepLinksOrWeb(context, tgPkgs, listOf("https://web.telegram.org/"))) {
                 Toast.makeText(context, "Aplikasi Telegram tidak ditemukan", Toast.LENGTH_SHORT).show()
             }
         }
 
         fun openGitHubSearch(context: Context, query: String) {
-            openAppOrWebUrl(context, "com.github.android", "https://github.com/search?q=" + Uri.encode(query))
+            val encoded = Uri.encode(query.trim())
+            val uris = if (query.isBlank()) listOf("https://github.com/")
+            else listOf("https://github.com/search?q=$encoded")
+            openDeepLinksOrWeb(context, listOf("com.github.android"), uris)
         }
 
         fun openLazadaSearch(context: Context, query: String) {
-            openAppOrWebUrl(context, "com.lazada.android", "https://www.lazada.co.id/catalog/?q=" + Uri.encode(query))
+            val encoded = Uri.encode(query.trim())
+            val uris = listOf(
+                "lazada://id/search?q=$encoded",
+                "https://www.lazada.co.id/catalog/?q=$encoded"
+            )
+            openDeepLinksOrWeb(context, listOf("com.lazada.android"), uris)
         }
 
         fun openBlibliSearch(context: Context, query: String) {
-            openAppOrWebUrl(context, "blibli.mobile.commerce", "https://www.blibli.com/cari/" + Uri.encode(query))
+            val encoded = Uri.encode(query.trim())
+            val uris = listOf(
+                "blibli://search?searchTerm=$encoded",
+                "https://www.blibli.com/cari/$encoded"
+            )
+            openDeepLinksOrWeb(context, listOf("blibli.mobile.commerce"), uris)
         }
 
         fun openPresetKeywordAction(context: Context, targetKey: String, query: String) {

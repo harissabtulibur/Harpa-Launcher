@@ -397,6 +397,24 @@ class MainActivity : AppCompatActivity() {
             refreshPermissionsOnboardingRows()
         }
         recoverFromBlankIfNeeded()
+        syncUninstalledAppsOnResume()
+    }
+
+    private fun syncUninstalledAppsOnResume() {
+        if (allInstalledApps.isEmpty()) return
+        val snapshot = allInstalledApps
+        lifecycleScope.launch(Dispatchers.IO) {
+            val pm = packageManager
+            val removedPkgs = snapshot.mapNotNull { app ->
+                val exists = runCatching { pm.getPackageInfo(app.packageName, 0) }.isSuccess
+                if (!exists) app.packageName else null
+            }
+            if (removedPkgs.isNotEmpty()) {
+                withContext(Dispatchers.Main) {
+                    removedPkgs.forEach { handleUninstalledPackage(it) }
+                }
+            }
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -877,7 +895,11 @@ class MainActivity : AppCompatActivity() {
             },
             onFileClick = { file ->
                 closeUnifiedSearch()
-                FileActionsHelper.openFile(this, file)
+                FileActionsHelper.openFile(
+                    this,
+                    file,
+                    com.harissabtulibur.harpalauncher.player.HarpaVidPlayActivity.SOURCE_SEARCH
+                )
             },
             onFileLongClick = { file -> showFileContextMenu(file) },
             onWebFallbackClick = { query ->
@@ -1496,6 +1518,13 @@ class MainActivity : AppCompatActivity() {
             val targetFile = hudActionTargetFile
             val fromDock = hudActionTargetFromDock
             val fromHome = hudActionTargetFromHome
+
+            // Transform HUD wheel itself into Quick Actions (NO list dialog!)
+            if (targetApp == null && targetFile == null && wedge.id == "quick_actions") {
+                openQuickActionsRadialHud()
+                return@onWedgeSelected
+            }
+
             closeRadialHud()
             if (targetFile != null) {
                 handleFileHudAction(wedge.id, targetFile)
@@ -1522,11 +1551,99 @@ class MainActivity : AppCompatActivity() {
                         startActivity(hmIntent)
                     }
                     "quick_notes" -> startActivity(Intent(this, QuickNotesActivity::class.java))
-                    "wallpaper" -> runCatching { startActivity(Intent(Intent.ACTION_SET_WALLPAPER)) }
-                    "quick_actions" -> showQuickActionsDialog()
+                    "harpa_viewer" -> openLastFileInHarpaViewer()
+                    "act_wifi" -> handleQuickSystemToggle("wifi")
+                    "act_bt" -> handleQuickSystemToggle("bluetooth")
+                    "act_location" -> handleQuickSystemToggle("location")
+                    "act_text_mode" -> {
+                        lifecycleScope.launch {
+                            val next = !currentSettings.ultraMinimalMode
+                            preferences.updateSettings { it.copy(ultraMinimalMode = next) }
+                            Toast.makeText(
+                                this@MainActivity,
+                                if (next) "Mode Teks Ultra-Minimalis aktif" else "Mode ikon aktif",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
+                    "act_focus_mode" -> {
+                        lifecycleScope.launch {
+                            val next = !currentSettings.focusMode
+                            preferences.updateSettings { it.copy(focusMode = next) }
+                            Toast.makeText(
+                                this@MainActivity,
+                                if (next) "Mode Fokus aktif" else "Mode Fokus mati",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
+                    "act_lock_layout" -> {
+                        lifecycleScope.launch {
+                            val next = !currentSettings.lockLayout
+                            preferences.updateSettings { it.copy(lockLayout = next) }
+                            Toast.makeText(
+                                this@MainActivity,
+                                if (next) "Tata letak dikunci" else "Tata letak dibuka",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
+                    else -> {
+                        if (wedge.id.startsWith("nova_")) {
+                            novaActionManager.execute(wedge.id.removePrefix("nova_"))
+                        }
+                    }
                 }
             }
         }
+    }
+
+    private fun openLastFileInHarpaViewer() {
+        val last = com.harissabtulibur.harpalauncher.player.LastOpenedFileStore.load(this)
+        if (last == null) {
+            Toast.makeText(this, "Belum ada file yang dibuka sebelumnya.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        FileActionsHelper.openFile(
+            this,
+            last,
+            com.harissabtulibur.harpalauncher.player.HarpaVidPlayActivity.SOURCE_VIEWER
+        )
+    }
+
+    private fun openQuickActionsRadialHud() {
+        val actionWedges = mutableListOf(
+            RadialHudView.HudWedge("act_wifi", "WiFi", if (isWifiCurrentlyOn()) "Status: ON" else "Status: OFF", Color.parseColor("#38BDF8")),
+            RadialHudView.HudWedge("act_bt", "BT", if (isBluetoothCurrentlyOn()) "Status: ON" else "Status: OFF", Color.parseColor("#60A5FA")),
+            RadialHudView.HudWedge("act_location", "Lokasi", if (isLocationCurrentlyOn()) "Status: ON" else "Status: OFF", Color.parseColor("#34D399")),
+            RadialHudView.HudWedge("act_text_mode", if (currentSettings.ultraMinimalMode) "Teks:ON" else "Teks", "Mode Teks", Color.parseColor("#A78BFA")),
+            RadialHudView.HudWedge("act_focus_mode", if (currentSettings.focusMode) "Fokus:ON" else "Fokus", "Mode Fokus", Color.parseColor("#2DD4BF")),
+            RadialHudView.HudWedge("act_lock_layout", if (currentSettings.lockLayout) "Kunci:ON" else "Kunci", "Kunci Layout", Color.parseColor("#FBBF24")),
+            RadialHudView.HudWedge("nova_lock_screen", "Lock", "Kunci Layar", Color.parseColor("#F87171")),
+            RadialHudView.HudWedge("nova_screenshot", "SS", "Screenshot", Color.parseColor("#F472B6")),
+            RadialHudView.HudWedge("nova_recent_apps", "Recents", "Aplikasi Baru", Color.parseColor("#FB923C")),
+            RadialHudView.HudWedge("nova_toggle_flashlight", "Senter", "Torch LED", Color.parseColor("#FDE047")),
+            RadialHudView.HudWedge("nova_open_camera", "Kamera", "Buka Kamera", Color.parseColor("#4ADE80")),
+            RadialHudView.HudWedge("nova_expand_notifications", "Notif", "Panel Notif", Color.parseColor("#818CF8"))
+        )
+        if (actionWedges.isEmpty()) {
+            closeRadialHud()
+            return
+        }
+        val accent = AccentColorHelper.getColorInt(currentSettings.accentColor)
+        binding.radialHudView.setHudAppearance(
+            currentSettings.hudSizePercent.coerceIn(80, 120),
+            currentSettings.hudColorMode,
+            accent
+        )
+        binding.radialHudView.setThemeOutlineColor(accent)
+        binding.radialHudView.setCustomWedges(actionWedges, "ACTIONS", "Pilih Aksi")
+        binding.radialHudView.setOpenedByLongPress(false)
+        binding.hudSlidersCard.visibility = View.GONE
+        binding.radialHudView.bringToFront()
+        binding.radialHudView.visibility = View.VISIBLE
+        isRadialHudOpen = true
+        hudPointerLockActive = true
     }
 
     private fun setupHudSliders() {
@@ -2214,14 +2331,30 @@ class MainActivity : AppCompatActivity() {
         currentSettings = homeViewModel.removeAppImmediately(packageName, currentSettings)
         persistDrawerAppCache(allInstalledApps)
 
-        // 4. Refresh index rel A–Z jika drawer menampilkan daftar tanpa filter
+        // 4. Hapus langsung dari hasil Search Bar jika sedang terbuka atau tersimpan
+        val currentSearchList = searchAdapter.currentList
+        if (currentSearchList.isNotEmpty()) {
+            val filteredSearch = currentSearchList.filterNot { item ->
+                (item is SearchResultItem.App && item.app.packageName == packageName) ||
+                    (item is SearchResultItem.ActivityEntry && item.entry.packageName == packageName)
+            }
+            if (filteredSearch.size != currentSearchList.size) {
+                searchAdapter.submitList(filteredSearch)
+            }
+        }
+        if (binding.searchOverlay.root.visibility == View.VISIBLE) {
+            val q = binding.searchOverlay.searchInput.text?.toString().orEmpty()
+            performUnifiedSearch(q, immediate = true)
+        }
+
+        // 5. Refresh index rel A–Z jika drawer menampilkan daftar tanpa filter
         val currentQuery = binding.drawerLayout.drawerSearchInput.text?.toString().orEmpty()
         renderDrawerIndexRail(
             drawerAdapter.currentList,
             currentQuery.isBlank() && currentSettings.drawerStyle != "horizontal"
         )
 
-        // 5. Bersihkan seluruh data persisten (DataStore + folder_prefs, dock_prefs, hidden_apps)
+        // 6. Bersihkan seluruh data persisten (DataStore + folder_prefs, dock_prefs, hidden_apps)
         lifecycleScope.launch {
             preferences.removePackageEverywhere(packageName)
             activityRepository.removePackageIndex(packageName)
@@ -3391,6 +3524,7 @@ class MainActivity : AppCompatActivity() {
         val btnGrid = view.findViewById<TextView>(R.id.btnMyAppsGridSize)
         val btnAdd = view.findViewById<View>(R.id.btnMyAppsAdd)
         val btnClose = view.findViewById<View>(R.id.btnMyAppsClose)
+        val btnGames = view.findViewById<View>(R.id.btnMyAppsGames)
 
         var gridCols = currentSettings.myAppsGridColumns.coerceIn(3, 5)
         var popupPos = currentSettings.myAppsPopupPosition
@@ -3486,6 +3620,15 @@ class MainActivity : AppCompatActivity() {
         }
 
         btnClose.setOnClickListener { dialog.dismiss() }
+        btnGames.setOnClickListener {
+            dialog.dismiss()
+            startActivity(
+                Intent(
+                    this@MainActivity,
+                    com.harissabtulibur.harpalauncher.ui.games.HarpaGamesActivity::class.java
+                )
+            )
+        }
 
         renderGrid()
         dialog.show()
@@ -4117,12 +4260,11 @@ class MainActivity : AppCompatActivity() {
     private fun handleFileHudAction(actionId: String, file: IndexedFileItem) {
         when (actionId) {
             "file_open" -> {
-                if (FileViewerActivity.isSupported(file)) {
-                    runCatching { startActivity(FileViewerActivity.createIntent(this, file)) }
-                        .onFailure { FileActionsHelper.openExternal(this, file) }
-                } else {
-                    FileActionsHelper.openExternal(this, file)
-                }
+                FileActionsHelper.openFile(
+                    this,
+                    file,
+                    com.harissabtulibur.harpalauncher.player.HarpaVidPlayActivity.SOURCE_SEARCH
+                )
             }
             "file_harpa_manager" -> {
                 val targetPath = file.path.ifBlank { "/storage/emulated/0" }

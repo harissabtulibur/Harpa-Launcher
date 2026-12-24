@@ -17,12 +17,42 @@ import java.util.Locale
 
 object FileActionsHelper {
 
-    fun openFile(context: Context, item: IndexedFileItem) {
+    fun openFile(
+        context: Context,
+        item: IndexedFileItem,
+        source: String = com.harissabtulibur.harpalauncher.player.HarpaVidPlayActivity.SOURCE_SEARCH
+    ) {
+        com.harissabtulibur.harpalauncher.player.LastOpenedFileStore.save(context, item)
+        if (com.harissabtulibur.harpalauncher.player.HarpaMediaTypes.isAudio(item)) {
+            runCatching {
+                val intent = com.harissabtulibur.harpalauncher.player.HarpaAudioPlayerActivity
+                    .createIntent(context, item)
+                    .apply {
+                        if (context !is android.app.Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                context.startActivity(intent)
+                return
+            }
+        }
+        if (com.harissabtulibur.harpalauncher.player.HarpaMediaTypes.isVideo(item)) {
+            runCatching {
+                val intent = com.harissabtulibur.harpalauncher.player.HarpaVidPlayActivity
+                    .createIntent(context, item, source)
+                    .apply {
+                        if (context !is android.app.Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                context.startActivity(intent)
+                return
+            }
+        }
         if (com.harissabtulibur.harpalauncher.ui.viewer.FileViewerActivity.isSupported(item)) {
             runCatching {
-                context.startActivity(
-                    com.harissabtulibur.harpalauncher.ui.viewer.FileViewerActivity.createIntent(context, item)
-                )
+                val intent = com.harissabtulibur.harpalauncher.ui.viewer.FileViewerActivity
+                    .createIntent(context, item)
+                    .apply {
+                        if (context !is android.app.Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                context.startActivity(intent)
                 return
             }
         }

@@ -39,6 +39,9 @@
     <uses-permission
         android:name="android.permission.PACKAGE_USAGE_STATS"
         tools:ignore="ProtectedPermissions" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
 
     <uses-feature
@@ -78,6 +81,22 @@
         <package android:name="com.oneplus.filemanager" />
         <package android:name="com.huawei.hidisk" />
         <package android:name="com.google.android.apps.nbu.files" />
+        <package android:name="com.ss.android.ugc.trill" />
+        <package android:name="com.zhiliaoapp.musically" />
+        <package android:name="com.ss.android.ugc.aweme" />
+        <package android:name="com.zhiliaoapp.musically.go" />
+        <package android:name="com.instagram.android" />
+        <package android:name="com.instagram.lite" />
+        <package android:name="org.telegram.messenger" />
+        <package android:name="org.thunderdog.challegram" />
+        <package android:name="com.openai.chatgpt" />
+        <package android:name="com.github.android" />
+        <package android:name="com.shopee.id" />
+        <package android:name="com.shopee.lite" />
+        <package android:name="com.tokopedia.tkpd" />
+        <package android:name="com.lazada.android" />
+        <package android:name="blibli.mobile.commerce" />
+        <package android:name="com.spotify.music" />
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:mimeType="*/*" />
@@ -195,6 +214,38 @@
             android:parentActivityName=".MainActivity"
             android:theme="@style/Theme.HarpaLauncher.Settings"
             android:windowSoftInputMode="adjustResize" />
+
+        <!-- Harpa AudioPlayer Floating Popup -->
+        <activity
+            android:name=".player.HarpaAudioPlayerActivity"
+            android:exported="false"
+            android:label="Harpa AudioPlayer"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.HarpaLauncher.FloatingDialog" />
+
+        <!-- Harpa VidPlay Floating Popup & Immersive Fullscreen -->
+        <activity
+            android:name=".player.HarpaVidPlayActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize"
+            android:exported="false"
+            android:label="Harpa VidPlay"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.HarpaLauncher.FloatingDialog" />
+
+        <!-- Harpa Games Hub & Mini-Games -->
+        <activity
+            android:name=".ui.games.HarpaGamesActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:exported="false"
+            android:label="Harpa Games"
+            android:parentActivityName=".MainActivity"
+            android:theme="@style/Theme.HarpaLauncher.Settings" />
+
+        <!-- Background Audio Playback Service & Draggable Floating Overlay -->
+        <service
+            android:name=".player.HarpaAudioService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
 
         <!-- FileProvider for opening and sharing indexed files safely -->
         <provider

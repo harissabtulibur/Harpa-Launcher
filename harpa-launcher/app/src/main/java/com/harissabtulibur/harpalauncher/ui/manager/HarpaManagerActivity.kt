@@ -273,7 +273,7 @@ class HarpaManagerActivity : AppCompatActivity() {
         lifecycleScope.launch {
             runCatching {
                 val app = application as HarpaLauncherApp
-                val settings = app.launcherPreferences.settingsFlow.first()
+                val settings = app.preferences.settingsFlow.first()
                 HarpaManagerPrefs.saveLauncherAccent(this@HarpaManagerActivity, settings.accentColor)
                 val nextHighlight = HarpaManagerPrefs.resolveHighlightAccentColor(this@HarpaManagerActivity, managerSettings)
                 if (nextHighlight != highlightAccentColor) {

@@ -20,7 +20,8 @@ import kotlin.math.sin
 class PinballGameView(
     context: Context,
     private val accentColor: Int,
-    private val onPointsEarned: (Long) -> Unit
+    private val onPointsEarned: (Long) -> Unit,
+    private val onRoundFinished: (Long) -> Unit = {}
 ) : View(context) {
 
     private data class Bumper(
@@ -72,7 +73,39 @@ class PinballGameView(
         TargetLight(0.62f, 0.145f)
     )
 
+    private data class TimeOrb(
+        var rx: Float,
+        var ry: Float,
+        var pulse: Float = 0f
+    )
+
+    private data class PopParticle(
+        var x: Float,
+        var y: Float,
+        var vx: Float,
+        var vy: Float,
+        val color: Int,
+        var size: Float,
+        var life: Float = 1f
+    )
+
+    private val timeOrbs = mutableListOf(
+        TimeOrb(0.20f, 0.44f, 0f),
+        TimeOrb(0.69f, 0.44f, 1.5f)
+    )
+    private val orbSpots = listOf(
+        0.20f to 0.44f,
+        0.69f to 0.44f,
+        0.19f to 0.23f,
+        0.70f to 0.23f,
+        0.34f to 0.54f,
+        0.55f to 0.54f,
+        0.44f to 0.62f,
+        0.24f to 0.60f
+    )
+
     private val floatingTexts = mutableListOf<FloatingText>()
+    private val popParticles = mutableListOf<PopParticle>()
 
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val tablePaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -115,9 +148,19 @@ class PinballGameView(
     private var rightAngle = Math.PI.toFloat() - 0.42f
 
     private var score = 0L
-    private var ballsLeft = 3
+    private var ballsLeft = 1
     private var combo = 1
     private var highScore = HarpaGamesStore.getPinballHighScore(context)
+
+    private val roundDurationSec = 10.0f
+    private var timeLeftSec = roundDurationSec
+    private var roundRunning = false
+    private var waitingPopup = false
+    private var popping = false
+    private var popProgress = 0f
+    private var popX = 0f
+    private var popY = 0f
+    private var lastFrameMs = 0L
 
     private var cachedW = 0
     private var cachedH = 0
@@ -168,13 +211,33 @@ class PinballGameView(
         plungerCharge = 0f
     }
 
+    fun resetRound() {
+        score = 0L
+        combo = 1
+        ballsLeft = 1
+        timeLeftSec = roundDurationSec
+        roundRunning = false
+        waitingPopup = false
+        popping = false
+        popProgress = 0f
+        popParticles.clear()
+        floatingTexts.clear()
+        topTargets.forEach { it.lit = false }
+        timeOrbs[0].rx = 0.20f; timeOrbs[0].ry = 0.44f
+        timeOrbs[1].rx = 0.69f; timeOrbs[1].ry = 0.44f
+        resetBallToPlunger()
+        invalidate()
+    }
+
     private fun launchBall() {
-        if (width <= 0 || height <= 0) return
-        if (ballsLeft <= 0) {
-            ballsLeft = 3
+        if (width <= 0 || height <= 0 || popping || waitingPopup) return
+        if (!roundRunning) {
             score = 0L
             combo = 1
+            timeLeftSec = roundDurationSec
             topTargets.forEach { it.lit = false }
+            roundRunning = true
+            lastFrameMs = System.currentTimeMillis()
         }
         resetBallToPlunger()
         vx = -width * 0.002f
@@ -182,6 +245,42 @@ class PinballGameView(
         ballActive = true
         inShooterLane = true
         plungerCharge = 1f
+        HarpaGameAudio.playSfx(context, "rocket_launch")
+    }
+
+    private fun triggerBalloonPop() {
+        if (popping || waitingPopup) return
+        popping = true
+        popProgress = 0f
+        popX = ballX
+        popY = ballY
+        ballActive = false
+        roundRunning = false
+        timeLeftSec = 0f
+        popParticles.clear()
+        val colors = intArrayOf(
+            Color.parseColor("#F43F5E"),
+            Color.parseColor("#FDE047"),
+            Color.parseColor("#38BDF8"),
+            Color.parseColor("#34D399"),
+            Color.WHITE
+        )
+        for (i in 0 until 18) {
+            val ang = (i.toFloat() / 18f) * (Math.PI.toFloat() * 2f) + (Math.random().toFloat() * 0.2f)
+            val spd = 6f + Math.random().toFloat() * 14f
+            popParticles.add(
+                PopParticle(
+                    x = popX,
+                    y = popY,
+                    vx = cos(ang) * spd,
+                    vy = sin(ang) * spd,
+                    color = colors[i % colors.size],
+                    size = 7f + Math.random().toFloat() * 8f,
+                    life = 1f
+                )
+            )
+        }
+        HarpaGameAudio.playSfx(context, "balloon_pop")
     }
 
     private fun awardPoints(amount: Long, x: Float, y: Float, color: Int) {
@@ -191,7 +290,7 @@ class PinballGameView(
         if (score > highScore) {
             highScore = HarpaGamesStore.updatePinballHighScore(context, score)
         }
-        if (floatingTexts.size < 14) {
+        if (floatingTexts.size < 16) {
             floatingTexts.add(FloatingText(x, y, "+$total", color))
         }
     }
@@ -207,14 +306,47 @@ class PinballGameView(
         rightAngle += (targetRight - rightAngle) * 0.48f
 
         bumpers.forEach { if (it.pulse > 0f) it.pulse = (it.pulse - 0.08f).coerceAtLeast(0f) }
+        timeOrbs.forEach { it.pulse += 0.14f }
         plungerCharge = (plungerCharge - 0.08f).coerceAtLeast(0f)
 
         val it = floatingTexts.iterator()
         while (it.hasNext()) {
             val ft = it.next()
             ft.y -= 2.4f
-            ft.life -= 0.035f
+            ft.life -= 0.032f
             if (ft.life <= 0f) it.remove()
+        }
+
+        // Balloon-pop burst animation when timer expires
+        if (popping) {
+            popProgress += 0.038f
+            val pit = popParticles.iterator()
+            while (pit.hasNext()) {
+                val p = pit.next()
+                p.x += p.vx
+                p.y += p.vy
+                p.vy += 0.25f
+                p.life -= 0.036f
+                if (p.life <= 0f) pit.remove()
+            }
+            if (popProgress >= 1f) {
+                popping = false
+                waitingPopup = true
+                onRoundFinished(score)
+            }
+            return
+        }
+
+        // Countdown 10-second round timer while actively playing
+        val now = System.currentTimeMillis()
+        val dt = if (lastFrameMs > 0L) ((now - lastFrameMs) / 1000f).coerceIn(0.008f, 0.08f) else 0.016f
+        lastFrameMs = now
+        if (roundRunning && !waitingPopup) {
+            timeLeftSec = (timeLeftSec - dt).coerceAtLeast(0f)
+            if (timeLeftSec <= 0f) {
+                triggerBalloonPop()
+                return
+            }
         }
 
         if (!ballActive) return
@@ -313,7 +445,28 @@ class PinballGameView(
                 vx = nx * bounce
                 vy = ny * bounce - 1.8f
                 b.pulse = 1f
+                HarpaGameAudio.playSfx(context, "bumper")
                 awardPoints(b.reward, bx, by - br, b.color)
+            }
+        }
+
+        // Extra time bonus orbs (+0.5s)
+        val orbR = (w.coerceAtMost(h) * 0.044f).coerceAtLeast(22f)
+        for (orb in timeOrbs) {
+            val ox = w * orb.rx
+            val oy = h * orb.ry
+            if (hypot(ballX - ox, ballY - oy) < ballR + orbR) {
+                timeLeftSec = (timeLeftSec + 0.5f).coerceAtMost(30.0f)
+                HarpaGameAudio.playSfx(context, "bonus_time")
+                if (floatingTexts.size < 16) {
+                    floatingTexts.add(FloatingText(ox, oy - orbR, "+0.5d", Color.parseColor("#34D399")))
+                }
+                awardPoints(200L, ox, oy, Color.parseColor("#34D399"))
+                val nextSpot = orbSpots.filter { (srx, sry) ->
+                    hypot(srx - orb.rx, sry - orb.ry) > 0.12f
+                }.randomOrNull() ?: orbSpots.random()
+                orb.rx = nextSpot.first
+                orb.ry = nextSpot.second
             }
         }
 
@@ -327,11 +480,14 @@ class PinballGameView(
         collideFlipper(w * 0.195f, flipY, flipLen, leftAngle, leftFlipUp)
         collideFlipper(w * 0.685f, flipY, flipLen, rightAngle, rightFlipUp)
 
-        // Drain
+        // Drain: if time still remains, auto-relaunch smoothly into plunger so round continues until timer expires
         if (ballY - ballR > h * 0.89f) {
-            ballsLeft = (ballsLeft - 1).coerceAtLeast(0)
             combo = 1
-            resetBallToPlunger()
+            if (roundRunning && timeLeftSec > 0f) {
+                resetBallToPlunger()
+            } else {
+                triggerBalloonPop()
+            }
         }
     }
 
@@ -395,25 +551,42 @@ class PinballGameView(
             canvas.drawCircle(s.rx * w, s.ry * h, s.size, starPaint)
         }
 
-        // Top HUD Strip (classic LCD look)
-        val hudRect = RectF(w * 0.04f, h * 0.018f, w * 0.96f, h * 0.088f)
+        // Top HUD Strip (classic LCD look with live 10s countdown timer)
+        val hudRect = RectF(w * 0.04f, h * 0.015f, w * 0.96f, h * 0.090f)
         btnPaint.color = Color.parseColor("#0B1120")
         canvas.drawRoundRect(hudRect, 14f, 14f, btnPaint)
+        val timerColor = when {
+            timeLeftSec <= 3.0f -> Color.parseColor("#F43F5E")
+            timeLeftSec <= 6.0f -> Color.parseColor("#FBBF24")
+            else -> Color.parseColor("#34D399")
+        }
         railPaint.strokeWidth = 3f
-        railPaint.color = Color.parseColor("#38BDF8")
+        railPaint.color = if (roundRunning && timeLeftSec <= 3.0f) timerColor else Color.parseColor("#38BDF8")
         canvas.drawRoundRect(hudRect, 14f, 14f, railPaint)
 
-        textPaint.textSize = (w * 0.040f).coerceIn(22f, 44f)
+        textPaint.textSize = (w * 0.039f).coerceIn(22f, 42f)
         textPaint.color = Color.parseColor("#38BDF8")
+        val timeText = String.format(java.util.Locale.US, "%.1fd", timeLeftSec)
         canvas.drawText(
-            "SKOR ${HarpaGamesStore.formatNumber(score)}   •   x$combo   •   BOLA $ballsLeft",
+            "SKOR ${HarpaGamesStore.formatNumber(score)}   •   x$combo   •   ⏱ $timeText",
             w / 2f,
-            hudRect.centerY() + textPaint.textSize * 0.10f,
+            hudRect.centerY() - 2f,
             textPaint
         )
-        subPaint.textSize = (w * 0.028f).coerceIn(16f, 28f)
+        // Thin glowing countdown progress bar inside HUD
+        val barLeft = hudRect.left + 20f
+        val barRight = hudRect.right - 20f
+        val barTop = hudRect.bottom - 14f
+        val barBot = hudRect.bottom - 7f
+        btnPaint.color = Color.parseColor("#1E293B")
+        canvas.drawRoundRect(RectF(barLeft, barTop, barRight, barBot), 4f, 4f, btnPaint)
+        val barFrac = (timeLeftSec / roundDurationSec).coerceIn(0f, 1f)
+        btnPaint.color = timerColor
+        canvas.drawRoundRect(RectF(barLeft, barTop, barLeft + (barRight - barLeft) * barFrac, barBot), 4f, 4f, btnPaint)
+
+        subPaint.textSize = (w * 0.025f).coerceIn(14f, 24f)
         subPaint.color = Color.parseColor("#94A3B8")
-        canvas.drawText("REKOR: ${HarpaGamesStore.formatNumber(highScore)} hpoint", w / 2f, hudRect.bottom - 10f, subPaint)
+        canvas.drawText("REKOR: ${HarpaGamesStore.formatNumber(highScore)} hpoint", w / 2f, barTop - 4f, subPaint)
 
         // 3D Playfield surface with metallic bevel frame
         val tableRect = RectF(w * 0.055f, h * 0.10f, w * 0.935f, h * 0.885f)
@@ -521,17 +694,59 @@ class PinballGameView(
         drawFlipper(canvas, w * 0.195f, flipY, flipLen, leftAngle)
         drawFlipper(canvas, w * 0.685f, flipY, flipLen, rightAngle)
 
-        // 3D Chrome Pinball
-        ballPaint.shader = RadialGradient(
-            ballX - ballR * 0.35f, ballY - ballR * 0.35f, ballR * 1.2f,
-            intArrayOf(Color.WHITE, Color.parseColor("#CBD5E1"), Color.parseColor("#334155")),
-            floatArrayOf(0f, 0.55f, 1f),
-            Shader.TileMode.CLAMP
-        )
-        canvas.drawCircle(ballX, ballY, ballR, ballPaint)
-        ballPaint.shader = null
+        // Glowing "+0.5d" Extra Time Bonus Orbs
+        val orbR = (w.coerceAtMost(h) * 0.044f).coerceAtLeast(22f)
+        for (orb in timeOrbs) {
+            val ox = w * orb.rx
+            val oy = h * orb.ry
+            val glowR = orbR * (1.22f + 0.14f * sin(orb.pulse))
+            bumperPaint.shader = null
+            bumperPaint.color = Color.parseColor("#10B981")
+            bumperPaint.alpha = 85
+            canvas.drawCircle(ox, oy, glowR, bumperPaint)
+            bumperPaint.alpha = 255
+            bumperPaint.color = Color.parseColor("#065F46")
+            canvas.drawCircle(ox, oy, orbR, bumperPaint)
+            railPaint.strokeWidth = 3.5f
+            railPaint.color = Color.parseColor("#6EE7B7")
+            canvas.drawCircle(ox, oy, orbR, railPaint)
+            textPaint.color = Color.WHITE
+            textPaint.textSize = orbR * 0.62f
+            canvas.drawText("+0.5d", ox, oy + orbR * 0.22f, textPaint)
+        }
 
-        // Floating "+500" score popups
+        // 3D Chrome Pinball OR Balloon-Pop Burst Animation
+        if (popping) {
+            val burstR = ballR * (1.5f + popProgress * 5.2f)
+            railPaint.strokeWidth = (10f * (1f - popProgress)).coerceAtLeast(1.5f)
+            railPaint.color = Color.argb(
+                ((1f - popProgress) * 255).toInt().coerceIn(0, 255),
+                244, 63, 94
+            )
+            canvas.drawCircle(popX, popY, burstR, railPaint)
+            for (p in popParticles) {
+                bumperPaint.shader = null
+                bumperPaint.color = Color.argb(
+                    (p.life * 255).toInt().coerceIn(0, 255),
+                    Color.red(p.color), Color.green(p.color), Color.blue(p.color)
+                )
+                canvas.drawCircle(p.x, p.y, p.size * p.life, bumperPaint)
+            }
+            textPaint.color = Color.parseColor("#FDE047")
+            textPaint.textSize = (w * 0.068f).coerceIn(32f, 58f)
+            canvas.drawText("💥 POP!", popX, popY - burstR * 0.5f, textPaint)
+        } else if (!waitingPopup) {
+            ballPaint.shader = RadialGradient(
+                ballX - ballR * 0.35f, ballY - ballR * 0.35f, ballR * 1.2f,
+                intArrayOf(Color.WHITE, Color.parseColor("#CBD5E1"), Color.parseColor("#334155")),
+                floatArrayOf(0f, 0.55f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            canvas.drawCircle(ballX, ballY, ballR, ballPaint)
+            ballPaint.shader = null
+        }
+
+        // Floating "+500" / "+0.5d" score popups
         for (ft in floatingTexts) {
             textPaint.textSize = (w * 0.042f).coerceIn(22f, 40f)
             textPaint.color = Color.argb(
@@ -542,8 +757,8 @@ class PinballGameView(
         }
 
         // Bottom launch button or simple flipper hint
-        if (!ballActive) {
-            val btnRect = RectF(w * 0.20f, h * 0.905f, w * 0.80f, h * 0.978f)
+        if (!ballActive && !popping && !waitingPopup) {
+            val btnRect = RectF(w * 0.16f, h * 0.902f, w * 0.84f, h * 0.978f)
             btnPaint.color = accentColor
             canvas.drawRoundRect(btnRect, 24f, 24f, btnPaint)
             railPaint.strokeWidth = 3f
@@ -552,15 +767,15 @@ class PinballGameView(
             textPaint.color = Color.WHITE
             textPaint.textSize = (w * 0.044f).coerceIn(24f, 46f)
             canvas.drawText(
-                if (ballsLeft > 0) "🚀 LUNCURKAN BOLA (+hpoint)" else "MAIN LAGI",
+                if (roundRunning) "🚀 LUNCURKAN LAGI (${String.format(java.util.Locale.US, "%.1fd", timeLeftSec)})" else "🚀 MULAI 10 DETIK (+hpoint)",
                 w / 2f,
                 btnRect.centerY() + textPaint.textSize * 0.34f,
                 textPaint
             )
         } else {
-            subPaint.textSize = (w * 0.034f).coerceIn(18f, 34f)
+            subPaint.textSize = (w * 0.032f).coerceIn(17f, 32f)
             subPaint.color = Color.parseColor("#CBD5E1")
-            canvas.drawText("◀ Tahan Kiri: Flipper Kiri   |   Flipper Kanan: Tahan Kanan ▶", w / 2f, h * 0.95f, subPaint)
+            canvas.drawText("◀ Tahan Kiri: Flipper   •   Ambil bola +0.5d   •   Kanan ▶", w / 2f, h * 0.95f, subPaint)
         }
     }
 
@@ -605,14 +820,20 @@ class PinballGameView(
         val w = width.toFloat().coerceAtLeast(1f)
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_MOVE -> {
+                if (waitingPopup || popping) return true
                 if (!ballActive && event.actionMasked == MotionEvent.ACTION_DOWN && event.y >= height * 0.86f) {
                     launchBall()
                     return true
                 }
+                val prevL = leftFlipUp
+                val prevR = rightFlipUp
                 leftFlipUp = false
                 rightFlipUp = false
                 for (i in 0 until event.pointerCount) {
                     if (event.getX(i) < w / 2f) leftFlipUp = true else rightFlipUp = true
+                }
+                if ((leftFlipUp && !prevL) || (rightFlipUp && !prevR)) {
+                    HarpaGameAudio.playSfx(context, "flipper")
                 }
                 return true
             }

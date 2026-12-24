@@ -151,6 +151,7 @@ class LudoGameView(
 
     private fun startDiceRoll() {
         if (winner >= 0 || waitingForMove || isRolling || isAnimatingMove) return
+        HarpaGameAudio.playSfx(context, "dice_roll")
         isRolling = true
         rollTick = 0
         val finalDice = (1..6).random()
@@ -262,6 +263,7 @@ class LudoGameView(
                 finishMoveLanding(player, idx, finalProgress = target)
                 return
             }
+            HarpaGameAudio.playSfx(context, "ludo_hop")
             animateSegment(player, idx, current, current + 1, durationMs = 155L) {
                 hopNext(current + 1)
             }
@@ -292,6 +294,7 @@ class LudoGameView(
             if (progress[player].all { it >= 56 }) {
                 winner = player
                 statusText = "🏆 ${names[player]} MENANG!"
+                HarpaGameAudio.playSfx(context, if (player == 0) "win" else "lose")
                 invalidate()
                 return
             }
@@ -311,6 +314,7 @@ class LudoGameView(
             }
             val (op, oi, opP) = captures[pos]
             statusText = "💥 ${names[player]} memakan bidak ${names[op].substringBefore(" ")}!"
+            HarpaGameAudio.playSfx(context, "ludo_capture")
             animateSegment(op, oi, opP, -1, durationMs = 420L, isCaptureReturn = true) {
                 animateNextCapture(pos + 1)
             }

@@ -182,6 +182,13 @@
             </HorizontalScrollView>
         </ScrollView>
 
+        <!-- Rich Office Viewer (DOCX, XLSX Multi-Sheet, PPTX with images) -->
+        <WebView
+            android:id="@+id/viewerOfficeWebView"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:visibility="gone" />
+
         <!-- Error / Fallback Banner -->
         <TextView
             android:id="@+id/viewerErrorText"
@@ -194,6 +201,25 @@
             android:textSize="14sp"
             android:visibility="gone" />
     </FrameLayout>
+
+    <!-- Multi-Sheet Tab Bar (Excel XLSX) -->
+    <HorizontalScrollView
+        android:id="@+id/viewerSheetTabsScroll"
+        android:layout_width="match_parent"
+        android:layout_height="42dp"
+        android:background="#E2E8F0"
+        android:fillViewport="false"
+        android:scrollbars="none"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:id="@+id/viewerSheetTabs"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="6dp" />
+    </HorizontalScrollView>
 
     <!-- Bottom Zoom Controls Bar (PDF, Image, DOC, PPT, XLS, TXT) -->
     <LinearLayout

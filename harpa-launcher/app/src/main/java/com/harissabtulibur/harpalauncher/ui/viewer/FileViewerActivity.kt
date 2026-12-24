@@ -18,6 +18,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
+import android.webkit.WebSettings
 import android.widget.LinearLayout
 import android.widget.TableRow
 import android.widget.TextView
@@ -67,6 +68,9 @@ class FileViewerActivity : AppCompatActivity() {
     private var tableHeaderRow: TableRow? = null
     private var accentColorInt: Int = Color.parseColor("#3B82F6")
     private var currentPalette: ThemeManager.ThemePalette = ThemeManager.getPalette("blue")
+    private var xlsxSheets: List<OfficeDocumentRenderer.ExcelSheet> = emptyList()
+    private var activeSheetIndex: Int = 0
+    private var currentOfficeHtml: String? = null
     private lateinit var scaleGestureDetector: ScaleGestureDetector
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -140,14 +144,28 @@ class FileViewerActivity : AppCompatActivity() {
             FileActionsHelper.openExternal(this, currentFile)
         }
         binding.btnZoomOut.setOnClickListener {
+            if (binding.viewerOfficeWebView.visibility == View.VISIBLE) {
+                binding.viewerOfficeWebView.zoomOut()
+                return@setOnClickListener
+            }
             zoomScale = (zoomScale - 0.25f).coerceIn(0.5f, 4.0f)
             applyZoom()
         }
         binding.btnZoomIn.setOnClickListener {
+            if (binding.viewerOfficeWebView.visibility == View.VISIBLE) {
+                binding.viewerOfficeWebView.zoomIn()
+                return@setOnClickListener
+            }
             zoomScale = (zoomScale + 0.25f).coerceIn(0.5f, 4.0f)
             applyZoom()
         }
         binding.btnZoomReset.setOnClickListener {
+            if (binding.viewerOfficeWebView.visibility == View.VISIBLE) {
+                currentOfficeHtml?.let { html ->
+                    binding.viewerOfficeWebView.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
+                }
+                return@setOnClickListener
+            }
             zoomScale = 1.0f
             applyZoom()
         }
@@ -165,8 +183,25 @@ class FileViewerActivity : AppCompatActivity() {
             }
         }
 
+        configureOfficeWebView()
         applyZoom()
         loadFileContent()
+    }
+
+    private fun configureOfficeWebView() {
+        binding.viewerOfficeWebView.settings.apply {
+            javaScriptEnabled = false
+            allowFileAccess = false
+            allowContentAccess = false
+            builtInZoomControls = true
+            displayZoomControls = false
+            setSupportZoom(true)
+            useWideViewPort = true
+            loadWithOverviewMode = true
+            cacheMode = WebSettings.LOAD_NO_CACHE
+            defaultTextEncodingName = "utf-8"
+        }
+        binding.viewerOfficeWebView.setBackgroundColor(Color.WHITE)
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
@@ -265,6 +300,11 @@ class FileViewerActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        runCatching {
+            binding.viewerOfficeWebView.stopLoading()
+            binding.viewerOfficeWebView.loadUrl("about:blank")
+            binding.viewerOfficeWebView.destroy()
+        }
         binding.viewerImageView.setImageDrawable(null)
         currentPdfBitmap?.let { if (!it.isRecycled) it.recycle() }
         currentPdfBitmap = null
@@ -478,35 +518,29 @@ class FileViewerActivity : AppCompatActivity() {
 
     private fun loadDocx() {
         lifecycleScope.launch {
-            val text = withContext(Dispatchers.IO) {
+            val html = withContext(Dispatchers.IO) {
                 runCatching {
-                    var docXmlBytes: ByteArray? = null
-                    openInputStream()?.use { stream ->
-                        ZipInputStream(stream).use { zis ->
-                            while (true) {
-                                val entry = zis.nextEntry ?: break
-                                if (entry.name.equals("word/document.xml", true)) {
-                                    docXmlBytes = zis.readBytes()
-                                    break
-                                }
-                            }
-                        }
-                    }
-                    val xmlBytes = docXmlBytes ?: return@runCatching null
-                    extractParagraphText(xmlBytes, "t", "p")
+                    val entries = openInputStream()?.use { OfficeDocumentRenderer.readZipEntries(it) }
+                        ?: return@runCatching null
+                    OfficeDocumentRenderer.renderDocx(entries, currentFile.name)
                 }.getOrNull()
             }
             binding.viewerLoading.visibility = View.GONE
-            if (text.isNullOrBlank()) {
+            if (html.isNullOrBlank()) {
                 showFallbackError("Dokumen DOCX kosong atau tidak terbaca. Gunakan tombol 'App Lain'.")
                 return@launch
             }
-            binding.viewerTextScroll.visibility = View.VISIBLE
-            baseTextSizeSp = 14f
-            binding.viewerTextContent.typeface = Typeface.SANS_SERIF
-            binding.viewerTextContent.text = text
-            applyZoom()
+            showOfficeHtml(html)
+            binding.viewerFileMeta.text =
+                "Word Viewer (Read-only) · ${FileActionsHelper.formatSize(currentFile.sizeBytes)}"
         }
+    }
+
+    private fun showOfficeHtml(html: String) {
+        currentOfficeHtml = html
+        binding.viewerOfficeWebView.visibility = View.VISIBLE
+        binding.viewerOfficeWebView.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
+        binding.viewerZoomLabel.text = "Web"
     }
 
     private fun loadLegacyDocFallback(note: String = "Format .doc lama (biner) — preview teks terbaik. Gunakan 'App Lain' untuk tampilan lengkap.") {
@@ -546,109 +580,89 @@ class FileViewerActivity : AppCompatActivity() {
 
     private fun loadPptx() {
         lifecycleScope.launch {
-            val slides = withContext(Dispatchers.IO) {
+            val html = withContext(Dispatchers.IO) {
                 runCatching {
-                    val slideMap = sortedMapOf<Int, String>()
-                    openInputStream()?.use { stream ->
-                        ZipInputStream(stream).use { zis ->
-                            while (true) {
-                                val entry = zis.nextEntry ?: break
-                                val match = Regex("^ppt/slides/slide(\\d+)\\.xml$").matchEntire(entry.name)
-                                if (match != null) {
-                                    val num = match.groupValues[1].toIntOrNull() ?: 0
-                                    val content = extractParagraphText(zis.readBytes(), "t", "p")
-                                    slideMap[num] = content
-                                }
-                            }
-                        }
-                    }
-                    slideMap.entries.map { it.key to it.value }
-                }.getOrDefault(emptyList())
+                    val entries = openInputStream()?.use { OfficeDocumentRenderer.readZipEntries(it) }
+                        ?: return@runCatching null
+                    OfficeDocumentRenderer.renderPptx(entries, currentFile.name)
+                }.getOrNull()
             }
             binding.viewerLoading.visibility = View.GONE
-            if (slides.isEmpty()) {
+            if (html.isNullOrBlank()) {
                 showFallbackError("Presentasi PPTX tidak terbaca. Tekan 'App Lain'.")
                 return@launch
             }
-            binding.viewerTextScroll.visibility = View.VISIBLE
-            val container = binding.viewerTextContainer
-            container.removeAllViews()
-            pptCardViews.clear()
-            pptBodyViews.clear()
-            pptTitleViews.clear()
-            val density = resources.displayMetrics.density
-            fun dp(v: Int): Int = (v * density).toInt()
-            slides.forEach { (num, text) ->
-                val card = LinearLayout(this@FileViewerActivity).apply {
-                    orientation = LinearLayout.VERTICAL
-                    setPadding(dp(14), dp(12), dp(14), dp(12))
-                    background = ThemeManager.makeOutlinedDrawable(
-                        fillColor = currentPalette.cardBg,
-                        borderColor = ThemeManager.getOutlineColor(currentPalette.id, 140),
-                        cornerDp = 12f,
-                        strokeDp = 1f,
-                        density = density
-                    )
-                    layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT,
-                        LinearLayout.LayoutParams.WRAP_CONTENT
-                    ).apply { bottomMargin = dp(12) }
-                }
-                pptCardViews.add(card)
-                val title = TextView(this@FileViewerActivity).apply {
-                    this.text = "Slide $num"
-                    textSize = 12f
-                    typeface = Typeface.DEFAULT_BOLD
-                    setTextColor(if (currentPalette.isLight) currentPalette.iconTint else accentColorInt)
-                    setPadding(0, 0, 0, dp(6))
-                }
-                pptTitleViews.add(title)
-                val body = TextView(this@FileViewerActivity).apply {
-                    this.text = text.ifBlank { "(Tanpa teks / hanya gambar)" }
-                    textSize = 14f
-                    setTextColor(currentPalette.textPrimary)
-                    setTextIsSelectable(true)
-                }
-                pptBodyViews.add(body)
-                card.addView(title)
-                card.addView(body)
-                container.addView(card)
-            }
-            applyZoom()
+            showOfficeHtml(html)
+            binding.viewerFileMeta.text =
+                "PPTX Viewer (Read-only) · ${FileActionsHelper.formatSize(currentFile.sizeBytes)}"
         }
     }
 
     private fun loadXlsx() {
         lifecycleScope.launch {
-            val rows = withContext(Dispatchers.IO) {
+            val sheets = withContext(Dispatchers.IO) {
                 runCatching {
-                    var sharedStringsBytes: ByteArray? = null
-                    var sheetBytes: ByteArray? = null
-                    openInputStream()?.use { stream ->
-                        ZipInputStream(stream).use { zis ->
-                            while (true) {
-                                val entry = zis.nextEntry ?: break
-                                when {
-                                    entry.name.equals("xl/sharedStrings.xml", true) ->
-                                        sharedStringsBytes = zis.readBytes()
-                                    entry.name.equals("xl/worksheets/sheet1.xml", true) ->
-                                        sheetBytes = zis.readBytes()
-                                }
-                            }
-                        }
-                    }
-                    val sBytes = sheetBytes ?: return@runCatching emptyList()
-                    val sharedStrings = sharedStringsBytes?.let { parseSharedStrings(it) }.orEmpty()
-                    parseXlsxSheet(sBytes, sharedStrings)
+                    val entries = openInputStream()?.use { OfficeDocumentRenderer.readZipEntries(it) }
+                        ?: return@runCatching emptyList()
+                    OfficeDocumentRenderer.parseXlsxWorkbook(entries, currentFile.name)
                 }.getOrDefault(emptyList())
             }
             binding.viewerLoading.visibility = View.GONE
-            if (rows.isEmpty()) {
+            if (sheets.isEmpty()) {
                 showFallbackError("Spreadsheet XLSX kosong atau tidak terbaca. Tekan 'App Lain'.")
                 return@launch
             }
-            renderTableRows(rows)
+            xlsxSheets = sheets
+            activeSheetIndex = 0
+            binding.viewerFileMeta.text =
+                "Excel Viewer · ${sheets.size} Sheet · ${FileActionsHelper.formatSize(currentFile.sizeBytes)}"
+            renderSheetTabs()
+            selectExcelSheet(0)
         }
+    }
+
+    private fun renderSheetTabs() {
+        val bar = binding.viewerSheetTabs
+        bar.removeAllViews()
+        if (xlsxSheets.isEmpty()) {
+            binding.viewerSheetTabsScroll.visibility = View.GONE
+            return
+        }
+        binding.viewerSheetTabsScroll.visibility = View.VISIBLE
+        val density = resources.displayMetrics.density
+        fun dp(v: Int): Int = (v * density).toInt()
+
+        xlsxSheets.forEachIndexed { idx, sheet ->
+            val selected = idx == activeSheetIndex
+            val tab = TextView(this).apply {
+                text = sheet.name
+                textSize = 12.5f
+                typeface = if (selected) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                setTextColor(if (selected) Color.parseColor("#107C41") else Color.parseColor("#334155"))
+                gravity = Gravity.CENTER
+                setPadding(dp(16), dp(6), dp(16), dp(6))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(6).toFloat()
+                    setColor(if (selected) Color.WHITE else Color.parseColor("#CBD5E1"))
+                    if (selected) setStroke(dp(2), Color.parseColor("#107C41"))
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    dp(32)
+                ).apply {
+                    marginEnd = dp(6)
+                }
+                setOnClickListener { selectExcelSheet(idx) }
+            }
+            bar.addView(tab)
+        }
+    }
+
+    private fun selectExcelSheet(index: Int) {
+        val sheet = xlsxSheets.getOrNull(index) ?: return
+        activeSheetIndex = index
+        renderSheetTabs()
+        showOfficeHtml(sheet.html)
     }
 
     private fun loadCsv() {

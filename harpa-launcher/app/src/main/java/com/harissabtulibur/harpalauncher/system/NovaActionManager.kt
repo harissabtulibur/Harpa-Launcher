@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.hardware.camera2.CameraManager
 import android.location.LocationManager
+import android.net.Uri
 import android.net.wifi.WifiManager
 import android.nfc.NfcAdapter
 import android.os.Build
@@ -244,7 +245,7 @@ class NovaActionManager(
 
     private fun toggleAutoRotation() {
         if (Settings.System.canWrite(context)) {
-            runCatching {
+            val ok = runCatching {
                 val current = Settings.System.getInt(
                     context.contentResolver,
                     Settings.System.ACCELEROMETER_ROTATION,
@@ -257,16 +258,45 @@ class NovaActionManager(
                     next
                 )
                 toast(if (next == 1) "Rotasi otomatis diaktifkan" else "Orientasi dikunci (Potret)")
-            }.onFailure {
-                toast("Gagal mengubah orientasi layar.")
-            }
-        } else {
-            toast("Izinkan ubah setelan sistem atau atur rotasi di Tampilan.")
+                true
+            }.getOrDefault(false)
+            if (ok) return
+        }
+
+        // Request WRITE_SETTINGS so HUD System can toggle auto-rotation directly with 1 tap
+        val openedPermission = runCatching {
+            val intent = Intent(
+                Settings.ACTION_MANAGE_WRITE_SETTINGS,
+                Uri.parse("package:${context.packageName}")
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+            toast("Izinkan 'Ubah setelan sistem' untuk toggle rotasi otomatis.")
+            true
+        }.getOrDefault(false)
+        if (openedPermission) return
+
+        // Direct Auto-Rotate Settings (Android 12+) fallback
+        val openedRotateSettings = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             runCatching {
-                context.startActivity(
-                    Intent(Settings.ACTION_DISPLAY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                )
-            }
+                val intent = Intent("android.settings.AUTO_ROTATE_SETTINGS")
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(intent)
+                toast("Atur rotasi otomatis di Pengaturan.")
+                true
+            }.getOrDefault(false)
+        } else {
+            false
+        }
+        if (openedRotateSettings) return
+
+        // Legacy Display Settings fallback
+        runCatching {
+            context.startActivity(
+                Intent(Settings.ACTION_DISPLAY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+            toast("Buka menu Rotasi otomatis di Pengaturan Tampilan.")
+        }.onFailure {
+            toast("Tidak dapat membuka pengaturan orientasi layar.")
         }
     }
 

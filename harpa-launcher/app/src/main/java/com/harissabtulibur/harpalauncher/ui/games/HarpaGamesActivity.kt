@@ -6,6 +6,8 @@ import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -13,6 +15,7 @@ import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -50,6 +53,14 @@ class HarpaGamesActivity : AppCompatActivity() {
     private var currentPalette: ThemeManager.ThemePalette = ThemeManager.getPalette("blue")
     private var displayedPoints: Long = -1L
     private var pointsAnimator: ValueAnimator? = null
+    private var rentalStatusTv: TextView? = null
+    private val rentalHandler = Handler(Looper.getMainLooper())
+    private val rentalTickRunnable = object : Runnable {
+        override fun run() {
+            processRentalTick()
+            rentalHandler.postDelayed(this, 10_000L)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -76,12 +87,90 @@ class HarpaGamesActivity : AppCompatActivity() {
 
         binding.btnGamesBack.setOnClickListener { handleBackAction() }
         binding.btnGamesHome.setOnClickListener { confirmReturnHome() }
+        binding.btnGamesSound.setOnClickListener {
+            HarpaGameAudio.toggleMute(this)
+            updateSoundButton()
+        }
+        updateSoundButton()
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() = handleBackAction()
         })
 
         updatePointsBadge()
         renderMenu()
+    }
+
+    private fun updateSoundButton() {
+        val muted = HarpaGameAudio.isMuted(this)
+        binding.btnGamesSound.text = if (muted) "🔇" else "🔊"
+    }
+
+    override fun onResume() {
+        super.onResume()
+        processRentalTick()
+        rentalHandler.removeCallbacks(rentalTickRunnable)
+        rentalHandler.postDelayed(rentalTickRunnable, 10_000L)
+        if (activeGameId != null) {
+            HarpaGameAudio.resumeBgm(this)
+        }
+    }
+
+    override fun onPause() {
+        rentalHandler.removeCallbacks(rentalTickRunnable)
+        HarpaGameAudio.pauseBgm()
+        super.onPause()
+    }
+
+    private fun processRentalTick() {
+        val result = HarpaGamesStore.tickRental(this)
+        if (result.deducted > 0L) {
+            updatePointsBadge()
+        }
+        updateRentalStatusLabel(result.active, result.remainingMs)
+        result.endedReason?.let { reason ->
+            Toast.makeText(this, reason, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun updateRentalStatusLabel(active: Boolean, remainingMs: Long) {
+        val tv = rentalStatusTv ?: return
+        if (active) {
+            tv.visibility = View.VISIBLE
+            tv.text = "Aktif • sisa ${HarpaGamesStore.formatDuration(remainingMs)} (-12 hpoint/menit)"
+            tv.setTextColor(Color.parseColor("#34D399"))
+        } else {
+            tv.visibility = View.GONE
+        }
+    }
+
+    private fun handleRentalClick() {
+        if (HarpaGamesStore.isRentalActive(this)) {
+            val rem = HarpaGamesStore.formatDuration(HarpaGamesStore.getRentalRemainingMs(this))
+            AlertDialog.Builder(this)
+                .setTitle("Sewa Games Aktif")
+                .setMessage("Sisa waktu sewa: $rem\nTarif berjalan: 12 hpoint per menit.\n\nIngin menghentikan sewa sekarang?")
+                .setPositiveButton("Hentikan Sewa") { _, _ ->
+                    HarpaGamesStore.stopRental(this)
+                    updateRentalStatusLabel(false, 0L)
+                    Toast.makeText(this, "Sewa games dihentikan.", Toast.LENGTH_SHORT).show()
+                }
+                .setNegativeButton("Lanjutkan", null)
+                .show()
+        } else {
+            AlertDialog.Builder(this)
+                .setTitle("Sewa Games")
+                .setMessage("Mulai sewa games 8.640 hpoint / 12 jam?\n\nSaldo akan otomatis berkurang 12 hpoint setiap menit selama masa sewa aktif.")
+                .setPositiveButton("Mulai Sewa") { _, _ ->
+                    if (HarpaGamesStore.startRental(this)) {
+                        updateRentalStatusLabel(true, HarpaGamesStore.RENTAL_DURATION_MS)
+                        Toast.makeText(this, "Sewa games aktif! (-12 hpoint/menit)", Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(this, "Saldo hpoint tidak cukup untuk mulai sewa.", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                .setNegativeButton("Batal", null)
+                .show()
+        }
     }
 
     private fun handleBackAction() {
@@ -154,8 +243,10 @@ class HarpaGamesActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        rentalHandler.removeCallbacks(rentalTickRunnable)
         pointsAnimator?.cancel()
         pointsAnimator = null
+        HarpaGameAudio.stopBgm()
         super.onDestroy()
     }
 
@@ -165,6 +256,11 @@ class HarpaGamesActivity : AppCompatActivity() {
         binding.gamesTopBar.setBackgroundColor(p.surface)
         binding.gamesTitleText.setTextColor(p.textPrimary)
         binding.btnGamesBack.imageTintList = ColorStateList.valueOf(p.iconTint)
+        binding.btnGamesSound.background = GradientDrawable().apply {
+            cornerRadius = dp(12).toFloat()
+            setColor(p.cardBg)
+            setStroke(dp(1), accentColorInt)
+        }
         binding.gamesPointsBadge.background = GradientDrawable().apply {
             cornerRadius = dp(12).toFloat()
             setColor(p.cardBg)
@@ -250,6 +346,43 @@ class HarpaGamesActivity : AppCompatActivity() {
             card.addView(playBadge)
             container.addView(card)
         }
+
+        // Plain text-only item below Dice Betting: "sewa games 8640 hpoint/12 jam"
+        val rentalTv = TextView(this).apply {
+            text = "sewa games 8640 hpoint/12 jam"
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setTextColor(p.textSecondary)
+            setPadding(dp(8), dp(14), dp(8), dp(4))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { handleRentalClick() }
+        }
+        container.addView(
+            rentalTv,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(4) }
+        )
+        val statusTv = TextView(this).apply {
+            textSize = 11.5f
+            gravity = Gravity.CENTER
+            setPadding(dp(8), 0, dp(8), dp(12))
+            visibility = View.GONE
+        }
+        rentalStatusTv = statusTv
+        container.addView(
+            statusTv,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        )
+        updateRentalStatusLabel(
+            HarpaGamesStore.isRentalActive(this),
+            HarpaGamesStore.getRentalRemainingMs(this)
+        )
     }
 
     private fun openGame(entry: GameEntry) {
@@ -261,10 +394,7 @@ class HarpaGamesActivity : AppCompatActivity() {
 
         val accent = Color.parseColor(entry.color)
         val gameView: View = when (entry.id) {
-            "pinball" -> PinballGameView(this, accent) { delta ->
-                HarpaGamesStore.addPoints(this, delta)
-                updatePointsBadge()
-            }
+            "pinball" -> buildPinballWithPopup(accent)
             "chess" -> ChessGameView(this, accent) { updatePointsBadge() }
             "ludo" -> LudoGameView(this, accent)
             "slot" -> ClassicSlotGameView(this, accent) { updatePointsBadge() }
@@ -278,10 +408,126 @@ class HarpaGamesActivity : AppCompatActivity() {
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
         )
+        HarpaGameAudio.startBgm(this, entry.id)
+    }
+
+    private fun buildPinballWithPopup(accent: Int): View {
+        val wrapper = FrameLayout(this)
+        val overlay = FrameLayout(this).apply {
+            setBackgroundColor(Color.argb(175, 2, 6, 23))
+            visibility = View.GONE
+            isClickable = true
+            isFocusable = true
+        }
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(24), dp(22), dp(24), dp(20))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(20).toFloat()
+                setColor(Color.parseColor("#0F172A"))
+                setStroke(dp(2), Color.parseColor("#38BDF8"))
+            }
+        }
+        val titleTv = TextView(this).apply {
+            text = "💥 WAKTU HABIS!"
+            textSize = 20f
+            gravity = Gravity.CENTER
+            setTextColor(Color.parseColor("#FDE047"))
+            paint.isFakeBoldText = true
+        }
+        val subTv = TextView(this).apply {
+            text = "Bola meledak — total hpoint ronde ini:"
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setTextColor(Color.parseColor("#CBD5E1"))
+            setPadding(0, dp(8), 0, dp(8))
+        }
+        val amountTv = TextView(this).apply {
+            text = "+0 hpoint"
+            textSize = 24f
+            gravity = Gravity.CENTER
+            setTextColor(Color.parseColor("#34D399"))
+            paint.isFakeBoldText = true
+            setPadding(0, 0, 0, dp(16))
+        }
+        var pinballRef: PinballGameView? = null
+        val okBtn = TextView(this).apply {
+            text = "OKE, LANJUTKAN"
+            textSize = 14.5f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            paint.isFakeBoldText = true
+            setPadding(dp(22), dp(13), dp(22), dp(13))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(14).toFloat()
+                setColor(accent)
+            }
+            setOnClickListener {
+                overlay.visibility = View.GONE
+                pinballRef?.resetRound()
+            }
+        }
+        card.addView(titleTv)
+        card.addView(subTv)
+        card.addView(amountTv)
+        card.addView(
+            okBtn,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        )
+        overlay.addView(
+            card,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER
+            ).apply {
+                leftMargin = dp(24)
+                rightMargin = dp(24)
+            }
+        )
+
+        val pinball = PinballGameView(
+            context = this,
+            accentColor = accent,
+            onPointsEarned = { delta ->
+                HarpaGamesStore.addPoints(this, delta)
+                updatePointsBadge()
+            },
+            onRoundFinished = { roundScore ->
+                runOnUiThread {
+                    amountTv.text = "+${HarpaGamesStore.formatHpoint(roundScore)}"
+                    overlay.visibility = View.VISIBLE
+                    overlay.alpha = 0f
+                    overlay.animate().alpha(1f).setDuration(220L).start()
+                }
+            }
+        )
+        pinballRef = pinball
+
+        wrapper.addView(
+            pinball,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
+        wrapper.addView(
+            overlay,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
+        return wrapper
     }
 
     private fun showMenu() {
         activeGameId = null
+        HarpaGameAudio.stopBgm()
         binding.gamesTitleText.text = "Harpa Games"
         binding.gamesPlayContainer.removeAllViews()
         binding.gamesPlayContainer.visibility = View.GONE

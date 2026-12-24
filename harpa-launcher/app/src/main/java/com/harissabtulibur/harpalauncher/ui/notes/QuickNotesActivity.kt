@@ -9,6 +9,8 @@ import android.text.TextWatcher
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.TextView
 import android.widget.Toast
@@ -66,6 +68,7 @@ class QuickNotesActivity : AppCompatActivity() {
 
         adapter = NotesGridAdapter(
             onNoteClick = { note -> openEditor(note) },
+            onNoteLongClick = { note -> showRenameNoteDialog(note) },
             onDeleteClick = { note -> confirmDelete(note) }
         )
         binding.notesGridRecycler.layoutManager = GridLayoutManager(this, 2)
@@ -86,6 +89,23 @@ class QuickNotesActivity : AppCompatActivity() {
         }
         binding.btnEditorSave.setOnClickListener {
             saveCurrentNoteIfNeeded(silent = false, allowWhenStopping = false)
+        }
+        binding.notesTabChip.setOnLongClickListener {
+            if (inEditorMode && editingNoteId > 0L) {
+                val curTitle = binding.editorTitleInput.text?.toString().orEmpty().ifBlank { "Catatan" }
+                val curContent = binding.editorContentInput.text?.toString().orEmpty()
+                showRenameNoteDialog(
+                    QuickNoteEntity(
+                        id = editingNoteId,
+                        title = curTitle,
+                        content = curContent,
+                        updatedAt = System.currentTimeMillis()
+                    )
+                )
+                true
+            } else {
+                false
+            }
         }
         binding.btnEditorDelete.setOnClickListener {
             if (editingNoteId > 0L) {
@@ -292,6 +312,11 @@ class QuickNotesActivity : AppCompatActivity() {
         return firstWord.ifBlank { "Catatan" }
     }
 
+    private fun formatNoteFileName(rawTitle: String): String {
+        val clean = rawTitle.trim().ifBlank { "Catatan" }
+        return if (HAS_EXT_REGEX.matches(clean)) clean else "$clean.txt"
+    }
+
     private fun updateEditorMeta() {
         val rawTitle = binding.editorTitleInput.text?.toString().orEmpty()
         val content = binding.editorContentInput.text?.toString().orEmpty()
@@ -300,7 +325,7 @@ class QuickNotesActivity : AppCompatActivity() {
         } else {
             "Catatan"
         }
-        val safeTab = if (displayTitle.endsWith(".txt", true)) displayTitle else "$displayTitle.txt"
+        val safeTab = formatNoteFileName(displayTitle)
         binding.editorTabLabel.text = if (isDirty) "$safeTab *" else safeTab
 
         val lineCount = content.count { it == '\n' } + 1
@@ -355,7 +380,7 @@ class QuickNotesActivity : AppCompatActivity() {
                     if (!silent) {
                         Toast.makeText(
                             this@QuickNotesActivity,
-                            "Tersimpan sebagai $finalTitle.txt",
+                            "Tersimpan sebagai ${formatNoteFileName(finalTitle)}",
                             Toast.LENGTH_SHORT
                         ).show()
                     }
@@ -366,10 +391,74 @@ class QuickNotesActivity : AppCompatActivity() {
         }
     }
 
+    private fun showRenameNoteDialog(note: QuickNoteEntity) {
+        val currentFileName = formatNoteFileName(note.title)
+        val density = resources.displayMetrics.density
+        val padH = (20 * density).toInt()
+        val padV = (12 * density).toInt()
+
+        val container = FrameLayout(this).apply {
+            setPadding(padH, padV, padH, (4 * density).toInt())
+        }
+        val input = EditText(this).apply {
+            setText(currentFileName)
+            hint = "Contoh: catatan.txt, tugas.md, data.json"
+            isSingleLine = true
+            setSelection(0, currentFileName.lastIndexOf('.').takeIf { it > 0 } ?: currentFileName.length)
+        }
+        container.addView(
+            input,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT
+            )
+        )
+
+        AlertDialog.Builder(this)
+            .setTitle("Rename File")
+            .setMessage("Ubah nama file beserta ekstensinya secara manual (contoh: .txt → .md, .log, .json, dll).")
+            .setView(container)
+            .setPositiveButton("Simpan") { _, _ ->
+                val newName = input.text?.toString()?.trim().orEmpty()
+                if (newName.isEmpty()) {
+                    Toast.makeText(this, "Nama file tidak boleh kosong.", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                if (newName.contains('/') || newName.contains('\\') || newName == "." || newName == "..") {
+                    Toast.makeText(this, "Nama file mengandung karakter tidak valid.", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                val updatedNote = note.copy(
+                    title = newName,
+                    updatedAt = System.currentTimeMillis()
+                )
+                app.applicationScope.launch {
+                    saveMutex.withLock {
+                        noteDao.upsert(updatedNote)
+                    }
+                    withContext(Dispatchers.Main) {
+                        if (editingNoteId == note.id) {
+                            suppressWatcher = true
+                            binding.editorTitleInput.setText(newName)
+                            suppressWatcher = false
+                            updateEditorMeta()
+                        }
+                        Toast.makeText(
+                            this@QuickNotesActivity,
+                            "Berhasil diubah ke $newName",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+            }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
     private fun confirmDelete(note: QuickNoteEntity) {
         AlertDialog.Builder(this)
             .setTitle("Hapus Catatan")
-            .setMessage("Hapus '${note.title}'?")
+            .setMessage("Hapus '${formatNoteFileName(note.title)}'?")
             .setPositiveButton("Hapus") { _, _ ->
                 app.applicationScope.launch {
                     saveMutex.withLock {
@@ -386,6 +475,7 @@ class QuickNotesActivity : AppCompatActivity() {
 
     private class NotesGridAdapter(
         private val onNoteClick: (QuickNoteEntity) -> Unit,
+        private val onNoteLongClick: (QuickNoteEntity) -> Unit,
         private val onDeleteClick: (QuickNoteEntity) -> Unit
     ) : RecyclerView.Adapter<NotesGridAdapter.NoteVH>() {
 
@@ -420,7 +510,8 @@ class QuickNotesActivity : AppCompatActivity() {
                 strokeDp = 1f,
                 density = density
             )
-            holder.title.text = note.title
+            val displayTitle = note.title.trim().ifBlank { "Catatan" }
+            holder.title.text = if (HAS_EXT_REGEX.matches(displayTitle)) displayTitle else "$displayTitle.txt"
             holder.title.setTextColor(if (palette.isLight) palette.iconTint else palette.primary)
             val words = note.content.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
             holder.preview.text = when {
@@ -432,6 +523,10 @@ class QuickNotesActivity : AppCompatActivity() {
             holder.date.text = dateFmt.format(Date(note.updatedAt))
             holder.date.setTextColor(palette.textSecondary)
             holder.itemView.setOnClickListener { onNoteClick(note) }
+            holder.itemView.setOnLongClickListener {
+                onNoteLongClick(note)
+                true
+            }
             holder.deleteBtn.setOnClickListener { onDeleteClick(note) }
         }
 
@@ -448,5 +543,6 @@ class QuickNotesActivity : AppCompatActivity() {
 
     companion object {
         private const val AUTO_SAVE_DELAY_MS = 600L
+        private val HAS_EXT_REGEX = Regex("^.+\\.[A-Za-z0-9]{1,10}$")
     }
 }

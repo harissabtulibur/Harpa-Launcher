@@ -110,11 +110,11 @@ class ClassicSlotGameView(
         root.addView(title)
 
         bannerTv = TextView(context).apply {
-            text = "8+ simbol sama menang • 4+ ⚡ = 10 Free Spins"
-            textSize = 12f
+            text = "Bet dulu untuk SPIN • 4+ ⚡ = 10 Free Spins"
+            textSize = 12.5f
             setTextColor(Color.parseColor("#CBD5E1"))
             gravity = Gravity.CENTER
-            setPadding(14, 8, 14, 8)
+            setPadding(14, 9, 14, 9)
             background = GradientDrawable().apply {
                 cornerRadius = 14f
                 setColor(Color.parseColor("#1E1B4B"))
@@ -193,10 +193,10 @@ class ClassicSlotGameView(
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
         }
-        spinBtn = makeActionChip(context, "SPIN", accentColor) {
+        spinBtn = makeActionChip(context, "🎰 SPIN", accentColor, textSizeSp = 15.5f, padV = 30) {
             if (!spinning) startSpin(forceScatter = false)
         }
-        buyBtn = makeActionChip(context, "BELI SCATTER", Color.parseColor("#D97706")) {
+        buyBtn = makeActionChip(context, "BELI SCATTER", Color.parseColor("#D97706"), textSizeSp = 13.5f, padV = 30) {
             if (!spinning && freeSpinsLeft == 0) buyScatter()
         }
         mainRow.addView(spinBtn)
@@ -204,7 +204,7 @@ class ClassicSlotGameView(
         root.addView(
             mainRow,
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = 10
+                topMargin = 12
             }
         )
         updateBuyButtonLabel()
@@ -214,7 +214,7 @@ class ClassicSlotGameView(
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
         }
-        autoBtn = makeActionChip(context, "AUTO: OFF", Color.parseColor("#334155")) {
+        autoBtn = makeActionChip(context, "AUTO: OFF", Color.parseColor("#334155"), textSizeSp = 13.5f, padV = 24) {
             if (autoSpinsLeft > 0) {
                 autoSpinsLeft = 0
                 autoOptionIdx = 0
@@ -228,11 +228,11 @@ class ClassicSlotGameView(
                 }
             }
         }
-        fastBtn = makeActionChip(context, "CEPAT: OFF", Color.parseColor("#334155")) {
+        fastBtn = makeActionChip(context, "CEPAT: OFF", Color.parseColor("#334155"), textSizeSp = 13.5f, padV = 24) {
             fastSpin = !fastSpin
             fastBtn.text = if (fastSpin) "CEPAT: ON ⚡" else "CEPAT: OFF"
             fastBtn.background = GradientDrawable().apply {
-                cornerRadius = 18f
+                cornerRadius = 20f
                 setColor(if (fastSpin) Color.parseColor("#0284C7") else Color.parseColor("#334155"))
             }
         }
@@ -241,7 +241,7 @@ class ClassicSlotGameView(
         root.addView(
             subRow,
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = 8
+                topMargin = 10
             }
         )
 
@@ -461,6 +461,7 @@ class ClassicSlotGameView(
                     grid[r][c] = target[r][c]
                 }
                 refreshGridVisuals()
+                HarpaGameAudio.playSfx(context, "slot_drop")
                 rowView.translationY = -46f
                 rowView.alpha = 0.2f
                 rowView.animate().cancel()
@@ -538,6 +539,7 @@ class ClassicSlotGameView(
         // Floating 3-second win popup for EVERY win (single, multiplier, scatter, or free-spin total)
         when {
             triggeredBaseFree -> {
+                HarpaGameAudio.playSfx(context, "scatter")
                 bannerTv.text = "⚡ SCATTER x$scatterCount! Fixed 10 Free Spins dimulai!"
                 statusTv.setTextColor(Color.parseColor("#FDE047"))
                 statusTv.text = "⚡ 10 FREE SPINS • +${HarpaGamesStore.formatHpoint(finalWin)}"
@@ -548,6 +550,7 @@ class ClassicSlotGameView(
                 )
             }
             triggeredRetrigger -> {
+                HarpaGameAudio.playSfx(context, "scatter")
                 bannerTv.text = "⚡ +3 FREE SPIN! Tersisa: $freeSpinsLeft spin"
                 statusTv.setTextColor(Color.parseColor("#FDE047"))
                 statusTv.text = "Retrigger +3 Free Spin! +${HarpaGamesStore.formatHpoint(finalWin)}"
@@ -558,6 +561,7 @@ class ClassicSlotGameView(
                 )
             }
             wasFree && freeSpinsLeft == 0 -> {
+                HarpaGameAudio.playSfx(context, if (freeSpinTotalWin > 0L) "slot_win" else "lose")
                 bannerTv.text = "🎉 Free Spin selesai! Total: ${HarpaGamesStore.formatHpoint(freeSpinTotalWin)}"
                 statusTv.setTextColor(Color.parseColor("#FDE047"))
                 statusTv.text = "Kembali ke putaran normal"
@@ -571,6 +575,7 @@ class ClassicSlotGameView(
                 freeSpinTotalWin = 0L
             }
             finalWin > 0L -> {
+                HarpaGameAudio.playSfx(context, "slot_win")
                 val popupTitle = when {
                     currentMultiplier >= 5L -> "🔥 MEGA MULTIPLIER ${currentMultiplier}x!"
                     currentMultiplier > 1L -> "✨ MENANG ${currentMultiplier}x!"
@@ -581,7 +586,7 @@ class ClassicSlotGameView(
                 bannerTv.text = if (freeSpinsLeft > 0) {
                     "⚡ FREE SPIN ($freeSpinsLeft sisa) • Total: ${HarpaGamesStore.formatNumber(freeSpinTotalWin)}"
                 } else {
-                    "8+ simbol cocok! Multiplier: ${currentMultiplier}x"
+                    "Bet dulu untuk SPIN • Multiplier: ${currentMultiplier}x"
                 }
                 statusTv.setTextColor(Color.parseColor("#34D399"))
                 statusTv.text = "Menang! +${HarpaGamesStore.formatHpoint(finalWin)}"
@@ -591,7 +596,7 @@ class ClassicSlotGameView(
                 bannerTv.text = if (freeSpinsLeft > 0) {
                     "⚡ FREE SPIN ($freeSpinsLeft sisa) • Total: ${HarpaGamesStore.formatNumber(freeSpinTotalWin)}"
                 } else {
-                    "8+ simbol sama menang • 4+ ⚡ = 10 Free Spins"
+                    "Bet dulu untuk SPIN • 4+ ⚡ = 10 Free Spins"
                 }
                 statusTv.setTextColor(if (wasFree) Color.parseColor("#CBD5E1") else Color.parseColor("#F87171"))
                 statusTv.text = if (wasFree) "Lanjut Free Spin..." else "Belum kena (-${HarpaGamesStore.formatHpoint(selectedBet)})"
@@ -768,14 +773,16 @@ class SpacemanGameView(
     context: Context,
     private val accentColor: Int,
     private val onBalanceChanged: () -> Unit
-) : LinearLayout(context) {
+) : FrameLayout(context) {
 
     private var selectedBet = DEFAULT_BET
+    private var totalStakePlaced = 0L
     private var activeStake = 0L
     private var betPlacedThisRound = false
     private var halfCashedOut = false
     private var fullCashedOut = false
     private var securedWin = 0L
+    private var awaitingResultAck = false
 
     private var multiplier = 1.00
     private var crashAt = 2.00
@@ -790,20 +797,30 @@ class SpacemanGameView(
 
     private lateinit var chartView: SpacemanChartView
     private lateinit var statusTv: TextView
+    private lateinit var betNominalTv: TextView
     private lateinit var primaryBtn: TextView
     private lateinit var cashoutHalfBtn: TextView
     private lateinit var historyContainer: LinearLayout
     private lateinit var trendTv: TextView
+
+    // Centered floating result popup (gates 4s timer reset until user taps OKE, LANJUTKAN)
+    private lateinit var resultOverlay: FrameLayout
+    private lateinit var resultTitleTv: TextView
+    private lateinit var resultDetailTv: TextView
+    private lateinit var resultAmountTv: TextView
 
     private val handler = Handler(Looper.getMainLooper())
     private val flightRunnable: Runnable
     private val countdownRunnable: Runnable
 
     init {
-        orientation = VERTICAL
-        gravity = Gravity.CENTER_HORIZONTAL
         setBackgroundColor(Color.parseColor("#0B1120"))
-        setPadding(18, 12, 18, 14)
+
+        val root = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(18, 12, 18, 14)
+        }
 
         val title = TextView(context).apply {
             text = "🚀 SPACEMAN (1.20x – 120.00x)"
@@ -812,40 +829,61 @@ class SpacemanGameView(
             gravity = Gravity.CENTER
             paint.isFakeBoldText = true
         }
-        addView(title)
+        root.addView(title)
 
         // Full-screen weighted chart filling available height like Pinball!
         chartView = SpacemanChartView(context)
-        addView(
+        root.addView(
             chartView,
-            LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f).apply {
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply {
                 topMargin = 10
             }
         )
 
         statusTv = TextView(context).apply {
             text = "Pasang bet dalam 4 detik, atau tonton ronde otomatis!"
-            textSize = 12f
+            textSize = 12.5f
             setTextColor(Color.parseColor("#CBD5E1"))
             gravity = Gravity.CENTER
             setPadding(0, 8, 0, 6)
         }
-        addView(statusTv)
+        root.addView(statusTv)
 
-        addView(buildBetRow(context, accentColor) {
+        betNominalTv = TextView(context).apply {
+            text = "NOMINAL BET: ${HarpaGamesStore.formatHpoint(selectedBet)}"
+            textSize = 15.5f
+            setTextColor(Color.parseColor("#FDE047"))
+            gravity = Gravity.CENTER
+            paint.isFakeBoldText = true
+            setPadding(18, 10, 18, 10)
+            background = GradientDrawable().apply {
+                cornerRadius = 16f
+                setColor(Color.parseColor("#1E293B"))
+                setStroke(2, Color.parseColor("#FBBF24"))
+            }
+        }
+        root.addView(
+            betNominalTv,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = 8
+            }
+        )
+
+        root.addView(buildBetRow(context, accentColor) {
             if (phase == "WAITING" && !betPlacedThisRound) {
                 selectedBet = it
+                updateBetNominalDisplay()
             }
         })
 
         val btnRow = LinearLayout(context).apply {
-            orientation = HORIZONTAL
+            orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
         }
-        cashoutHalfBtn = makeActionChip(context, "CASH OUT 50%", Color.parseColor("#F59E0B")) {
+        cashoutHalfBtn = makeActionChip(context, "CASH OUT 50%", Color.parseColor("#F59E0B"), textSizeSp = 14.5f, padV = 30) {
             cashOutHalf()
         }
-        primaryBtn = makeActionChip(context, "PASANG BET", accentColor) {
+        primaryBtn = makeActionChip(context, "PASANG BET", accentColor, textSizeSp = 14.5f, padV = 30) {
             when {
                 phase == "WAITING" && !betPlacedThisRound -> placeBet()
                 phase == "FLYING" && betPlacedThisRound && !fullCashedOut -> cashOutFull()
@@ -853,9 +891,9 @@ class SpacemanGameView(
         }
         btnRow.addView(cashoutHalfBtn)
         btnRow.addView(primaryBtn)
-        addView(
+        root.addView(
             btnRow,
-            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                 topMargin = 10
             }
         )
@@ -867,12 +905,12 @@ class SpacemanGameView(
             setTextColor(Color.parseColor("#94A3B8"))
             setPadding(4, 10, 4, 4)
         }
-        addView(histLabel, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        root.addView(histLabel, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
 
         historyContainer = LinearLayout(context).apply {
-            orientation = VERTICAL
+            orientation = LinearLayout.VERTICAL
         }
-        addView(historyContainer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        root.addView(historyContainer, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
 
         trendTv = TextView(context).apply {
             text = "Analisis: belum ada riwayat ronde."
@@ -880,7 +918,74 @@ class SpacemanGameView(
             setTextColor(Color.parseColor("#38BDF8"))
             setPadding(4, 4, 4, 2)
         }
-        addView(trendTv, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        root.addView(trendTv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+
+        addView(root, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+
+        // Floating Result Popup Overlay
+        resultOverlay = FrameLayout(context).apply {
+            setBackgroundColor(Color.argb(170, 2, 6, 23))
+            visibility = View.GONE
+            isClickable = true
+            isFocusable = true
+        }
+        val popupCard = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(48, 38, 48, 36)
+            background = GradientDrawable().apply {
+                cornerRadius = 28f
+                setColor(Color.parseColor("#111827"))
+                setStroke(5, Color.parseColor("#38BDF8"))
+            }
+        }
+        resultTitleTv = TextView(context).apply {
+            textSize = 22f
+            gravity = Gravity.CENTER
+            paint.isFakeBoldText = true
+            setTextColor(Color.WHITE)
+        }
+        resultDetailTv = TextView(context).apply {
+            textSize = 14f
+            gravity = Gravity.CENTER
+            setTextColor(Color.parseColor("#CBD5E1"))
+            setPadding(0, 10, 0, 10)
+        }
+        resultAmountTv = TextView(context).apply {
+            textSize = 24f
+            gravity = Gravity.CENTER
+            paint.isFakeBoldText = true
+            setPadding(0, 0, 0, 20)
+        }
+        val okBtn = TextView(context).apply {
+            text = "OKE, LANJUTKAN"
+            textSize = 15f
+            gravity = Gravity.CENTER
+            paint.isFakeBoldText = true
+            setTextColor(Color.WHITE)
+            setPadding(44, 24, 44, 24)
+            background = GradientDrawable().apply {
+                cornerRadius = 20f
+                setColor(accentColor)
+            }
+            setOnClickListener {
+                resultOverlay.visibility = View.GONE
+                awaitingResultAck = false
+                if (isAttachedToWindow) startWaitingRound()
+            }
+        }
+        popupCard.addView(resultTitleTv)
+        popupCard.addView(resultDetailTv)
+        popupCard.addView(resultAmountTv)
+        popupCard.addView(okBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        resultOverlay.addView(
+            popupCard,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER).apply {
+                leftMargin = 48
+                rightMargin = 48
+            }
+        )
+        addView(resultOverlay, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
 
         countdownRunnable = object : Runnable {
             override fun run() {
@@ -961,14 +1066,37 @@ class SpacemanGameView(
         return clamped
     }
 
+    private fun updateBetNominalDisplay() {
+        if (betPlacedThisRound) {
+            betNominalTv.text = "BET MASUK: ${HarpaGamesStore.formatHpoint(totalStakePlaced)}"
+            betNominalTv.setTextColor(Color.parseColor("#34D399"))
+            betNominalTv.background = GradientDrawable().apply {
+                cornerRadius = 16f
+                setColor(Color.parseColor("#064E3B"))
+                setStroke(2, Color.parseColor("#34D399"))
+            }
+        } else {
+            betNominalTv.text = "NOMINAL BET: ${HarpaGamesStore.formatHpoint(selectedBet)}"
+            betNominalTv.setTextColor(Color.parseColor("#FDE047"))
+            betNominalTv.background = GradientDrawable().apply {
+                cornerRadius = 16f
+                setColor(Color.parseColor("#1E293B"))
+                setStroke(2, Color.parseColor("#FBBF24"))
+            }
+        }
+    }
+
     private fun startWaitingRound() {
         handler.removeCallbacks(flightRunnable)
         handler.removeCallbacks(countdownRunnable)
+        resultOverlay.visibility = View.GONE
+        awaitingResultAck = false
         phase = "WAITING"
         countdownSec = 4
         multiplier = 1.00
         flightTicks = 0
         betPlacedThisRound = false
+        totalStakePlaced = 0L
         activeStake = 0L
         halfCashedOut = false
         fullCashedOut = false
@@ -980,12 +1108,13 @@ class SpacemanGameView(
         chartView.invalidate()
         statusTv.setTextColor(Color.parseColor("#CBD5E1"))
         statusTv.text = "Waktu 4 detik — pasang bet sekarang!"
+        updateBetNominalDisplay()
         updateButtons()
         handler.post(countdownRunnable)
     }
 
     private fun placeBet() {
-        if (phase != "WAITING" || betPlacedThisRound) return
+        if (phase != "WAITING" || betPlacedThisRound || awaitingResultAck) return
         if (!HarpaGamesStore.spendPoints(context, selectedBet)) {
             statusTv.setTextColor(Color.parseColor("#F87171"))
             statusTv.text = "${HarpaGamesStore.CURRENCY} tidak cukup! Main Pinball dulu."
@@ -993,9 +1122,12 @@ class SpacemanGameView(
         }
         onBalanceChanged()
         betPlacedThisRound = true
+        totalStakePlaced = selectedBet
         activeStake = selectedBet
         statusTv.setTextColor(Color.parseColor("#34D399"))
         statusTv.text = "Bet ${HarpaGamesStore.formatHpoint(activeStake)} masuk! Siap terbang..."
+        HarpaGameAudio.playSfx(context, "click")
+        updateBetNominalDisplay()
         updateButtons()
     }
 
@@ -1014,6 +1146,7 @@ class SpacemanGameView(
         } else {
             "Mode pantau (tidak masuk bet) — tunggu ronde berikutnya!"
         }
+        HarpaGameAudio.playSfx(context, "rocket_launch")
         updateButtons()
         handler.post(flightRunnable)
     }
@@ -1026,6 +1159,7 @@ class SpacemanGameView(
         val won = (halfStake * multiplier).toLong().coerceAtLeast(1L)
         securedWin += won
         HarpaGamesStore.addPoints(context, won)
+        HarpaGameAudio.playSfx(context, "cashout")
         onBalanceChanged()
         statusTv.setTextColor(Color.parseColor("#FDE047"))
         statusTv.text = "Cash Out 50% di ${String.format(Locale.US, "%.2fx", multiplier)} (+${HarpaGamesStore.formatHpoint(won)})"
@@ -1039,10 +1173,23 @@ class SpacemanGameView(
         securedWin += won
         activeStake = 0L
         HarpaGamesStore.addPoints(context, won)
+        HarpaGameAudio.playSfx(context, "cashout")
         onBalanceChanged()
         statusTv.setTextColor(Color.parseColor("#34D399"))
         statusTv.text = "Cash Out 100% di ${String.format(Locale.US, "%.2fx", multiplier)}! Total: +${HarpaGamesStore.formatHpoint(securedWin)}"
         updateButtons()
+    }
+
+    private fun showResultPopup(title: String, detail: String, amountText: String, accent: Int) {
+        awaitingResultAck = true
+        resultTitleTv.text = title
+        resultTitleTv.setTextColor(accent)
+        resultDetailTv.text = detail
+        resultAmountTv.text = amountText
+        resultAmountTv.setTextColor(accent)
+        resultOverlay.visibility = View.VISIBLE
+        resultOverlay.alpha = 0f
+        resultOverlay.animate().alpha(1f).setDuration(200L).start()
     }
 
     private fun handleCrash(finalMult: Double) {
@@ -1050,25 +1197,53 @@ class SpacemanGameView(
         chartView.state = "CRASHED"
         chartView.multiplier = finalMult
         chartView.invalidate()
+        HarpaGameAudio.playSfx(context, "crash")
 
         history.addLast(finalMult)
         while (history.size > 30) history.removeFirst()
         renderHistory()
-
-        if (betPlacedThisRound && !fullCashedOut) {
-            if (securedWin > 0L) {
-                statusTv.setTextColor(Color.parseColor("#FBBF24"))
-                statusTv.text = "CRASH di ${String.format(Locale.US, "%.2fx", finalMult)}! Untung 50% aman: +${HarpaGamesStore.formatHpoint(securedWin)}"
-            } else {
-                statusTv.setTextColor(Color.parseColor("#F87171"))
-                statusTv.text = "CRASH di ${String.format(Locale.US, "%.2fx", finalMult)}! Bet hangus."
-            }
-        } else {
-            statusTv.setTextColor(Color.parseColor("#FDA4AF"))
-            statusTv.text = "Ronde berakhir di ${String.format(Locale.US, "%.2fx", finalMult)} — timer 4d diulang!"
-        }
         updateButtons()
-        handler.postDelayed({ if (isAttachedToWindow) startWaitingRound() }, 1800L)
+
+        val crashStr = String.format(Locale.US, "%.2fx", finalMult)
+        if (betPlacedThisRound) {
+            val netDelta = securedWin - totalStakePlaced
+            if (securedWin > 0L && netDelta >= 0L) {
+                HarpaGameAudio.playSfx(context, "win")
+                statusTv.setTextColor(Color.parseColor("#34D399"))
+                statusTv.text = "MENANG! Rocket crash di $crashStr"
+                showResultPopup(
+                    "🎉 MENANG!",
+                    "Rocket berhenti di $crashStr\nBet: ${HarpaGamesStore.formatHpoint(totalStakePlaced)}",
+                    "+${HarpaGamesStore.formatHpoint(securedWin)}",
+                    Color.parseColor("#34D399")
+                )
+            } else if (securedWin > 0L) {
+                statusTv.setTextColor(Color.parseColor("#FBBF24"))
+                statusTv.text = "Crash di $crashStr • Cashout 50% aman"
+                showResultPopup(
+                    "⚡ CASHOUT 50% AMAN",
+                    "Rocket crash di $crashStr\nKembali: ${HarpaGamesStore.formatHpoint(securedWin)}",
+                    "${HarpaGamesStore.formatHpoint(netDelta)}",
+                    Color.parseColor("#FBBF24")
+                )
+            } else {
+                HarpaGameAudio.playSfx(context, "lose")
+                statusTv.setTextColor(Color.parseColor("#F87171"))
+                statusTv.text = "CRASH di $crashStr! Bet hangus."
+                showResultPopup(
+                    "💥 KALAH!",
+                    "Rocket crash di $crashStr sebelum Cash Out\nBet: ${HarpaGamesStore.formatHpoint(totalStakePlaced)}",
+                    "-${HarpaGamesStore.formatHpoint(totalStakePlaced)}",
+                    Color.parseColor("#F87171")
+                )
+            }
+            // Timer ONLY restarts after user taps "OKE, LANJUTKAN"
+            return
+        }
+
+        statusTv.setTextColor(Color.parseColor("#FDA4AF"))
+        statusTv.text = "Ronde berakhir di $crashStr — timer 4d diulang!"
+        handler.postDelayed({ if (isAttachedToWindow && !awaitingResultAck) startWaitingRound() }, 1800L)
     }
 
     private fun updateButtons() {
@@ -1107,7 +1282,7 @@ class SpacemanGameView(
         val chunks = history.reversed().chunked(10)
         chunks.forEach { rowItems ->
             val row = LinearLayout(context).apply {
-                orientation = HORIZONTAL
+                orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.START
             }
             rowItems.forEach { mult ->
@@ -1129,7 +1304,7 @@ class SpacemanGameView(
                 }
                 row.addView(
                     tv,
-                    LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
+                    LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
                         setMargins(2, 2, 2, 2)
                     }
                 )
@@ -1138,10 +1313,10 @@ class SpacemanGameView(
             repeat(10 - rowItems.size) {
                 row.addView(
                     View(context),
-                    LayoutParams(0, 1, 1f).apply { setMargins(2, 2, 2, 2) }
+                    LinearLayout.LayoutParams(0, 1, 1f).apply { setMargins(2, 2, 2, 2) }
                 )
             }
-            historyContainer.addView(row, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+            historyContainer.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         }
         trendTv.text = when {
             cooldownRounds > 0 -> "Pola: Habis tinggi ≥10x → fase turun kecil ($cooldownRounds ronde lagi)."
@@ -1236,6 +1411,7 @@ class DiceBetGameView(
     private var rolling = false
 
     private val history = ArrayDeque<Triple<Int, Int, Int>>() // d1, d2, sum
+    private lateinit var resultBannerTv: TextView
     private lateinit var arenaView: DiceArenaView
     private lateinit var statusTv: TextView
     private lateinit var startBtn: TextView
@@ -1259,12 +1435,32 @@ class DiceBetGameView(
         }
         addView(title)
 
+        // Result banner right ABOVE the dice (hidden while rolling!)
+        resultBannerTv = TextView(context).apply {
+            text = " "
+            textSize = 18f
+            gravity = Gravity.CENTER
+            paint.isFakeBoldText = true
+            setPadding(24, 14, 24, 14)
+            visibility = View.INVISIBLE
+            background = GradientDrawable().apply {
+                cornerRadius = 18f
+                setColor(Color.parseColor("#1E293B"))
+            }
+        }
+        addView(
+            resultBannerTv,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                topMargin = 10
+            }
+        )
+
         // Full-screen weighted dice arena filling available height like Pinball!
         arenaView = DiceArenaView(context)
         addView(
             arenaView,
             LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f).apply {
-                topMargin = 10
+                topMargin = 8
             }
         )
 
@@ -1295,7 +1491,7 @@ class DiceBetGameView(
         pickRow.addView(highBtn)
         addView(pickRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
-        startBtn = makeActionChip(context, "🎲 MULAI LEMPAR", accentColor) { startRoll() }
+        startBtn = makeActionChip(context, "🎲 MULAI LEMPAR", accentColor, textSizeSp = 15f, padV = 28) { startRoll() }
         addView(
             startBtn,
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
@@ -1393,6 +1589,9 @@ class DiceBetGameView(
         }
         onBalanceChanged()
         rolling = true
+        // Hide previous WIN/LOSE banner immediately when dice start rolling!
+        resultBannerTv.visibility = View.INVISIBLE
+        HarpaGameAudio.playSfx(context, "dice_roll")
         startBtn.text = "MELEMPAR..."
         statusTv.setTextColor(Color.parseColor("#CBD5E1"))
         statusTv.text = "Dadu dilempar ke atas..."
@@ -1443,13 +1642,34 @@ class DiceBetGameView(
         }
         if (won > 0L) {
             HarpaGamesStore.addPoints(context, won)
+            HarpaGameAudio.playSfx(context, "win")
             onBalanceChanged()
+            resultBannerTv.text = "🎉 MENANG +${HarpaGamesStore.formatHpoint(won)}"
+            resultBannerTv.setTextColor(Color.parseColor("#34D399"))
+            resultBannerTv.background = GradientDrawable().apply {
+                cornerRadius = 18f
+                setColor(Color.parseColor("#064E3B"))
+                setStroke(3, Color.parseColor("#34D399"))
+            }
             statusTv.setTextColor(Color.parseColor("#34D399"))
-            statusTv.text = "🎉 [$d1]+[$d2] = $sum! Menang +${HarpaGamesStore.formatHpoint(won)}"
+            statusTv.text = "[$d1]+[$d2] = $sum! Tebakan tepat!"
         } else {
+            HarpaGameAudio.playSfx(context, "lose")
+            resultBannerTv.text = "KALAH -${HarpaGamesStore.formatHpoint(selectedBet)}"
+            resultBannerTv.setTextColor(Color.parseColor("#F87171"))
+            resultBannerTv.background = GradientDrawable().apply {
+                cornerRadius = 18f
+                setColor(Color.parseColor("#450A0A"))
+                setStroke(3, Color.parseColor("#F87171"))
+            }
             statusTv.setTextColor(Color.parseColor("#F87171"))
-            statusTv.text = "[$d1]+[$d2] = $sum — belum cocok (-${HarpaGamesStore.formatHpoint(selectedBet)})"
+            statusTv.text = "[$d1]+[$d2] = $sum — belum cocok"
         }
+        resultBannerTv.visibility = View.VISIBLE
+        resultBannerTv.scaleX = 0.84f
+        resultBannerTv.scaleY = 0.84f
+        resultBannerTv.alpha = 0f
+        resultBannerTv.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(220L).start()
     }
 
     private fun renderHistory() {
@@ -1519,8 +1739,9 @@ private fun buildBetRow(
         chips.forEachIndexed { idx, tv ->
             val active = amounts[idx] == current
             tv.background = GradientDrawable().apply {
-                cornerRadius = 16f
+                cornerRadius = 18f
                 setColor(if (active) accentColor else Color.parseColor("#1E293B"))
+                setStroke(if (active) 3 else 1, if (active) Color.WHITE else Color.parseColor("#475569"))
             }
             tv.setTextColor(Color.WHITE)
         }
@@ -1528,9 +1749,10 @@ private fun buildBetRow(
     amounts.forEach { amt ->
         val tv = TextView(context).apply {
             text = HarpaGamesStore.formatNumber(amt)
-            textSize = 12f
+            textSize = 14f
+            paint.isFakeBoldText = true
             gravity = Gravity.CENTER
-            setPadding(20, 12, 20, 12)
+            setPadding(14, 20, 14, 20)
             setOnClickListener {
                 current = amt
                 onSelect(amt)
@@ -1539,24 +1761,33 @@ private fun buildBetRow(
         }
         chips.add(tv)
         val lp = LinearLayout.LayoutParams(
+            0,
             LinearLayout.LayoutParams.WRAP_CONTENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { setMargins(8, 0, 8, 0) }
+            1f
+        ).apply { setMargins(6, 0, 6, 0) }
         row.addView(tv, lp)
     }
     refresh()
     return row
 }
 
-private fun makeActionChip(context: Context, label: String, color: Int, onClick: () -> Unit): TextView {
+private fun makeActionChip(
+    context: Context,
+    label: String,
+    color: Int,
+    textSizeSp: Float = 13.5f,
+    padV: Int = 24,
+    onClick: () -> Unit
+): TextView {
     return TextView(context).apply {
         text = label
-        textSize = 12.5f
+        textSize = textSizeSp
+        paint.isFakeBoldText = true
         gravity = Gravity.CENTER
         setTextColor(Color.WHITE)
-        setPadding(14, 18, 14, 18)
+        setPadding(16, padV, 16, padV)
         background = GradientDrawable().apply {
-            cornerRadius = 18f
+            cornerRadius = 20f
             setColor(color)
         }
         layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {

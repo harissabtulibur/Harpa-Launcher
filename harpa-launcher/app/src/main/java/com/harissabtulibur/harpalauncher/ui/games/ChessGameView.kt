@@ -80,6 +80,7 @@ class ChessGameView(
         selectedC = -1
         legalTargets = emptyList()
         statusText = "Undo berhasil (-5.000 ${HarpaGamesStore.CURRENCY})"
+        HarpaGameAudio.playSfx(context, "chess_undo")
         onBalanceChanged()
         invalidate()
     }
@@ -191,16 +192,19 @@ class ChessGameView(
         if (captured == 'k') {
             gameOver = true
             statusText = "Anda Menang! Raja Hitam tertangkap!"
+            HarpaGameAudio.playSfx(context, "win")
             invalidate()
             return
         }
         if (captured == 'K') {
             gameOver = true
             statusText = "AI Menang! Undo (-5.000) atau Ulangi."
+            HarpaGameAudio.playSfx(context, "lose")
             invalidate()
             return
         }
 
+        HarpaGameAudio.playSfx(context, "chess_move")
         whiteTurn = !whiteTurn
         statusText = if (whiteTurn) "Giliran Anda (Putih)" else "AI sedang berpikir..."
         invalidate()

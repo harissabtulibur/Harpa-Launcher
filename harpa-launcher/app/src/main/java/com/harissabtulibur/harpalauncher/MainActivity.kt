@@ -1522,75 +1522,74 @@ class MainActivity : AppCompatActivity() {
             // Transform HUD wheel itself into Quick Actions (NO list dialog!)
             if (targetApp == null && targetFile == null && wedge.id == "quick_actions") {
                 openQuickActionsRadialHud()
-                return@onWedgeSelected
-            }
-
-            closeRadialHud()
-            if (targetFile != null) {
-                handleFileHudAction(wedge.id, targetFile)
-            } else if (targetApp != null) {
-                handleAppHudAction(wedge.id, targetApp, fromDock, fromHome)
             } else {
-                when (wedge.id) {
-                    "settings" -> startActivity(Intent(this, LauncherSettingsActivity::class.java))
-                    "widgets" -> {
-                        openDrawer()
-                        switchDrawerTab("widgets")
-                    }
-                    "search" -> openUnifiedSearch()
-                    "my_apps" -> showMyAppsFloatingPopup()
-                    "harpa_manager" -> {
-                        val hmIntent = HarpaManagerActivity.createIntent(
-                            this,
-                            initialPath = "",
-                            highlightPath = "",
-                            resumeLast = true
-                        ).apply {
-                            addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                closeRadialHud()
+                if (targetFile != null) {
+                    handleFileHudAction(wedge.id, targetFile)
+                } else if (targetApp != null) {
+                    handleAppHudAction(wedge.id, targetApp, fromDock, fromHome)
+                } else {
+                    when (wedge.id) {
+                        "settings" -> startActivity(Intent(this, LauncherSettingsActivity::class.java))
+                        "widgets" -> {
+                            openDrawer()
+                            switchDrawerTab("widgets")
                         }
-                        startActivity(hmIntent)
-                    }
-                    "quick_notes" -> startActivity(Intent(this, QuickNotesActivity::class.java))
-                    "harpa_viewer" -> openLastFileInHarpaViewer()
-                    "act_wifi" -> handleQuickSystemToggle("wifi")
-                    "act_bt" -> handleQuickSystemToggle("bluetooth")
-                    "act_location" -> handleQuickSystemToggle("location")
-                    "act_text_mode" -> {
-                        lifecycleScope.launch {
-                            val next = !currentSettings.ultraMinimalMode
-                            preferences.updateSettings { it.copy(ultraMinimalMode = next) }
-                            Toast.makeText(
-                                this@MainActivity,
-                                if (next) "Mode Teks Ultra-Minimalis aktif" else "Mode ikon aktif",
-                                Toast.LENGTH_SHORT
-                            ).show()
+                        "search" -> openUnifiedSearch()
+                        "my_apps" -> showMyAppsFloatingPopup()
+                        "harpa_manager" -> {
+                            val hmIntent = HarpaManagerActivity.createIntent(
+                                this,
+                                initialPath = "",
+                                highlightPath = "",
+                                resumeLast = true
+                            ).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                            }
+                            startActivity(hmIntent)
                         }
-                    }
-                    "act_focus_mode" -> {
-                        lifecycleScope.launch {
-                            val next = !currentSettings.focusMode
-                            preferences.updateSettings { it.copy(focusMode = next) }
-                            Toast.makeText(
-                                this@MainActivity,
-                                if (next) "Mode Fokus aktif" else "Mode Fokus mati",
-                                Toast.LENGTH_SHORT
-                            ).show()
+                        "quick_notes" -> startActivity(Intent(this, QuickNotesActivity::class.java))
+                        "harpa_viewer" -> openLastFileInHarpaViewer()
+                        "act_wifi" -> handleQuickSystemToggle("wifi")
+                        "act_bt" -> handleQuickSystemToggle("bluetooth")
+                        "act_location" -> handleQuickSystemToggle("location")
+                        "act_text_mode" -> {
+                            lifecycleScope.launch {
+                                val next = !currentSettings.ultraMinimalMode
+                                preferences.updateSettings { it.copy(ultraMinimalMode = next) }
+                                Toast.makeText(
+                                    this@MainActivity,
+                                    if (next) "Mode Teks Ultra-Minimalis aktif" else "Mode ikon aktif",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
                         }
-                    }
-                    "act_lock_layout" -> {
-                        lifecycleScope.launch {
-                            val next = !currentSettings.lockLayout
-                            preferences.updateSettings { it.copy(lockLayout = next) }
-                            Toast.makeText(
-                                this@MainActivity,
-                                if (next) "Tata letak dikunci" else "Tata letak dibuka",
-                                Toast.LENGTH_SHORT
-                            ).show()
+                        "act_focus_mode" -> {
+                            lifecycleScope.launch {
+                                val next = !currentSettings.focusMode
+                                preferences.updateSettings { it.copy(focusMode = next) }
+                                Toast.makeText(
+                                    this@MainActivity,
+                                    if (next) "Mode Fokus aktif" else "Mode Fokus mati",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
                         }
-                    }
-                    else -> {
-                        if (wedge.id.startsWith("nova_")) {
-                            novaActionManager.execute(wedge.id.removePrefix("nova_"))
+                        "act_lock_layout" -> {
+                            lifecycleScope.launch {
+                                val next = !currentSettings.lockLayout
+                                preferences.updateSettings { it.copy(lockLayout = next) }
+                                Toast.makeText(
+                                    this@MainActivity,
+                                    if (next) "Tata letak dikunci" else "Tata letak dibuka",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        }
+                        else -> {
+                            if (wedge.id.startsWith("nova_")) {
+                                novaActionManager.execute(wedge.id.removePrefix("nova_"))
+                            }
                         }
                     }
                 }
@@ -2332,16 +2331,7 @@ class MainActivity : AppCompatActivity() {
         persistDrawerAppCache(allInstalledApps)
 
         // 4. Hapus langsung dari hasil Search Bar jika sedang terbuka atau tersimpan
-        val currentSearchList = searchAdapter.currentList
-        if (currentSearchList.isNotEmpty()) {
-            val filteredSearch = currentSearchList.filterNot { item ->
-                (item is SearchResultItem.App && item.app.packageName == packageName) ||
-                    (item is SearchResultItem.ActivityEntry && item.entry.packageName == packageName)
-            }
-            if (filteredSearch.size != currentSearchList.size) {
-                searchAdapter.submitList(filteredSearch)
-            }
-        }
+        searchAdapter.removePackage(packageName)
         if (binding.searchOverlay.root.visibility == View.VISIBLE) {
             val q = binding.searchOverlay.searchInput.text?.toString().orEmpty()
             performUnifiedSearch(q, immediate = true)

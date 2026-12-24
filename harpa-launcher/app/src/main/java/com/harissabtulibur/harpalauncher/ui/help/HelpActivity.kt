@@ -135,11 +135,12 @@ class HelpActivity : AppCompatActivity() {
             )
         )
 
-        addSectionHeader("8. Harpa Games & Poin Virtual")
+        addSectionHeader("8. Harpa Games & Saldo hpoint")
         addCard(
             listOf(
                 "Cara Membuka Harpa Games" to "Buka Radial HUD → My Apps, lalu ketuk tombol 'Harpa Games' di pojok kanan bawah.",
-                "7 Game Ringan Bawaan" to "Tersedia Pinball (untuk mengumpulkan Poin Virtual!), Catur (vs AI), Ludo (4 pemain vs 3 AI), Game Betting (Merah/Hitam/Emas), Slot Klasik (3 reel jackpot 777), Spaceman (crash multiplier), dan Dice Betting (2 dadu <7, =7, >7).",
+                "6 Game Ringan Bawaan" to "Tersedia Pinball (tambah hpoint secara pasti!), Catur (vs AI), Ludo (4 pemain vs 3 AI), Slot Klasik (3 reel jackpot 777), Spaceman (crash multiplier), dan Dice Betting (2 dadu <7, =7, >7).",
+                "Saldo Awal 1.000.000 hpoint" to "Setiap pengguna mulai dengan 1.000.000 hpoint. Saldo bertambah/berkurang sesuai hasil menang atau kalah di Slot Klasik, Spaceman, dan Dice Betting, serta selalu dapat ditambah secara pasti melalui Pinball.",
                 "Navigasi Aman di Dalam Game" to "Tombol Back menampilkan dialog konfirmasi untuk kembali ke menu pilihan game. Tombol Home di pojok kanan atas menampilkan dialog konfirmasi sebelum kembali ke Home Screen."
             )
         )

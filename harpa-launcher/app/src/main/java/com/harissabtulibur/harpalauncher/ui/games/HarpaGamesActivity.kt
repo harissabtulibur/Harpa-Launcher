@@ -34,10 +34,9 @@ class HarpaGamesActivity : AppCompatActivity() {
     )
 
     private val games = listOf(
-        GameEntry("pinball", "🕹️", "Pinball", "Arcade • Kumpulkan Poin Virtual!", "#38BDF8"),
+        GameEntry("pinball", "🕹️", "Pinball", "Arcade • Tambah saldo hpoint secara pasti!", "#38BDF8"),
         GameEntry("chess", "♟️", "Catur", "Klasik 8×8 melawan AI", "#A78BFA"),
         GameEntry("ludo", "🎲", "Ludo", "4 Pemain (Anda vs 3 Bot AI)", "#34D399"),
-        GameEntry("betting", "🎯", "Game Betting", "Taruhan Merah / Hitam / Emas", "#F472B6"),
         GameEntry("slot", "🎰", "Slot Klasik", "3 Reel • Jackpot 777 20x", "#FBBF24"),
         GameEntry("spaceman", "🚀", "Spaceman", "Crash multiplier — Cash Out tepat waktu", "#60A5FA"),
         GameEntry("dice", "🎲", "Dice Betting", "Tebak dadu <7, =7, atau >7", "#FB923C")
@@ -111,7 +110,7 @@ class HarpaGamesActivity : AppCompatActivity() {
 
     private fun updatePointsBadge() {
         val pts = HarpaGamesStore.getPoints(this)
-        binding.gamesPointsBadge.text = "$pts Poin"
+        binding.gamesPointsBadge.text = HarpaGamesStore.formatHpoint(pts)
     }
 
     private fun applyTheme() {
@@ -140,7 +139,7 @@ class HarpaGamesActivity : AppCompatActivity() {
         container.removeAllViews()
 
         val subtitle = TextView(this).apply {
-            text = "Mainkan Pinball untuk mengumpulkan poin virtual yang bisa dipakai di game betting!"
+            text = "Saldo awal 1.000.000 hpoint. Mainkan Pinball untuk menambah hpoint secara pasti!"
             textSize = 12.5f
             setTextColor(p.textSecondary)
             setPadding(dp(4), 0, dp(4), dp(12))
@@ -222,7 +221,6 @@ class HarpaGamesActivity : AppCompatActivity() {
             }
             "chess" -> ChessGameView(this, accent)
             "ludo" -> LudoGameView(this, accent)
-            "betting" -> ColorBetGameView(this, accent) { updatePointsBadge() }
             "slot" -> ClassicSlotGameView(this, accent) { updatePointsBadge() }
             "spaceman" -> SpacemanGameView(this, accent) { updatePointsBadge() }
             else -> DiceBetGameView(this, accent) { updatePointsBadge() }

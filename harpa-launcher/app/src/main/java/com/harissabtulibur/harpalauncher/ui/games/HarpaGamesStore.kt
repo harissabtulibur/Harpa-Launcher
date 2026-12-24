@@ -1,12 +1,15 @@
 package com.harissabtulibur.harpalauncher.ui.games
 
 import android.content.Context
+import kotlin.math.abs
 
 object HarpaGamesStore {
+    const val CURRENCY = "hpoint"
+    const val DEFAULT_POINTS = 1_000_000L
+
     private const val PREFS = "harpa_games_prefs"
-    private const val KEY_POINTS = "virtual_points"
+    private const val KEY_POINTS = "hpoint_balance"
     private const val KEY_PINBALL_HIGH = "pinball_high_score"
-    private const val DEFAULT_POINTS = 1000L
 
     fun getPoints(context: Context): Long {
         val sp = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -54,4 +57,19 @@ object HarpaGamesStore {
         }
         return prev
     }
+
+    fun formatNumber(amount: Long): String {
+        val sign = if (amount < 0L) "-" else ""
+        val digits = abs(amount).toString()
+        val sb = StringBuilder(digits.length + digits.length / 3)
+        for (i in digits.indices) {
+            if (i > 0 && (digits.length - i) % 3 == 0) {
+                sb.append('.')
+            }
+            sb.append(digits[i])
+        }
+        return sign + sb.toString()
+    }
+
+    fun formatHpoint(amount: Long): String = "${formatNumber(amount)} $CURRENCY"
 }

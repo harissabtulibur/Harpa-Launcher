@@ -38,7 +38,7 @@ class PinballGameView(
     private val bumperPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val flipperPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         strokeWidth = 22f
-        strokeCap = Paint.StrokeCap.ROUND
+        strokeCap = Paint.Cap.ROUND
     }
     private val ballPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -172,8 +172,8 @@ class PinballGameView(
                 vx = nx * bounce
                 vy = ny * bounce - 2f
                 b.pulse = 1f
-                score += 20L
-                onPointsEarned(20L)
+                score += 500L
+                onPointsEarned(500L)
                 if (score > highScore) {
                     highScore = HarpaGamesStore.updatePinballHighScore(context, score)
                 }
@@ -213,8 +213,11 @@ class PinballGameView(
             val kick = if (isUp) -height * 0.028f else -height * 0.015f
             vx += nx * 8f
             vy = kick.coerceAtMost(vy * -0.75f - 4f)
-            score += 5L
-            onPointsEarned(5L)
+            score += 150L
+            onPointsEarned(150L)
+            if (score > highScore) {
+                highScore = HarpaGamesStore.updatePinballHighScore(context, score)
+            }
         }
     }
 
@@ -262,7 +265,7 @@ class PinballGameView(
             canvas.drawRoundRect(btnRect, 22f, 22f, btnPaint)
             textPaint.textSize = w * 0.044f
             canvas.drawText(
-                if (ballsLeft > 0) "Luncurkan Bola (+Poin!)" else "Main Lagi",
+                if (ballsLeft > 0) "Luncurkan Bola (+hpoint!)" else "Main Lagi",
                 w / 2f,
                 btnRect.centerY() + textPaint.textSize * 0.35f,
                 textPaint

@@ -63,6 +63,19 @@ class SearchAdapter(
         notifyDataSetChanged()
     }
 
+    fun removePackage(packageName: String): Boolean {
+        val before = items.size
+        items.removeAll { item ->
+            (item is SearchResultItem.App && item.app.packageName == packageName) ||
+                (item is SearchResultItem.ActivityEntry && item.entry.packageName == packageName)
+        }
+        val changed = items.size != before
+        if (changed) {
+            notifyDataSetChanged()
+        }
+        return changed
+    }
+
     override fun getItemViewType(position: Int): Int = when (items[position]) {
         is SearchResultItem.Header -> TYPE_HEADER
         else -> TYPE_ROW

@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.view.MotionEvent
 import android.view.View
@@ -13,11 +14,20 @@ import kotlin.math.abs
 @SuppressLint("ViewConstructor")
 class ChessGameView(
     context: Context,
-    private val accentColor: Int
+    private val accentColor: Int,
+    private val onBalanceChanged: () -> Unit = {}
 ) : View(context) {
+
+    private data class BoardSnapshot(
+        val cells: Array<CharArray>,
+        val whiteTurn: Boolean,
+        val gameOver: Boolean,
+        val statusText: String
+    )
 
     // Pieces: uppercase = White (Player), lowercase = Black (AI)
     private val board = Array(8) { CharArray(8) { '.' } }
+    private val undoStack = ArrayDeque<BoardSnapshot>()
     private var selectedR = -1
     private var selectedC = -1
     private var legalTargets: List<Pair<Int, Int>> = emptyList()
@@ -27,26 +37,61 @@ class ChessGameView(
 
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#0B1120") }
     private val cellPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val piecePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textAlign = Paint.Align.CENTER
-        isFakeBoldText = true
+    private val pieceFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val pieceStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeJoin = Paint.Join.ROUND
+        strokeCap = Paint.Cap.ROUND
     }
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
         textAlign = Paint.Align.CENTER
         isFakeBoldText = true
     }
+    private val path = Path()
 
     init {
         resetBoard()
     }
 
+    private fun saveSnapshot() {
+        val copy = Array(8) { r -> board[r].copyOf() }
+        undoStack.addLast(BoardSnapshot(copy, whiteTurn, gameOver, statusText))
+        if (undoStack.size > 40) undoStack.removeFirst()
+    }
+
+    private fun undoLastMove() {
+        if (undoStack.isEmpty()) {
+            statusText = "Belum ada langkah untuk di-undo"
+            invalidate()
+            return
+        }
+        if (!HarpaGamesStore.spendPoints(context, UNDO_COST)) {
+            statusText = "${HarpaGamesStore.CURRENCY} tidak cukup (butuh 5.000 ${HarpaGamesStore.CURRENCY})"
+            invalidate()
+            return
+        }
+        handler?.removeCallbacksAndMessages(null)
+        val snap = undoStack.removeLast()
+        for (r in 0..7) for (c in 0..7) board[r][c] = snap.cells[r][c]
+        whiteTurn = true
+        gameOver = false
+        selectedR = -1
+        selectedC = -1
+        legalTargets = emptyList()
+        statusText = "Undo berhasil (-5.000 ${HarpaGamesStore.CURRENCY})"
+        onBalanceChanged()
+        invalidate()
+    }
+
     private fun resetBoard() {
+        handler?.removeCallbacksAndMessages(null)
         val rows = arrayOf(
             "rnbqkbnr", "pppppppp", "........", "........",
             "........", "........", "PPPPPPPP", "RNBQKBNR"
         )
         for (r in 0..7) for (c in 0..7) board[r][c] = rows[r][c]
+        undoStack.clear()
         selectedR = -1
         selectedC = -1
         legalTargets = emptyList()
@@ -54,12 +99,6 @@ class ChessGameView(
         gameOver = false
         statusText = "Giliran Anda (Putih)"
         invalidate()
-    }
-
-    private fun glyph(ch: Char): String = when (ch) {
-        'K' -> "♔"; 'Q' -> "♕"; 'R' -> "♖"; 'B' -> "♗"; 'N' -> "♘"; 'P' -> "♙"
-        'k' -> "♚"; 'q' -> "♛"; 'r' -> "♜"; 'b' -> "♝"; 'n' -> "♞"; 'p' -> "♟"
-        else -> ""
     }
 
     private fun isWhite(ch: Char) = ch in 'A'..'Z'
@@ -135,6 +174,9 @@ class ChessGameView(
 
     private fun performMove(sr: Int, sc: Int, tr: Int, tc: Int) {
         val moved = board[sr][sc]
+        if (isWhite(moved)) {
+            saveSnapshot()
+        }
         val captured = board[tr][tc]
         board[tr][tc] = when {
             moved == 'P' && tr == 0 -> 'Q'
@@ -154,7 +196,7 @@ class ChessGameView(
         }
         if (captured == 'K') {
             gameOver = true
-            statusText = "AI Menang! Ketuk Ulangi."
+            statusText = "AI Menang! Undo (-5.000) atau Ulangi."
             invalidate()
             return
         }
@@ -195,24 +237,36 @@ class ChessGameView(
     }
 
     private fun boardBounds(): RectF {
-        val size = (width * 0.94f).coerceAtMost(height * 0.72f)
+        val size = (width * 0.94f).coerceAtMost(height * 0.70f)
         val left = (width - size) / 2f
-        val top = (height - size) / 2f
+        val top = (height - size) / 2f - height * 0.02f
         return RectF(left, top, left + size, top + size)
     }
+
+    private fun undoBtnRect(): RectF = RectF(width * 0.06f, height * 0.885f, width * 0.56f, height * 0.962f)
+    private fun resetBtnRect(): RectF = RectF(width * 0.60f, height * 0.885f, width * 0.94f, height * 0.962f)
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val w = width.toFloat()
         val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return
+
         canvas.drawRect(0f, 0f, w, h, bgPaint)
 
-        textPaint.textSize = w * 0.048f
-        canvas.drawText(statusText, w / 2f, h * 0.08f, textPaint)
+        textPaint.textSize = (w * 0.045f).coerceIn(22f, 44f)
+        textPaint.color = Color.WHITE
+        canvas.drawText(statusText, w / 2f, h * 0.075f, textPaint)
 
         val rect = boardBounds()
         val cell = rect.width() / 8f
-        piecePaint.textSize = cell * 0.72f
+
+        // Outer frame
+        cellPaint.color = Color.parseColor("#1E293B")
+        canvas.drawRoundRect(
+            RectF(rect.left - 8f, rect.top - 8f, rect.right + 8f, rect.bottom + 8f),
+            12f, 12f, cellPaint
+        )
 
         for (r in 0..7) for (c in 0..7) {
             val l = rect.left + c * cell
@@ -221,34 +275,186 @@ class ChessGameView(
             cellPaint.color = when {
                 r == selectedR && c == selectedC -> accentColor
                 isLight -> Color.parseColor("#CBD5E1")
-                else -> Color.parseColor("#334155")
+                else -> Color.parseColor("#475569")
             }
             canvas.drawRect(l, t, l + cell, t + cell, cellPaint)
 
             if (legalTargets.any { it.first == r && it.second == c }) {
-                cellPaint.color = Color.argb(145, 52, 211, 153)
-                canvas.drawCircle(l + cell / 2f, t + cell / 2f, cell * 0.22f, cellPaint)
+                cellPaint.color = Color.argb(165, 16, 185, 129)
+                canvas.drawCircle(l + cell / 2f, t + cell / 2f, cell * 0.21f, cellPaint)
             }
 
             val p = board[r][c]
             if (p != '.') {
-                piecePaint.color = if (isWhite(p)) Color.WHITE else Color.parseColor("#0B1120")
-                canvas.drawText(glyph(p), l + cell / 2f, t + cell * 0.74f, piecePaint)
+                drawSolidChessPiece(canvas, p, l + cell / 2f, t + cell / 2f, cell)
             }
         }
 
+        // Undo button (-5.000 hpoint)
+        val uRect = undoBtnRect()
+        val canUndo = undoStack.isNotEmpty()
+        cellPaint.color = if (canUndo) Color.parseColor("#D97706") else Color.parseColor("#334155")
+        canvas.drawRoundRect(uRect, 20f, 20f, cellPaint)
+        textPaint.textSize = (w * 0.036f).coerceIn(18f, 36f)
+        textPaint.color = if (canUndo) Color.WHITE else Color.parseColor("#94A3B8")
+        canvas.drawText("↩ Undo (-5.000)", uRect.centerX(), uRect.centerY() + textPaint.textSize * 0.34f, textPaint)
+
         // Reset button
-        val btnRect = RectF(w * 0.30f, h * 0.89f, w * 0.70f, h * 0.96f)
+        val rRect = resetBtnRect()
         cellPaint.color = accentColor
-        canvas.drawRoundRect(btnRect, 20f, 20f, cellPaint)
-        textPaint.textSize = w * 0.042f
-        canvas.drawText("Ulangi Catur", w / 2f, btnRect.centerY() + textPaint.textSize * 0.35f, textPaint)
+        canvas.drawRoundRect(rRect, 20f, 20f, cellPaint)
+        textPaint.color = Color.WHITE
+        canvas.drawText("Ulangi", rRect.centerX(), rRect.centerY() + textPaint.textSize * 0.34f, textPaint)
+    }
+
+    /**
+     * Draws solid filled geometric chess pieces (never hollow outlines or emoji variants).
+     * White pieces are filled pure WHITE with a crisp dark border.
+     * Black pieces are filled dark obsidian with a crisp light border.
+     */
+    private fun drawSolidChessPiece(canvas: Canvas, piece: Char, cx: Float, cy: Float, cell: Float) {
+        val white = isWhite(piece)
+        pieceFillPaint.color = if (white) Color.WHITE else Color.parseColor("#0F172A")
+        pieceStrokePaint.color = if (white) Color.parseColor("#1E293B") else Color.parseColor("#E2E8F0")
+        pieceStrokePaint.strokeWidth = (cell * 0.048f).coerceAtLeast(2.2f)
+
+        val baseBottom = cy + cell * 0.37f
+        val baseTop = cy + cell * 0.24f
+        val baseHalf = cell * 0.30f
+
+        path.reset()
+        when (piece.lowercaseChar()) {
+            'p' -> {
+                // Solid pawn: head + flared body + pedestal
+                canvas.drawCircle(cx, cy - cell * 0.14f, cell * 0.145f, pieceFillPaint)
+                canvas.drawCircle(cx, cy - cell * 0.14f, cell * 0.145f, pieceStrokePaint)
+                path.moveTo(cx - cell * 0.10f, cy - cell * 0.02f)
+                path.lineTo(cx + cell * 0.10f, cy - cell * 0.02f)
+                path.lineTo(cx + cell * 0.24f, baseTop)
+                path.lineTo(cx + baseHalf * 0.85f, baseBottom)
+                path.lineTo(cx - baseHalf * 0.85f, baseBottom)
+                path.lineTo(cx - cell * 0.24f, baseTop)
+                path.close()
+                canvas.drawPath(path, pieceFillPaint)
+                canvas.drawPath(path, pieceStrokePaint)
+            }
+            'r' -> {
+                // Solid rook with crenellations
+                val rw = cell * 0.23f
+                val topY = cy - cell * 0.30f
+                path.moveTo(cx - rw, topY)
+                path.lineTo(cx - rw * 0.55f, topY)
+                path.lineTo(cx - rw * 0.55f, topY + cell * 0.09f)
+                path.lineTo(cx - rw * 0.22f, topY + cell * 0.09f)
+                path.lineTo(cx - rw * 0.22f, topY)
+                path.lineTo(cx + rw * 0.22f, topY)
+                path.lineTo(cx + rw * 0.22f, topY + cell * 0.09f)
+                path.lineTo(cx + rw * 0.55f, topY + cell * 0.09f)
+                path.lineTo(cx + rw * 0.55f, topY)
+                path.lineTo(cx + rw, topY)
+                path.lineTo(cx + rw, cy - cell * 0.12f)
+                path.lineTo(cx + cell * 0.17f, cy - cell * 0.05f)
+                path.lineTo(cx + cell * 0.22f, baseTop)
+                path.lineTo(cx + baseHalf, baseBottom)
+                path.lineTo(cx - baseHalf, baseBottom)
+                path.lineTo(cx - cell * 0.22f, baseTop)
+                path.lineTo(cx - cell * 0.17f, cy - cell * 0.05f)
+                path.lineTo(cx - rw, cy - cell * 0.12f)
+                path.close()
+                canvas.drawPath(path, pieceFillPaint)
+                canvas.drawPath(path, pieceStrokePaint)
+            }
+            'n' -> {
+                // Solid knight silhouette
+                path.moveTo(cx - baseHalf * 0.90f, baseBottom)
+                path.lineTo(cx + baseHalf * 0.90f, baseBottom)
+                path.lineTo(cx + cell * 0.24f, baseTop)
+                path.lineTo(cx + cell * 0.22f, cy - cell * 0.10f)
+                path.lineTo(cx + cell * 0.08f, cy - cell * 0.28f)
+                path.lineTo(cx - cell * 0.05f, cy - cell * 0.34f)
+                path.lineTo(cx - cell * 0.08f, cy - cell * 0.23f)
+                path.lineTo(cx - cell * 0.28f, cy - cell * 0.08f)
+                path.lineTo(cx - cell * 0.22f, cy + cell * 0.04f)
+                path.lineTo(cx - cell * 0.05f, cy - cell * 0.01f)
+                path.lineTo(cx - cell * 0.14f, baseTop)
+                path.close()
+                canvas.drawPath(path, pieceFillPaint)
+                canvas.drawPath(path, pieceStrokePaint)
+                // Eye dot
+                val dotColor = pieceStrokePaint.color
+                val oldFill = pieceFillPaint.color
+                pieceFillPaint.color = dotColor
+                canvas.drawCircle(cx - cell * 0.08f, cy - cell * 0.13f, cell * 0.032f, pieceFillPaint)
+                pieceFillPaint.color = oldFill
+            }
+            'b' -> {
+                // Solid bishop mitre + collar + base
+                path.moveTo(cx, cy - cell * 0.30f)
+                path.lineTo(cx + cell * 0.18f, cy - cell * 0.05f)
+                path.lineTo(cx + cell * 0.12f, cy + cell * 0.10f)
+                path.lineTo(cx + cell * 0.24f, baseTop)
+                path.lineTo(cx + baseHalf * 0.9f, baseBottom)
+                path.lineTo(cx - baseHalf * 0.9f, baseBottom)
+                path.lineTo(cx - cell * 0.24f, baseTop)
+                path.lineTo(cx - cell * 0.12f, cy + cell * 0.10f)
+                path.lineTo(cx - cell * 0.18f, cy - cell * 0.05f)
+                path.close()
+                canvas.drawPath(path, pieceFillPaint)
+                canvas.drawPath(path, pieceStrokePaint)
+                canvas.drawCircle(cx, cy - cell * 0.32f, cell * 0.055f, pieceFillPaint)
+                canvas.drawCircle(cx, cy - cell * 0.32f, cell * 0.055f, pieceStrokePaint)
+            }
+            'q' -> {
+                // Solid queen 5-point crown + body
+                path.moveTo(cx - baseHalf, baseBottom)
+                path.lineTo(cx + baseHalf, baseBottom)
+                path.lineTo(cx + cell * 0.26f, baseTop)
+                path.lineTo(cx + cell * 0.32f, cy - cell * 0.20f)
+                path.lineTo(cx + cell * 0.14f, cy - cell * 0.04f)
+                path.lineTo(cx, cy - cell * 0.30f)
+                path.lineTo(cx - cell * 0.14f, cy - cell * 0.04f)
+                path.lineTo(cx - cell * 0.32f, cy - cell * 0.20f)
+                path.lineTo(cx - cell * 0.26f, baseTop)
+                path.close()
+                canvas.drawPath(path, pieceFillPaint)
+                canvas.drawPath(path, pieceStrokePaint)
+                for (dx in listOf(-0.32f, 0f, 0.32f)) {
+                    val py = if (dx == 0f) cy - cell * 0.31f else cy - cell * 0.21f
+                    canvas.drawCircle(cx + cell * dx, py, cell * 0.048f, pieceFillPaint)
+                    canvas.drawCircle(cx + cell * dx, py, cell * 0.048f, pieceStrokePaint)
+                }
+            }
+            'k' -> {
+                // Solid king crown + top cross
+                path.moveTo(cx - baseHalf, baseBottom)
+                path.lineTo(cx + baseHalf, baseBottom)
+                path.lineTo(cx + cell * 0.25f, baseTop)
+                path.lineTo(cx + cell * 0.29f, cy - cell * 0.10f)
+                path.lineTo(cx + cell * 0.12f, cy - cell * 0.20f)
+                path.lineTo(cx, cy - cell * 0.10f)
+                path.lineTo(cx - cell * 0.12f, cy - cell * 0.20f)
+                path.lineTo(cx - cell * 0.29f, cy - cell * 0.10f)
+                path.lineTo(cx - cell * 0.25f, baseTop)
+                path.close()
+                canvas.drawPath(path, pieceFillPaint)
+                canvas.drawPath(path, pieceStrokePaint)
+                // Cross
+                val cw = pieceStrokePaint.strokeWidth * 1.4f
+                pieceStrokePaint.strokeWidth = cw
+                canvas.drawLine(cx, cy - cell * 0.18f, cx, cy - cell * 0.38f, pieceStrokePaint)
+                canvas.drawLine(cx - cell * 0.09f, cy - cell * 0.30f, cx + cell * 0.09f, cy - cell * 0.30f, pieceStrokePaint)
+            }
+        }
     }
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (event.actionMasked != MotionEvent.ACTION_UP) return true
-        if (event.y >= height * 0.87f) {
+        if (undoBtnRect().contains(event.x, event.y)) {
+            undoLastMove()
+            return true
+        }
+        if (resetBtnRect().contains(event.x, event.y)) {
             resetBoard()
             return true
         }
@@ -280,5 +486,9 @@ class ChessGameView(
     override fun onDetachedFromWindow() {
         handler?.removeCallbacksAndMessages(null)
         super.onDetachedFromWindow()
+    }
+
+    companion object {
+        private const val UNDO_COST = 5_000L
     }
 }

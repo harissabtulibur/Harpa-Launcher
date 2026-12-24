@@ -164,6 +164,7 @@ class MainActivity : AppCompatActivity() {
     private var isDrawerOpen = false
     private var isSearchOpen = false
     private var isRadialHudOpen = false
+    private var currentHudLevel: String = "home"
     private var hudActionTargetApp: AppInfo? = null
     private var hudActionTargetFile: IndexedFileItem? = null
     private var hudActionTargetFromDock: Boolean = false
@@ -172,6 +173,7 @@ class MainActivity : AppCompatActivity() {
     private var lastTouchRawX: Float = -1f
     private var lastTouchRawY: Float = -1f
     private var searchJob: Job? = null
+    private var searchGeneration: Long = 0L
     private var activeSearchCommand: String? = null
     private var isUpdatingSearchInput = false
     private var lastSearchHasRealResults = false
@@ -615,7 +617,10 @@ class MainActivity : AppCompatActivity() {
         }
         if (isRadialHudOpen) {
             val card = binding.hudSlidersCard
-            val slidersVisible = card.visibility == View.VISIBLE && hudActionTargetApp == null && hudActionTargetFile == null
+            val slidersVisible = card.visibility == View.VISIBLE &&
+                hudActionTargetApp == null &&
+                hudActionTargetFile == null &&
+                currentHudLevel == "home"
             if (slidersVisible) {
                 val insideCard = isTouchInsideView(card, ev.rawX, ev.rawY)
                 if (ev.actionMasked == MotionEvent.ACTION_DOWN && insideCard) {
@@ -1269,11 +1274,12 @@ class MainActivity : AppCompatActivity() {
 
         binding.searchOverlay.searchInput.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+            override fun afterTextChanged(s: Editable?) {
                 if (isUpdatingSearchInput) return
                 val raw = s?.toString().orEmpty()
 
-                if (activeSearchCommand == null) {
+                if (activeSearchCommand == null && raw.isNotEmpty()) {
                     val parsed = ContactSearchRepository.parseCommandPrefix(
                         rawText = raw,
                         customKeywords = currentSettings.customSearchKeywords,
@@ -1284,10 +1290,15 @@ class MainActivity : AppCompatActivity() {
                         val (cmd, rest) = parsed
                         isUpdatingSearchInput = true
                         setSearchPrefixCommand(cmd)
-                        binding.searchOverlay.searchInput.setText(rest)
+                        if (s != null) {
+                            s.replace(0, s.length, rest)
+                        } else {
+                            binding.searchOverlay.searchInput.setText(rest)
+                        }
                         binding.searchOverlay.searchInput.setSelection(rest.length)
                         isUpdatingSearchInput = false
                         binding.searchOverlay.searchClearButton.visibility = View.VISIBLE
+                        lastDispatchedSearchQuery = rest.trim()
                         performUnifiedSearch(rest)
                         return
                     }
@@ -1295,18 +1306,10 @@ class MainActivity : AppCompatActivity() {
 
                 binding.searchOverlay.searchClearButton.visibility =
                     if (raw.isNotEmpty() || activeSearchCommand != null) View.VISIBLE else View.GONE
-                lastDispatchedSearchQuery = raw.trim()
-                performUnifiedSearch(raw)
-            }
-            override fun afterTextChanged(s: Editable?) {
-                if (isUpdatingSearchInput) return
-                val latest = s?.toString().orEmpty()
-                val latestTrimmed = latest.trim()
-                if (latestTrimmed != lastDispatchedSearchQuery) {
+                val latestTrimmed = raw.trim()
+                if (latestTrimmed != lastDispatchedSearchQuery || raw.isEmpty()) {
                     lastDispatchedSearchQuery = latestTrimmed
-                    binding.searchOverlay.searchClearButton.visibility =
-                        if (latest.isNotEmpty() || activeSearchCommand != null) View.VISIBLE else View.GONE
-                    performUnifiedSearch(latest)
+                    performUnifiedSearch(raw)
                 }
             }
         })
@@ -1513,15 +1516,30 @@ class MainActivity : AppCompatActivity() {
         binding.radialHudView.onBoundsComputed = { _, cy, outerRadius ->
             positionHudSlidersCard(cy, outerRadius)
         }
+        binding.radialHudView.onWedgeHoldTriggered = { wedge ->
+            if (hudActionTargetApp == null && hudActionTargetFile == null) {
+                when (wedge.id) {
+                    "quick_actions" -> openQuickActionsRadialHud()
+                    "hud_system" -> openSystemActionsRadialHud()
+                }
+            }
+        }
+        binding.radialHudView.onCenterHoldTriggered = {
+            if (hudActionTargetApp == null && hudActionTargetFile == null && currentHudLevel != "home") {
+                returnToHomeRadialHud()
+            }
+        }
         binding.radialHudView.onWedgeSelected = { wedge ->
             val targetApp = hudActionTargetApp
             val targetFile = hudActionTargetFile
             val fromDock = hudActionTargetFromDock
             val fromHome = hudActionTargetFromHome
 
-            // Transform HUD wheel itself into Quick Actions (NO list dialog!)
+            // Transform HUD wheel into Action or System submenus (NO list dialog!)
             if (targetApp == null && targetFile == null && wedge.id == "quick_actions") {
                 openQuickActionsRadialHud()
+            } else if (targetApp == null && targetFile == null && wedge.id == "hud_system") {
+                openSystemActionsRadialHud()
             } else {
                 closeRadialHud()
                 if (targetFile != null) {
@@ -1610,25 +1628,38 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    private fun openQuickActionsRadialHud() {
-        val actionWedges = mutableListOf(
-            RadialHudView.HudWedge("act_wifi", "WiFi", if (isWifiCurrentlyOn()) "Status: ON" else "Status: OFF", Color.parseColor("#38BDF8")),
-            RadialHudView.HudWedge("act_bt", "BT", if (isBluetoothCurrentlyOn()) "Status: ON" else "Status: OFF", Color.parseColor("#60A5FA")),
-            RadialHudView.HudWedge("act_location", "Lokasi", if (isLocationCurrentlyOn()) "Status: ON" else "Status: OFF", Color.parseColor("#34D399")),
-            RadialHudView.HudWedge("act_text_mode", if (currentSettings.ultraMinimalMode) "Teks:ON" else "Teks", "Mode Teks", Color.parseColor("#A78BFA")),
-            RadialHudView.HudWedge("act_focus_mode", if (currentSettings.focusMode) "Fokus:ON" else "Fokus", "Mode Fokus", Color.parseColor("#2DD4BF")),
-            RadialHudView.HudWedge("act_lock_layout", if (currentSettings.lockLayout) "Kunci:ON" else "Kunci", "Kunci Layout", Color.parseColor("#FBBF24")),
-            RadialHudView.HudWedge("nova_lock_screen", "Lock", "Kunci Layar", Color.parseColor("#F87171")),
-            RadialHudView.HudWedge("nova_screenshot", "SS", "Screenshot", Color.parseColor("#F472B6")),
-            RadialHudView.HudWedge("nova_recent_apps", "Recents", "Aplikasi Baru", Color.parseColor("#FB923C")),
-            RadialHudView.HudWedge("nova_toggle_flashlight", "Senter", "Torch LED", Color.parseColor("#FDE047")),
-            RadialHudView.HudWedge("nova_open_camera", "Kamera", "Buka Kamera", Color.parseColor("#4ADE80")),
-            RadialHudView.HudWedge("nova_expand_notifications", "Notif", "Panel Notif", Color.parseColor("#818CF8"))
+    private fun returnToHomeRadialHud() {
+        currentHudLevel = "home"
+        val accent = AccentColorHelper.getColorInt(currentSettings.accentColor)
+        binding.radialHudView.setHudAppearance(
+            currentSettings.hudSizePercent,
+            currentSettings.hudColorMode,
+            accent
         )
-        if (actionWedges.isEmpty()) {
-            closeRadialHud()
-            return
-        }
+        binding.radialHudView.setThemeOutlineColor(accent)
+        binding.radialHudView.enableNestedHold = true
+        binding.radialHudView.allowCenterHoldBack = false
+        binding.radialHudView.resetToHomeWedges()
+        syncHudSliderValues()
+        binding.hudSlidersCard.bringToFront()
+        binding.hudSlidersCard.visibility = View.VISIBLE
+        binding.radialHudView.visibility = View.VISIBLE
+        isRadialHudOpen = true
+        hudPointerLockActive = true
+    }
+
+    private fun openQuickActionsRadialHud() {
+        // HUD Action: strictly 7 items (WiFi, Bluetooth, Lokasi, Mode Teks, Fokus, Kunci Home, System)
+        val actionWedges = listOf(
+            RadialHudView.HudWedge("act_wifi", "WiFi", if (isWifiCurrentlyOn()) "Status: ON" else "Status: OFF", Color.parseColor("#38BDF8")),
+            RadialHudView.HudWedge("act_bt", "Bluetooth", if (isBluetoothCurrentlyOn()) "Status: ON" else "Status: OFF", Color.parseColor("#60A5FA")),
+            RadialHudView.HudWedge("act_location", "Lokasi", if (isLocationCurrentlyOn()) "Status: ON" else "Status: OFF", Color.parseColor("#34D399")),
+            RadialHudView.HudWedge("act_text_mode", if (currentSettings.ultraMinimalMode) "Teks: ON" else "Mode Teks", "Teks Minimalis", Color.parseColor("#A78BFA")),
+            RadialHudView.HudWedge("act_focus_mode", if (currentSettings.focusMode) "Fokus: ON" else "Fokus", "Mode Fokus", Color.parseColor("#2DD4BF")),
+            RadialHudView.HudWedge("act_lock_layout", if (currentSettings.lockLayout) "Kunci: ON" else "Kunci Home", "Kunci Layout", Color.parseColor("#FBBF24")),
+            RadialHudView.HudWedge("hud_system", "System", "Tahan 0.7d → Sistem", Color.parseColor("#FB923C"))
+        )
+        currentHudLevel = "actions"
         val accent = AccentColorHelper.getColorInt(currentSettings.accentColor)
         binding.radialHudView.setHudAppearance(
             currentSettings.hudSizePercent.coerceIn(80, 120),
@@ -1636,8 +1667,41 @@ class MainActivity : AppCompatActivity() {
             accent
         )
         binding.radialHudView.setThemeOutlineColor(accent)
-        binding.radialHudView.setCustomWedges(actionWedges, "ACTIONS", "Pilih Aksi")
-        binding.radialHudView.setOpenedByLongPress(false)
+        binding.radialHudView.enableNestedHold = true
+        binding.radialHudView.allowCenterHoldBack = true
+        binding.radialHudView.setCustomWedges(actionWedges, "ACTIONS", "Tahan tengah: Home")
+        binding.radialHudView.setOpenedByLongPress(true)
+        binding.hudSlidersCard.visibility = View.GONE
+        binding.radialHudView.bringToFront()
+        binding.radialHudView.visibility = View.VISIBLE
+        isRadialHudOpen = true
+        hudPointerLockActive = true
+    }
+
+    private fun openSystemActionsRadialHud() {
+        // HUD System: strictly 8 items (Notif, Kamera, Senter, Recent, SS, Lock Screen, NFC, Orientasi)
+        val systemWedges = listOf(
+            RadialHudView.HudWedge("nova_expand_notifications", "Notif", "Panel Notif", Color.parseColor("#818CF8")),
+            RadialHudView.HudWedge("nova_open_camera", "Kamera", "Buka Kamera", Color.parseColor("#4ADE80")),
+            RadialHudView.HudWedge("nova_toggle_flashlight", "Senter", "Torch LED", Color.parseColor("#FDE047")),
+            RadialHudView.HudWedge("nova_recent_apps", "Recent", "Aplikasi Baru", Color.parseColor("#FB923C")),
+            RadialHudView.HudWedge("nova_screenshot", "SS", "Screenshot", Color.parseColor("#F472B6")),
+            RadialHudView.HudWedge("nova_lock_screen", "Lock Screen", "Kunci Layar", Color.parseColor("#F87171")),
+            RadialHudView.HudWedge("nova_nfc_settings", "NFC", "Setelan NFC", Color.parseColor("#2DD4BF")),
+            RadialHudView.HudWedge("nova_toggle_rotation", "Orientasi", "Rotasi Layar", Color.parseColor("#38BDF8"))
+        )
+        currentHudLevel = "system"
+        val accent = AccentColorHelper.getColorInt(currentSettings.accentColor)
+        binding.radialHudView.setHudAppearance(
+            currentSettings.hudSizePercent.coerceIn(80, 120),
+            currentSettings.hudColorMode,
+            accent
+        )
+        binding.radialHudView.setThemeOutlineColor(accent)
+        binding.radialHudView.enableNestedHold = true
+        binding.radialHudView.allowCenterHoldBack = true
+        binding.radialHudView.setCustomWedges(systemWedges, "SYSTEM", "Tahan tengah: Home")
+        binding.radialHudView.setOpenedByLongPress(true)
         binding.hudSlidersCard.visibility = View.GONE
         binding.radialHudView.bringToFront()
         binding.radialHudView.visibility = View.VISIBLE
@@ -1789,7 +1853,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun positionHudSlidersCard(hudCenterY: Float, outerRadius: Float) {
-        if (!isRadialHudOpen || hudActionTargetApp != null || hudActionTargetFile != null) {
+        if (!isRadialHudOpen || hudActionTargetApp != null || hudActionTargetFile != null || currentHudLevel != "home") {
             binding.hudSlidersCard.visibility = View.GONE
             return
         }
@@ -1813,11 +1877,14 @@ class MainActivity : AppCompatActivity() {
         if (isRadialHudOpen || isDraggingClock || isClockEditMode) return
         if (rawX >= 0f && rawY >= 0f && isTouchInsideClockArea(rawX, rawY)) return
         if (activeFloatingFolderId != null) closeFloatingFolder()
+        currentHudLevel = "home"
         hudActionTargetApp = null
         hudActionTargetFile = null
         hudActionTargetFromDock = false
         hudActionTargetFromHome = false
         isInteractingWithHudSliders = false
+        binding.radialHudView.enableNestedHold = true
+        binding.radialHudView.allowCenterHoldBack = false
         binding.radialHudView.setHudAppearance(
             currentSettings.hudSizePercent,
             currentSettings.hudColorMode,
@@ -1844,12 +1911,16 @@ class MainActivity : AppCompatActivity() {
 
     private fun closeRadialHud() {
         isRadialHudOpen = false
+        currentHudLevel = "home"
         hudPointerLockActive = false
         isInteractingWithHudSliders = false
         hudActionTargetApp = null
         hudActionTargetFile = null
         hudActionTargetFromDock = false
         hudActionTargetFromHome = false
+        binding.radialHudView.cancelHoldTimer()
+        binding.radialHudView.enableNestedHold = false
+        binding.radialHudView.allowCenterHoldBack = false
         binding.radialHudView.visibility = View.GONE
         binding.hudSlidersCard.visibility = View.GONE
     }
@@ -2849,6 +2920,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun closeUnifiedSearch() {
         isSearchOpen = false
+        searchGeneration++
         searchJob?.cancel()
         setSearchPrefixCommand(null)
         isUpdatingSearchInput = true
@@ -2870,6 +2942,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun performUnifiedSearch(rawQuery: String, immediate: Boolean = false) {
+        val gen = ++searchGeneration
         searchJob?.cancel()
         val cmd = activeSearchCommand
         binding.searchOverlay.searchProgressBar.visibility = View.VISIBLE
@@ -2877,9 +2950,11 @@ class MainActivity : AppCompatActivity() {
             try {
                 // Proper debounce so progress bar reflects real search work instead of flickering
                 if (!immediate) {
-                    delay(180L)
+                    delay(140L)
                 }
-                val query = rawQuery.trim()
+                if (gen != searchGeneration) return@launch
+                val liveText = binding.searchOverlay.searchInput.text?.toString().orEmpty()
+                val query = (if (!immediate) liveText else rawQuery).trim()
                 val results = mutableListOf<SearchResultItem>()
 
                 // Offer Help Page directly when typing "help" or "bantuan"
@@ -2938,11 +3013,13 @@ class MainActivity : AppCompatActivity() {
                                 whatsAppOnly = true
                             )
                         }.getOrDefault(emptyList())
+                        if (gen != searchGeneration) return@launch
                         if (waContacts.isNotEmpty()) {
                             results.add(SearchResultItem.Header("Kontak Terdaftar di WhatsApp", waContacts.size))
                             waContacts.forEach { results.add(SearchResultItem.Contact(it)) }
                         }
                     }
+                    if (gen != searchGeneration) return@launch
                     lastSearchHasRealResults = results.any { it !is SearchResultItem.Header && it !is SearchResultItem.WebFallback }
                     lastCompletedSearchQuery = query
                     searchAdapter.submitList(results)
@@ -3079,6 +3156,7 @@ class MainActivity : AppCompatActivity() {
                             iconProvider = { pkg -> iconMap[pkg] }
                         )
                     }.getOrDefault(emptyList())
+                    if (gen != searchGeneration) return@launch
                     if (acts.isNotEmpty()) {
                         results.add(SearchResultItem.Header("Activity Launcher", acts.size))
                         acts.forEach { results.add(SearchResultItem.ActivityEntry(it)) }
@@ -3093,6 +3171,7 @@ class MainActivity : AppCompatActivity() {
                             limit = if (activeFilter == SearchFilter.CONTACTS) 20 else 8
                         )
                     }.getOrDefault(emptyList())
+                    if (gen != searchGeneration) return@launch
                     if (contacts.isNotEmpty()) {
                         results.add(SearchResultItem.Header("Kontak & WhatsApp", contacts.size))
                         contacts.forEach { results.add(SearchResultItem.Contact(it)) }
@@ -3128,6 +3207,7 @@ class MainActivity : AppCompatActivity() {
                             safTreeUris = currentSettings.safStorageTreeUris
                         )
                     }.getOrDefault(emptyList())
+                    if (gen != searchGeneration) return@launch
                     if (files.isNotEmpty()) {
                         val fileCap = if (activeFilter == SearchFilter.FILES) 45 else 25
                         results.add(SearchResultItem.Header("File Lokal · SD/OTG", files.size))
@@ -3136,6 +3216,7 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 // 7. Web Fallback
+                if (gen != searchGeneration) return@launch
                 val hasRealResults = results.any { it !is SearchResultItem.Header && it !is SearchResultItem.WebFallback }
                 lastSearchHasRealResults = hasRealResults
                 lastCompletedSearchQuery = query
@@ -3147,15 +3228,19 @@ class MainActivity : AppCompatActivity() {
             } catch (ce: CancellationException) {
                 throw ce
             } catch (_: Throwable) {
+                if (gen != searchGeneration) return@launch
                 lastSearchHasRealResults = false
                 lastCompletedSearchQuery = ""
-                if (rawQuery.isNotBlank()) {
-                    searchAdapter.submitList(listOf(SearchResultItem.WebFallback(rawQuery.trim())))
+                val latest = binding.searchOverlay.searchInput.text?.toString().orEmpty().trim()
+                if (latest.isNotBlank()) {
+                    searchAdapter.submitList(listOf(SearchResultItem.WebFallback(latest)))
                 } else {
                     searchAdapter.submitList(emptyList())
                 }
             } finally {
-                binding.searchOverlay.searchProgressBar.visibility = View.INVISIBLE
+                if (gen == searchGeneration) {
+                    binding.searchOverlay.searchProgressBar.visibility = View.INVISIBLE
+                }
             }
         }
     }
@@ -3968,6 +4053,9 @@ class MainActivity : AppCompatActivity() {
             currentSettings.hudColorMode,
             AccentColorHelper.getColorInt(currentSettings.accentColor)
         )
+        currentHudLevel = "app"
+        binding.radialHudView.enableNestedHold = false
+        binding.radialHudView.allowCenterHoldBack = false
         binding.radialHudView.setCustomWedges(actionWedges, app.label, "Tahan & Geser")
         binding.radialHudView.setOpenedByLongPress(true)
         binding.hudSlidersCard.visibility = View.GONE
@@ -4232,6 +4320,9 @@ class MainActivity : AppCompatActivity() {
             accent
         )
         binding.radialHudView.setThemeOutlineColor(accent)
+        currentHudLevel = "file"
+        binding.radialHudView.enableNestedHold = false
+        binding.radialHudView.allowCenterHoldBack = false
         binding.radialHudView.setCustomWedges(wedges, "FILE", file.name)
         val loc = IntArray(2)
         binding.radialHudView.getLocationOnScreen(loc)

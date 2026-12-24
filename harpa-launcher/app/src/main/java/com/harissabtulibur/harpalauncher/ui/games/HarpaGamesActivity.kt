@@ -34,12 +34,12 @@ class HarpaGamesActivity : AppCompatActivity() {
     )
 
     private val games = listOf(
-        GameEntry("pinball", "🕹️", "Pinball", "Arcade • Tambah saldo hpoint secara pasti!", "#38BDF8"),
-        GameEntry("chess", "♟️", "Catur", "Klasik 8×8 melawan AI", "#A78BFA"),
-        GameEntry("ludo", "🎲", "Ludo", "4 Pemain (Anda vs 3 Bot AI)", "#34D399"),
-        GameEntry("slot", "🎰", "Slot Klasik", "3 Reel • Jackpot 777 20x", "#FBBF24"),
-        GameEntry("spaceman", "🚀", "Spaceman", "Crash multiplier — Cash Out tepat waktu", "#60A5FA"),
-        GameEntry("dice", "🎲", "Dice Betting", "Tebak dadu <7, =7, atau >7", "#FB923C")
+        GameEntry("pinball", "🕹️", "Pinball", "Space Cadet 3D • Tambah hpoint pasti!", "#38BDF8"),
+        GameEntry("chess", "♟️", "Catur", "8×8 vs AI • Undo (-5.000 hpoint)", "#A78BFA"),
+        GameEntry("ludo", "🎲", "Ludo", "Ludo King 4 Pemain • Dadu Animasi", "#34D399"),
+        GameEntry("slot", "⚡", "Slot Olympus 5×5", "Scatter, Free Spin, Auto & Turbo", "#FBBF24"),
+        GameEntry("spaceman", "🚀", "Spaceman", "Grafik 1.2x–120x • Cashout 50%", "#60A5FA"),
+        GameEntry("dice", "🎲", "Dice Betting", "Animasi Lempar Dadu & Riwayat", "#FB923C")
     )
 
     private lateinit var binding: ActivityHarpaGamesBinding
@@ -219,7 +219,7 @@ class HarpaGamesActivity : AppCompatActivity() {
                 HarpaGamesStore.addPoints(this, delta)
                 updatePointsBadge()
             }
-            "chess" -> ChessGameView(this, accent)
+            "chess" -> ChessGameView(this, accent) { updatePointsBadge() }
             "ludo" -> LudoGameView(this, accent)
             "slot" -> ClassicSlotGameView(this, accent) { updatePointsBadge() }
             "spaceman" -> SpacemanGameView(this, accent) { updatePointsBadge() }

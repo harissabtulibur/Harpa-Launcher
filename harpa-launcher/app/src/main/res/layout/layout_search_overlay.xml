@@ -47,7 +47,7 @@
             android:background="@null"
             android:hint="Cari app, activity, kontak, youtube ..., file..."
             android:imeOptions="actionSearch"
-            android:inputType="text"
+            android:inputType="text|textNoSuggestions"
             android:maxLines="1"
             android:textColor="@color/text_primary"
             android:textColorHint="@color/text_secondary"

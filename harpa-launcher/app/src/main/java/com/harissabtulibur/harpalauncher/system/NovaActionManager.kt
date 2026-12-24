@@ -10,6 +10,7 @@ import android.content.Intent
 import android.hardware.camera2.CameraManager
 import android.location.LocationManager
 import android.net.wifi.WifiManager
+import android.nfc.NfcAdapter
 import android.os.Build
 import android.provider.MediaStore
 import android.provider.Settings
@@ -36,7 +37,9 @@ class NovaActionManager(
         NovaActionItem("toggle_bluetooth", "Toggle Bluetooth", "Aktifkan / matikan Bluetooth", R.drawable.ic_bluetooth, listOf("bluetooth", "bt")),
         NovaActionItem("toggle_location", "Toggle Location", "Aktifkan / matikan Lokasi (GPS)", R.drawable.ic_tune, listOf("location", "lokasi", "gps")),
         NovaActionItem("toggle_flashlight", "Toggle Flashlight", "Nyalakan / matikan senter", R.drawable.ic_flashlight, listOf("flash", "senter", "torch", "lampu")),
-        NovaActionItem("open_camera", "Open Camera", "Buka aplikasi kamera", R.drawable.ic_camera, listOf("camera", "kamera", "foto", "photo"))
+        NovaActionItem("open_camera", "Open Camera", "Buka aplikasi kamera", R.drawable.ic_camera, listOf("camera", "kamera", "foto", "photo")),
+        NovaActionItem("nfc_settings", "NFC", "Buka pengaturan NFC", R.drawable.ic_tune, listOf("nfc", "tap", "bayar")),
+        NovaActionItem("toggle_rotation", "Orientasi Layar", "Aktifkan / matikan rotasi otomatis", R.drawable.ic_tune, listOf("orientasi", "rotate", "rotasi", "orientation"))
     )
 
     fun search(query: String): List<NovaActionItem> {
@@ -63,6 +66,8 @@ class NovaActionManager(
             "toggle_location" -> toggleLocation()
             "toggle_flashlight" -> toggleFlashlight()
             "open_camera" -> openCamera()
+            "nfc_settings" -> openNfcSettings()
+            "toggle_rotation" -> toggleAutoRotation()
         }
     }
 
@@ -219,6 +224,49 @@ class NovaActionManager(
             context.startActivity(intent)
         }.onFailure {
             toast("Aplikasi kamera tidak ditemukan.")
+        }
+    }
+
+    private fun openNfcSettings() {
+        val adapter = runCatching { NfcAdapter.getDefaultAdapter(context) }.getOrNull()
+        if (adapter == null) {
+            toast("Perangkat ini tidak mendukung NFC.")
+            return
+        }
+        runCatching {
+            context.startActivity(
+                Intent(Settings.ACTION_NFC_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }.onFailure {
+            toast("Tidak dapat membuka pengaturan NFC.")
+        }
+    }
+
+    private fun toggleAutoRotation() {
+        if (Settings.System.canWrite(context)) {
+            runCatching {
+                val current = Settings.System.getInt(
+                    context.contentResolver,
+                    Settings.System.ACCELEROMETER_ROTATION,
+                    0
+                )
+                val next = if (current == 1) 0 else 1
+                Settings.System.putInt(
+                    context.contentResolver,
+                    Settings.System.ACCELEROMETER_ROTATION,
+                    next
+                )
+                toast(if (next == 1) "Rotasi otomatis diaktifkan" else "Orientasi dikunci (Potret)")
+            }.onFailure {
+                toast("Gagal mengubah orientasi layar.")
+            }
+        } else {
+            toast("Izinkan ubah setelan sistem atau atur rotasi di Tampilan.")
+            runCatching {
+                context.startActivity(
+                    Intent(Settings.ACTION_DISPLAY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            }
         }
     }
 

@@ -19,6 +19,7 @@ data class HarpaManagerSettings(
     val folderTintMode: String = "accent",
     val confirmBeforeDelete: Boolean = true,
     val openWithViewerFirst: Boolean = true,
+    val scrollTopAlphaPercent: Int = 75,
     val bookmarks: Set<String> = emptySet()
 )
 
@@ -67,7 +68,11 @@ object HarpaManagerPrefs {
     private const val KEY_FOLDER_TINT = "folder_tint_mode"
     private const val KEY_CONFIRM_DELETE = "confirm_before_delete"
     private const val KEY_VIEWER_FIRST = "open_with_viewer_first"
+    private const val KEY_SCROLL_TOP_ALPHA = "scroll_top_alpha_percent"
     private const val KEY_BOOKMARKS = "bookmarks"
+    private const val KEY_LAST_PATH = "last_path"
+    private const val KEY_LAST_SCROLL_Y = "last_scroll_y"
+    private const val KEY_LAUNCHER_ACCENT = "launcher_accent_color"
 
     fun load(context: Context): HarpaManagerSettings {
         val p = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -85,6 +90,7 @@ object HarpaManagerPrefs {
             folderTintMode = p.getString(KEY_FOLDER_TINT, "accent").orEmpty().ifBlank { "accent" },
             confirmBeforeDelete = p.getBoolean(KEY_CONFIRM_DELETE, true),
             openWithViewerFirst = p.getBoolean(KEY_VIEWER_FIRST, true),
+            scrollTopAlphaPercent = p.getInt(KEY_SCROLL_TOP_ALPHA, 75).coerceIn(20, 100),
             bookmarks = p.getStringSet(KEY_BOOKMARKS, emptySet()).orEmpty().toSet()
         )
     }
@@ -105,8 +111,49 @@ object HarpaManagerPrefs {
             .putString(KEY_FOLDER_TINT, s.folderTintMode)
             .putBoolean(KEY_CONFIRM_DELETE, s.confirmBeforeDelete)
             .putBoolean(KEY_VIEWER_FIRST, s.openWithViewerFirst)
+            .putInt(KEY_SCROLL_TOP_ALPHA, s.scrollTopAlphaPercent.coerceIn(20, 100))
             .putStringSet(KEY_BOOKMARKS, s.bookmarks.toSet())
             .apply()
+    }
+
+    fun saveLastState(context: Context, path: String, scrollY: Int) {
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_LAST_PATH, path)
+            .putInt(KEY_LAST_SCROLL_Y, scrollY.coerceAtLeast(0))
+            .apply()
+    }
+
+    fun loadLastPath(context: Context): String {
+        return context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_LAST_PATH, "").orEmpty()
+    }
+
+    fun loadLastScrollY(context: Context): Int {
+        return context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getInt(KEY_LAST_SCROLL_Y, 0).coerceAtLeast(0)
+    }
+
+    fun saveLauncherAccent(context: Context, accentId: String) {
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_LAUNCHER_ACCENT, AccentColorHelper.sanitize(accentId))
+            .apply()
+    }
+
+    fun loadLauncherAccent(context: Context): String {
+        val raw = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_LAUNCHER_ACCENT, "").orEmpty()
+        return if (raw.isNotBlank()) AccentColorHelper.sanitize(raw) else ThemeManager.getThemeColor(context)
+    }
+
+    fun resolveHighlightAccentColor(context: Context, settings: HarpaManagerSettings): Int {
+        val colorId = if (settings.accentOverride != "theme") {
+            AccentColorHelper.sanitize(settings.accentOverride)
+        } else {
+            loadLauncherAccent(context)
+        }
+        return AccentColorHelper.getColorInt(colorId)
     }
 
     fun reset(context: Context): HarpaManagerSettings {

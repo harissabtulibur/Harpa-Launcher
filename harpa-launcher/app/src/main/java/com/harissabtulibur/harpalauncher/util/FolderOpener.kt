@@ -306,7 +306,7 @@ object FolderOpener {
      * Lapis 3: ACTION_OPEN_DOCUMENT_TREE dengan EXTRA_INITIAL_URI.
      * Lapis 4: Buka FolderViewActivity bawaan Harpa Launcher + Toast.
      */
-    fun openFolderUniversal(context: Context, filePath: String) {
+    fun openFolderUniversal(context: Context, filePath: String, highlightPath: String = "") {
         val pm = context.packageManager
         val folderUri = buildFolderDocumentUri(filePath)
         val targetFolderPath = resolveTargetFolderPath(filePath)
@@ -314,7 +314,7 @@ object FolderOpener {
         // Jika pengguna memilih Folder View internal Harpa Launcher secara eksplisit
         val preferred = getPreferredFileManager(context)
         if (preferred == PREF_IN_APP) {
-            openInAppFolderViewer(context, targetFolderPath)
+            openInAppFolderViewer(context, targetFolderPath, highlightPath)
             return
         }
 

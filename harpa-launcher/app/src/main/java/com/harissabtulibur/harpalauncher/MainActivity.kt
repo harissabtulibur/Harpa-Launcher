@@ -123,6 +123,7 @@ import android.os.Process
 import android.os.storage.StorageManager
 import android.widget.ProgressBar
 import com.harissabtulibur.harpalauncher.ui.manager.HarpaManagerActivity
+import com.harissabtulibur.harpalauncher.ui.manager.HarpaManagerPrefs
 import com.harissabtulibur.harpalauncher.ui.viewer.FileViewerActivity
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -164,6 +165,7 @@ class MainActivity : AppCompatActivity() {
     private var isSearchOpen = false
     private var isRadialHudOpen = false
     private var hudActionTargetApp: AppInfo? = null
+    private var hudActionTargetFile: IndexedFileItem? = null
     private var hudActionTargetFromDock: Boolean = false
     private var hudActionTargetFromHome: Boolean = false
     private var hudPointerLockActive: Boolean = false
@@ -173,6 +175,8 @@ class MainActivity : AppCompatActivity() {
     private var activeSearchCommand: String? = null
     private var isUpdatingSearchInput = false
     private var lastSearchHasRealResults = false
+    private var lastCompletedSearchQuery: String = ""
+    private var lastDispatchedSearchQuery: String = ""
     private var hasLoadedSettings = false
     private var isInteractingWithHudSliders = false
     private var activeFloatingFolderId: String? = null
@@ -593,7 +597,7 @@ class MainActivity : AppCompatActivity() {
         }
         if (isRadialHudOpen) {
             val card = binding.hudSlidersCard
-            val slidersVisible = card.visibility == View.VISIBLE && hudActionTargetApp == null
+            val slidersVisible = card.visibility == View.VISIBLE && hudActionTargetApp == null && hudActionTargetFile == null
             if (slidersVisible) {
                 val insideCard = isTouchInsideView(card, ev.rawX, ev.rawY)
                 if (ev.actionMasked == MotionEvent.ACTION_DOWN && insideCard) {
@@ -1269,9 +1273,20 @@ class MainActivity : AppCompatActivity() {
 
                 binding.searchOverlay.searchClearButton.visibility =
                     if (raw.isNotEmpty() || activeSearchCommand != null) View.VISIBLE else View.GONE
+                lastDispatchedSearchQuery = raw.trim()
                 performUnifiedSearch(raw)
             }
-            override fun afterTextChanged(s: Editable?) = Unit
+            override fun afterTextChanged(s: Editable?) {
+                if (isUpdatingSearchInput) return
+                val latest = s?.toString().orEmpty()
+                val latestTrimmed = latest.trim()
+                if (latestTrimmed != lastDispatchedSearchQuery) {
+                    lastDispatchedSearchQuery = latestTrimmed
+                    binding.searchOverlay.searchClearButton.visibility =
+                        if (latest.isNotEmpty() || activeSearchCommand != null) View.VISIBLE else View.GONE
+                    performUnifiedSearch(latest)
+                }
+            }
         })
 
         binding.searchOverlay.searchInput.setOnKeyListener { _, keyCode, event ->
@@ -1423,12 +1438,19 @@ class MainActivity : AppCompatActivity() {
                 }
             return
         }
+        // Hindari membuka Chrome jika pencarian karakter terakhir belum selesai atau berbeda!
+        if (searchJob?.isActive == true || query != lastCompletedSearchQuery) {
+            lastDispatchedSearchQuery = query
+            performUnifiedSearch(query, immediate = true)
+            hideKeyboard(binding.searchOverlay.searchInput)
+            return
+        }
         // If there are already matching local results, ONLY hide keyboard (do NOT open Chrome!)
         if (lastSearchHasRealResults) {
             hideKeyboard(binding.searchOverlay.searchInput)
             return
         }
-        // Zero results -> fallback to Chrome / Google search
+        // Zero results on confirmed completed search -> fallback to Chrome / Google search
         val url = "https://www.google.com/search?q=" + Uri.encode(query)
         runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
         closeUnifiedSearch()
@@ -1471,10 +1493,13 @@ class MainActivity : AppCompatActivity() {
         }
         binding.radialHudView.onWedgeSelected = { wedge ->
             val targetApp = hudActionTargetApp
+            val targetFile = hudActionTargetFile
             val fromDock = hudActionTargetFromDock
             val fromHome = hudActionTargetFromHome
             closeRadialHud()
-            if (targetApp != null) {
+            if (targetFile != null) {
+                handleFileHudAction(wedge.id, targetFile)
+            } else if (targetApp != null) {
                 handleAppHudAction(wedge.id, targetApp, fromDock, fromHome)
             } else {
                 when (wedge.id) {
@@ -1485,7 +1510,17 @@ class MainActivity : AppCompatActivity() {
                     }
                     "search" -> openUnifiedSearch()
                     "my_apps" -> showMyAppsFloatingPopup()
-                    "harpa_manager" -> startActivity(HarpaManagerActivity.createIntent(this, "/storage/emulated/0"))
+                    "harpa_manager" -> {
+                        val hmIntent = HarpaManagerActivity.createIntent(
+                            this,
+                            initialPath = "",
+                            highlightPath = "",
+                            resumeLast = true
+                        ).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                        }
+                        startActivity(hmIntent)
+                    }
                     "quick_notes" -> startActivity(Intent(this, QuickNotesActivity::class.java))
                     "wallpaper" -> runCatching { startActivity(Intent(Intent.ACTION_SET_WALLPAPER)) }
                     "quick_actions" -> showQuickActionsDialog()
@@ -1638,7 +1673,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun positionHudSlidersCard(hudCenterY: Float, outerRadius: Float) {
-        if (!isRadialHudOpen || hudActionTargetApp != null) {
+        if (!isRadialHudOpen || hudActionTargetApp != null || hudActionTargetFile != null) {
             binding.hudSlidersCard.visibility = View.GONE
             return
         }
@@ -1663,6 +1698,7 @@ class MainActivity : AppCompatActivity() {
         if (rawX >= 0f && rawY >= 0f && isTouchInsideClockArea(rawX, rawY)) return
         if (activeFloatingFolderId != null) closeFloatingFolder()
         hudActionTargetApp = null
+        hudActionTargetFile = null
         hudActionTargetFromDock = false
         hudActionTargetFromHome = false
         isInteractingWithHudSliders = false
@@ -1695,6 +1731,7 @@ class MainActivity : AppCompatActivity() {
         hudPointerLockActive = false
         isInteractingWithHudSliders = false
         hudActionTargetApp = null
+        hudActionTargetFile = null
         hudActionTargetFromDock = false
         hudActionTargetFromHome = false
         binding.radialHudView.visibility = View.GONE
@@ -1914,6 +1951,7 @@ class MainActivity : AppCompatActivity() {
             preferences.settingsFlow.collectLatest { settings ->
                 val isFirstEmission = !hasLoadedSettings
                 hasLoadedSettings = true
+                HarpaManagerPrefs.saveLauncherAccent(this@MainActivity, settings.accentColor)
                 val themeChanged = lastLoadedIconTheme != settings.iconTheme
                 val modeTextChanged = !isFirstEmission && currentSettings.ultraMinimalMode != settings.ultraMinimalMode
                 val accentChanged = !isFirstEmission && currentSettings.accentColor != settings.accentColor
@@ -2693,6 +2731,9 @@ class MainActivity : AppCompatActivity() {
         isUpdatingSearchInput = true
         binding.searchOverlay.searchInput.setText("")
         isUpdatingSearchInput = false
+        lastCompletedSearchQuery = ""
+        lastDispatchedSearchQuery = ""
+        lastSearchHasRealResults = false
         binding.searchOverlay.searchClearButton.visibility = View.GONE
         activeFilter = SearchFilter.ALL
         val allChip = binding.searchOverlay.searchFilterChips.getChildAt(0) as? Chip
@@ -2705,14 +2746,16 @@ class MainActivity : AppCompatActivity() {
         binding.searchOverlay.root.visibility = View.GONE
     }
 
-    private fun performUnifiedSearch(rawQuery: String) {
+    private fun performUnifiedSearch(rawQuery: String, immediate: Boolean = false) {
         searchJob?.cancel()
         val cmd = activeSearchCommand
         binding.searchOverlay.searchProgressBar.visibility = View.VISIBLE
         searchJob = lifecycleScope.launch {
             try {
                 // Proper debounce so progress bar reflects real search work instead of flickering
-                delay(180L)
+                if (!immediate) {
+                    delay(180L)
+                }
                 val query = rawQuery.trim()
                 val results = mutableListOf<SearchResultItem>()
 
@@ -2778,6 +2821,7 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                     lastSearchHasRealResults = results.any { it !is SearchResultItem.Header && it !is SearchResultItem.WebFallback }
+                    lastCompletedSearchQuery = query
                     searchAdapter.submitList(results)
                     return@launch
                 }
@@ -2971,6 +3015,7 @@ class MainActivity : AppCompatActivity() {
                 // 7. Web Fallback
                 val hasRealResults = results.any { it !is SearchResultItem.Header && it !is SearchResultItem.WebFallback }
                 lastSearchHasRealResults = hasRealResults
+                lastCompletedSearchQuery = query
                 if (!hasRealResults && query.isNotEmpty()) {
                     results.add(SearchResultItem.WebFallback(query))
                 }
@@ -2980,6 +3025,7 @@ class MainActivity : AppCompatActivity() {
                 throw ce
             } catch (_: Throwable) {
                 lastSearchHasRealResults = false
+                lastCompletedSearchQuery = ""
                 if (rawQuery.isNotBlank()) {
                     searchAdapter.submitList(listOf(SearchResultItem.WebFallback(rawQuery.trim())))
                 } else {
@@ -3765,6 +3811,7 @@ class MainActivity : AppCompatActivity() {
         hideKeyboard(binding.root)
         // Aesthetic Radial HUD menu for app long-press (no ugly popup window!)
         hudActionTargetApp = app
+        hudActionTargetFile = null
         hudActionTargetFromDock = fromDock
         hudActionTargetFromHome = fromHome
         val isPinnedDock = fromDock || app.packageName in currentSettings.dockApps
@@ -4029,104 +4076,138 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showFileContextMenu(file: IndexedFileItem) {
-        val dialog = BottomSheetDialog(this)
-        val view = layoutInflater.inflate(R.layout.dialog_file_actions, null)
-        view.findViewById<TextView>(R.id.fileMenuTitle).text = file.name
-        view.findViewById<TextView>(R.id.fileMenuMeta).text =
-            "${FileActionsHelper.formatSize(file.sizeBytes)} · ${file.folderName}"
+        hideKeyboard(binding.root)
+        if (isRadialHudOpen) closeRadialHud()
+        hudActionTargetApp = null
+        hudActionTargetFile = file
+        hudActionTargetFromDock = false
+        hudActionTargetFromHome = false
+        isInteractingWithHudSliders = false
+        val accent = AccentColorHelper.getColorInt(currentSettings.accentColor)
+        val wedges = listOf(
+            RadialHudView.HudWedge("file_open", "Buka", "Harpa Viewer", Color.parseColor("#38BDF8")),
+            RadialHudView.HudWedge("file_harpa_manager", "HarpaMngr", "Buka Folder", Color.parseColor("#60A5FA")),
+            RadialHudView.HudWedge("file_open_with", "Buka dgn", "Pilih Sistem", Color.parseColor("#34D399")),
+            RadialHudView.HudWedge("file_detail", "Detail", "Salin Path", Color.parseColor("#2DD4BF")),
+            RadialHudView.HudWedge("file_share", "Bagikan", "Kirim File", Color.parseColor("#F472B6")),
+            RadialHudView.HudWedge("file_rename", "Rename", "Ganti Nama", Color.parseColor("#A78BFA")),
+            RadialHudView.HudWedge("file_delete", "Hapus", "Konfirmasi 2x", Color.parseColor("#F87171"))
+        )
+        binding.radialHudView.setHudAppearance(
+            currentSettings.hudSizePercent.coerceIn(85, 115),
+            currentSettings.hudColorMode,
+            accent
+        )
+        binding.radialHudView.setThemeOutlineColor(accent)
+        binding.radialHudView.setCustomWedges(wedges, "FILE", file.name)
+        val loc = IntArray(2)
+        binding.radialHudView.getLocationOnScreen(loc)
+        val anchorX = if (lastTouchRawX >= 0f) lastTouchRawX - loc[0] else -1f
+        val anchorY = if (lastTouchRawY >= 0f) lastTouchRawY - loc[1] else -1f
+        binding.radialHudView.setAnchorPoint(anchorX, anchorY)
+        binding.radialHudView.setOpenedByLongPress(true)
+        isRadialHudOpen = true
+        hudPointerLockActive = true
+        binding.hudSlidersCard.visibility = View.GONE
+        binding.radialHudView.bringToFront()
+        binding.radialHudView.alpha = 1f
+        binding.radialHudView.visibility = View.VISIBLE
+    }
 
-        view.findViewById<View>(R.id.btnFileOpenViewer).setOnClickListener {
-            dialog.dismiss()
-            if (FileViewerActivity.isSupported(file)) {
-                runCatching { startActivity(FileViewerActivity.createIntent(this, file)) }
-                    .onFailure { FileActionsHelper.openExternal(this, file) }
-            } else {
+    private fun handleFileHudAction(actionId: String, file: IndexedFileItem) {
+        when (actionId) {
+            "file_open" -> {
+                if (FileViewerActivity.isSupported(file)) {
+                    runCatching { startActivity(FileViewerActivity.createIntent(this, file)) }
+                        .onFailure { FileActionsHelper.openExternal(this, file) }
+                } else {
+                    FileActionsHelper.openExternal(this, file)
+                }
+            }
+            "file_harpa_manager" -> {
+                val targetPath = file.path.ifBlank { "/storage/emulated/0" }
+                val parentDir = File(targetPath).parentFile?.absolutePath ?: "/storage/emulated/0"
+                startActivity(HarpaManagerActivity.createIntent(this, parentDir, highlightPath = targetPath))
+            }
+            "file_open_with" -> {
+                // Langsung buka pemilih aplikasi sistem Android (tanpa floating list custom)
                 FileActionsHelper.openExternal(this, file)
             }
-        }
-        view.findViewById<View>(R.id.btnFileOpenHarpaManager).setOnClickListener {
-            dialog.dismiss()
-            val targetPath = file.path.ifBlank { "/storage/emulated/0" }
-            startActivity(HarpaManagerActivity.createIntent(this, targetPath, targetPath))
-        }
-        view.findViewById<View>(R.id.btnFileOpenWith).setOnClickListener {
-            dialog.dismiss()
-            showOpenFileWithPicker(file)
-        }
-        view.findViewById<View>(R.id.btnFileDetails).setOnClickListener {
-            dialog.dismiss()
-            val fullPath = file.path.ifBlank { file.contentUri }
-            val extLabel = file.extension.ifBlank { file.name.substringAfterLast('.', "-") }.uppercase(Locale.ROOT)
-            val detailText = "Nama: ${file.name}\n" +
-                "Ukuran: ${FileActionsHelper.formatSize(file.sizeBytes)}\n" +
-                "Folder: ${file.folderName}\n" +
-                "Ekstensi: $extLabel\n" +
-                "MIME: ${file.mimeType.ifBlank { "-" }}\n" +
-                "Diubah: ${FileActionsHelper.formatDate(file.dateModified)}\n\n" +
-                "Path Lengkap:\n$fullPath"
-            val msgView = TextView(this).apply {
-                text = detailText
-                textSize = 13f
-                setPadding(dp(20), dp(14), dp(20), dp(8))
-                setTextIsSelectable(true)
+            "file_detail" -> {
+                val fullPath = file.path.ifBlank { file.contentUri }
+                val extLabel = file.extension.ifBlank { file.name.substringAfterLast('.', "-") }.uppercase(Locale.ROOT)
+                val detailText = "Nama: ${file.name}\n" +
+                    "Ukuran: ${FileActionsHelper.formatSize(file.sizeBytes)}\n" +
+                    "Folder: ${file.folderName}\n" +
+                    "Ekstensi: $extLabel\n" +
+                    "MIME: ${file.mimeType.ifBlank { "-" }}\n" +
+                    "Diubah: ${FileActionsHelper.formatDate(file.dateModified)}\n\n" +
+                    "Path Lengkap:\n$fullPath"
+                val msgView = TextView(this).apply {
+                    text = detailText
+                    textSize = 13f
+                    setPadding(dp(20), dp(14), dp(20), dp(8))
+                    setTextIsSelectable(true)
+                }
+                AlertDialog.Builder(this)
+                    .setTitle("Detail File")
+                    .setView(msgView)
+                    .setPositiveButton("Salin Path") { _, _ ->
+                        val cb = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        cb?.setPrimaryClip(ClipData.newPlainText("File Path", fullPath))
+                        Toast.makeText(this, "Path disalin ke clipboard.", Toast.LENGTH_SHORT).show()
+                    }
+                    .setNegativeButton("Tutup", null)
+                    .show()
             }
-            AlertDialog.Builder(this)
-                .setTitle("Detail File")
-                .setView(msgView)
-                .setPositiveButton("Salin Path") { _, _ ->
-                    val cb = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                    cb?.setPrimaryClip(ClipData.newPlainText("File Path", fullPath))
-                    Toast.makeText(this, "Path disalin ke clipboard.", Toast.LENGTH_SHORT).show()
-                }
-                .setNegativeButton("Tutup", null)
-                .show()
-        }
-        view.findViewById<View>(R.id.btnFileShare).setOnClickListener {
-            dialog.dismiss()
-            FileActionsHelper.shareFile(this, file)
-        }
-        view.findViewById<View>(R.id.btnFileDelete).setOnClickListener {
-            dialog.dismiss()
-            AlertDialog.Builder(this)
-                .setTitle("Hapus File")
-                .setMessage("Yakin ingin menghapus ${file.name}?")
-                .setPositiveButton("Hapus") { _, _ ->
-                    if (FileActionsHelper.deleteFile(this, file)) {
-                        lifecycleScope.launch {
-                            fileIndexer.deleteFileRecord(file.path)
-                            performUnifiedSearch(binding.searchOverlay.searchInput.text?.toString().orEmpty())
-                        }
-                        Toast.makeText(this, "File dihapus.", Toast.LENGTH_SHORT).show()
-                    } else {
-                        Toast.makeText(this, "Gagal menghapus file. Pastikan izin All Files / SAF aktif.", Toast.LENGTH_SHORT).show()
+            "file_share" -> FileActionsHelper.shareFile(this, file)
+            "file_delete" -> {
+                // Double-layer confirmation dialog
+                AlertDialog.Builder(this)
+                    .setTitle("Hapus File (Langkah 1/2)")
+                    .setMessage("Anda akan menghapus \"${file.name}\".\nLanjutkan ke konfirmasi akhir?")
+                    .setPositiveButton("Lanjutkan") { _, _ ->
+                        AlertDialog.Builder(this)
+                            .setTitle("Konfirmasi Hapus Permanen (2/2)")
+                            .setMessage("Yakin ingin menghapus permanen \"${file.name}\"?\n\nTindakan ini TIDAK DAPAT dibatalkan.")
+                            .setPositiveButton("Ya, Hapus Permanen") { _, _ ->
+                                if (FileActionsHelper.deleteFile(this, file)) {
+                                    lifecycleScope.launch {
+                                        fileIndexer.deleteFileRecord(file.path)
+                                        performUnifiedSearch(binding.searchOverlay.searchInput.text?.toString().orEmpty(), immediate = true)
+                                    }
+                                    Toast.makeText(this, "File dihapus.", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    Toast.makeText(this, "Gagal menghapus file. Pastikan izin All Files / SAF aktif.", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                            .setNegativeButton("Batal", null)
+                            .show()
                     }
-                }
-                .setNegativeButton("Batal", null)
-                .show()
-        }
-        view.findViewById<View>(R.id.btnFileRename).setOnClickListener {
-            dialog.dismiss()
-            val input = EditText(this).apply { setText(file.name) }
-            AlertDialog.Builder(this)
-                .setTitle("Ganti Nama File")
-                .setView(input)
-                .setPositiveButton("Simpan") { _, _ ->
-                    val renamed = FileActionsHelper.renameFile(this, file, input.text.toString())
-                    if (renamed != null) {
-                        lifecycleScope.launch {
-                            fileIndexer.renameFileRecord(file.path, renamed.name, renamed.absolutePath)
-                            performUnifiedSearch(binding.searchOverlay.searchInput.text?.toString().orEmpty())
+                    .setNegativeButton("Batal", null)
+                    .show()
+            }
+            "file_rename" -> {
+                val input = EditText(this).apply { setText(file.name) }
+                AlertDialog.Builder(this)
+                    .setTitle("Ganti Nama File")
+                    .setView(input)
+                    .setPositiveButton("Simpan") { _, _ ->
+                        val renamed = FileActionsHelper.renameFile(this, file, input.text.toString())
+                        if (renamed != null) {
+                            lifecycleScope.launch {
+                                fileIndexer.renameFileRecord(file.path, renamed.name, renamed.absolutePath)
+                                performUnifiedSearch(binding.searchOverlay.searchInput.text?.toString().orEmpty(), immediate = true)
+                            }
+                            Toast.makeText(this, "Berhasil diganti menjadi ${renamed.name}", Toast.LENGTH_SHORT).show()
+                        } else {
+                            Toast.makeText(this, "Gagal mengganti nama file.", Toast.LENGTH_SHORT).show()
                         }
-                        Toast.makeText(this, "Berhasil diganti menjadi ${renamed.name}", Toast.LENGTH_SHORT).show()
-                    } else {
-                        Toast.makeText(this, "Gagal mengganti nama file.", Toast.LENGTH_SHORT).show()
                     }
-                }
-                .setNegativeButton("Batal", null)
-                .show()
+                    .setNegativeButton("Batal", null)
+                    .show()
+            }
         }
-        dialog.setContentView(view)
-        dialog.show()
     }
 
     private fun showOpenFileWithPicker(file: IndexedFileItem) {

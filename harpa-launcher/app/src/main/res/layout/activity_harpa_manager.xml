@@ -1,10 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/managerRoot"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/managerRootFrame"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#0F172A"
-    android:orientation="vertical">
+    android:background="#0F172A">
+
+    <LinearLayout
+        android:id="@+id/managerRoot"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#0F172A"
+        android:orientation="vertical">
 
     <!-- Top Header Toolbar -->
     <LinearLayout
@@ -452,4 +458,27 @@
             android:padding="6dp"
             android:src="@drawable/ic_close" />
     </LinearLayout>
-</LinearLayout>
+    </LinearLayout>
+
+    <!-- Floating Scroll-to-Top Button (bottom-right, configurable transparency) -->
+    <ImageButton
+        android:id="@+id/btnScrollToTop"
+        android:layout_width="46dp"
+        android:layout_height="46dp"
+        android:layout_gravity="bottom|end"
+        android:layout_marginEnd="16dp"
+        android:layout_marginBottom="78dp"
+        android:contentDescription="Ke atas"
+        android:elevation="14dp"
+        android:padding="11dp"
+        android:src="@drawable/ic_chevron_up"
+        android:visibility="gone" />
+
+    <!-- Full-screen Radial HUD Overlay for File/Folder Long-Press Actions -->
+    <com.harissabtulibur.harpalauncher.ui.hud.RadialHudView
+        android:id="@+id/managerRadialHud"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:elevation="30dp"
+        android:visibility="gone" />
+</FrameLayout>

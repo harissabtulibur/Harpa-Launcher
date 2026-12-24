@@ -6,6 +6,7 @@ import android.content.ClipboardManager
 import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
@@ -20,6 +21,7 @@ import android.text.Editable
 import android.text.TextWatcher
 import android.view.Gravity
 import android.view.LayoutInflater
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.MimeTypeMap
@@ -29,14 +31,17 @@ import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.widget.NestedScrollView
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -50,23 +55,34 @@ import com.harissabtulibur.harpalauncher.data.IndexedFileItem
 import com.harissabtulibur.harpalauncher.data.indexer.FileIndexer
 import com.harissabtulibur.harpalauncher.databinding.ActivityHarpaManagerBinding
 import com.harissabtulibur.harpalauncher.system.PermissionHelper
+import com.harissabtulibur.harpalauncher.ui.hud.RadialHudView
 import com.harissabtulibur.harpalauncher.ui.viewer.FileViewerActivity
 import com.harissabtulibur.harpalauncher.util.AccentColorHelper
 import com.harissabtulibur.harpalauncher.util.FileActionsHelper
 import com.harissabtulibur.harpalauncher.util.FolderOpener
+import com.harissabtulibur.harpalauncher.util.SystemAccessBridge
 import com.harissabtulibur.harpalauncher.util.ThemeManager
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
+import kotlin.coroutines.coroutineContext
+import rikka.shizuku.Shizuku
 import java.io.File
 import java.util.Locale
 
 /**
  * Harpa Manager — File Explorer bawaan Harpa Launcher.
- * Mudah dipakai seperti file manager modern, dengan panel penyimpanan ala Windows (This PC),
- * fitur lengkap Copy / Cut / Paste / Rename / Buat Folder & File / Multi-select / Bookmark,
- * serta Tweak mendalam (warna aksen, folder tint, hidden files, view mode, sort, compact mode).
+ * Fitur lengkap: Radial HUD aksi tahan file/folder, panel penyimpanan ala Windows (This PC)
+ * termasuk SD Card, Copy/Cut/Paste/Rename/Multi-select/Bookmark, tombol panah atas mengambang
+ * dengan transparansi dapat diatur, pemindaian folder besar kooperatif dengan progress & Cancel,
+ * konfirmasi hapus 2 lapis, highlight warna aksen, pelestarian last view, serta dukungan
+ * Read & Write penuh untuk Android/data, Android/obb & folder sistem via Shizuku / ADB / SAF.
  */
 class HarpaManagerActivity : AppCompatActivity() {
 
@@ -78,7 +94,8 @@ class HarpaManagerActivity : AppCompatActivity() {
         val sizeBytes: Long,
         val dateModified: Long,
         val extension: String,
-        val fileItem: IndexedFileItem? = null
+        val fileItem: IndexedFileItem? = null,
+        val accessMode: SystemAccessBridge.AccessMode = SystemAccessBridge.AccessMode.DIRECT
     )
 
     private data class DriveInfo(
@@ -95,15 +112,72 @@ class HarpaManagerActivity : AppCompatActivity() {
     private lateinit var adapter: ManagerEntryAdapter
     private lateinit var managerSettings: HarpaManagerSettings
     private var currentPalette: ThemeManager.ThemePalette = ThemeManager.getPalette("blue")
+    private var highlightAccentColor: Int = Color.parseColor("#3B82F6")
 
     private val primaryRoot: String = "/storage/emulated/0"
     private var currentPath: String = primaryRoot
     private var highlightPath: String = ""
     private var allEntriesInFolder: List<ManagerEntry> = emptyList()
+    private var cachedDriveRoots: Set<String> = emptySet()
     private var currentFilterQuery: String = ""
     private var isSelectionMode: Boolean = false
     private val selectedPaths = LinkedHashSet<String>()
+
     private var loadingDialog: Dialog? = null
+    private var scanningDialog: Dialog? = null
+    private var protectedDialog: Dialog? = null
+    private var folderLoadJob: Job? = null
+    private var pendingProtectedPath: String = ""
+
+    private var hudTargetEntry: ManagerEntry? = null
+    private var isManagerHudVisible: Boolean = false
+    private var lastTouchRawX: Float = -1f
+    private var lastTouchRawY: Float = -1f
+    private var pendingRestoreScrollY: Int = -1
+
+    private val shizukuPermissionListener = Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
+        if (requestCode == SystemAccessBridge.REQUEST_CODE_SHIZUKU) {
+            runOnUiThread {
+                if (grantResult == PackageManager.PERMISSION_GRANTED) {
+                    Toast.makeText(this, "Shizuku aktif! Akses R/W folder sistem dibuka.", Toast.LENGTH_SHORT).show()
+                    dismissProtectedPopup()
+                    val retryPath = pendingProtectedPath.ifBlank { currentPath }
+                    pendingProtectedPath = ""
+                    loadFolder(retryPath, preserveScrollY = false)
+                } else {
+                    Toast.makeText(this, "Izin Shizuku ditolak.", Toast.LENGTH_SHORT).show()
+                    refreshProtectedPopupStatus()
+                }
+            }
+        }
+    }
+
+    private val shizukuBinderReceivedListener = Shizuku.OnBinderReceivedListener {
+        runOnUiThread { refreshProtectedPopupStatus() }
+    }
+
+    private val shizukuBinderDeadListener = Shizuku.OnBinderDeadListener {
+        runOnUiThread { refreshProtectedPopupStatus() }
+    }
+
+    private val safTreeLauncher = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            runCatching { contentResolver.takePersistableUriPermission(uri, flags) }
+                .onFailure {
+                    runCatching {
+                        contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                }
+            Toast.makeText(this, "Izin folder SAF tersimpan.", Toast.LENGTH_SHORT).show()
+            dismissProtectedPopup()
+            val retryPath = pendingProtectedPath.ifBlank { currentPath }
+            pendingProtectedPath = ""
+            loadFolder(retryPath, preserveScrollY = false)
+        } else {
+            refreshProtectedPopupStatus()
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -112,15 +186,14 @@ class HarpaManagerActivity : AppCompatActivity() {
 
         applySystemBarInsets()
         managerSettings = HarpaManagerPrefs.load(this)
+        highlightAccentColor = HarpaManagerPrefs.resolveHighlightAccentColor(this, managerSettings)
 
-        val initialRaw = intent.getStringExtra(EXTRA_INITIAL_PATH).orEmpty()
-        highlightPath = intent.getStringExtra(EXTRA_HIGHLIGHT_PATH).orEmpty()
-        currentPath = normalizeFolderPath(initialRaw.ifBlank { primaryRoot })
+        applyLaunchIntent(intent, isInitialCreate = true)
 
         adapter = ManagerEntryAdapter(
             onClick = { entry -> handleEntryClick(entry) },
             onLongClick = { entry -> handleEntryLongClick(entry) },
-            onMenuClick = { entry -> showEntryActionsSheet(entry) }
+            onMenuClick = { entry -> openEntryRadialHud(entry) }
         )
         binding.managerFilesRecycler.adapter = adapter
         binding.managerFilesRecycler.itemAnimator = null
@@ -129,6 +202,12 @@ class HarpaManagerActivity : AppCompatActivity() {
         setupToolbarControls()
         setupSelectionControls()
         setupClipboardControls()
+        setupScrollToTopControl()
+        setupRadialHud()
+
+        SystemAccessBridge.addPermissionListener(shizukuPermissionListener)
+        SystemAccessBridge.addBinderReceivedListener(shizukuBinderReceivedListener)
+        SystemAccessBridge.addBinderDeadListener(shizukuBinderDeadListener)
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -142,26 +221,114 @@ class HarpaManagerActivity : AppCompatActivity() {
                 applyEffectiveTheme()
             }
         }
+        syncLauncherAccentFromDataStore()
 
         renderStorageAndQuickAccess()
-        loadFolder(currentPath)
+        loadFolder(currentPath, preserveScrollY = false, restoreScrollY = pendingRestoreScrollY)
+        pendingRestoreScrollY = -1
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val hasExplicitHighlight = !intent.getStringExtra(EXTRA_HIGHLIGHT_PATH).isNullOrBlank()
+        val resumeLast = intent.getBooleanExtra(EXTRA_RESUME_LAST, false)
+        if (resumeLast && !hasExplicitHighlight) {
+            // Tetap pada tampilan terakhir tanpa reset ke beranda
+            syncClipboardBar()
+            return
+        }
+        applyLaunchIntent(intent, isInitialCreate = false)
+        loadFolder(currentPath, preserveScrollY = false, restoreScrollY = pendingRestoreScrollY)
+        pendingRestoreScrollY = -1
+    }
+
+    private fun applyLaunchIntent(sourceIntent: Intent?, isInitialCreate: Boolean) {
+        val resumeLast = sourceIntent?.getBooleanExtra(EXTRA_RESUME_LAST, false) == true
+        val rawInitial = sourceIntent?.getStringExtra(EXTRA_INITIAL_PATH).orEmpty()
+        val rawHighlight = sourceIntent?.getStringExtra(EXTRA_HIGHLIGHT_PATH).orEmpty()
+
+        if (rawHighlight.isNotBlank()) {
+            highlightPath = rawHighlight
+            currentPath = normalizeFolderPath(rawInitial.ifBlank { File(rawHighlight).parentFile?.absolutePath ?: primaryRoot })
+            pendingRestoreScrollY = -1
+        } else if (resumeLast && isInitialCreate) {
+            val savedPath = HarpaManagerPrefs.loadLastPath(this)
+            highlightPath = ""
+            currentPath = normalizeFolderPath(savedPath.ifBlank { rawInitial.ifBlank { primaryRoot } })
+            pendingRestoreScrollY = HarpaManagerPrefs.loadLastScrollY(this)
+        } else if (rawInitial.isNotBlank()) {
+            highlightPath = ""
+            currentPath = normalizeFolderPath(rawInitial)
+            pendingRestoreScrollY = -1
+        } else {
+            val savedPath = HarpaManagerPrefs.loadLastPath(this)
+            highlightPath = ""
+            currentPath = normalizeFolderPath(savedPath.ifBlank { primaryRoot })
+            pendingRestoreScrollY = if (isInitialCreate) HarpaManagerPrefs.loadLastScrollY(this) else -1
+        }
+    }
+
+    private fun syncLauncherAccentFromDataStore() {
+        lifecycleScope.launch {
+            runCatching {
+                val app = application as HarpaLauncherApp
+                val settings = app.launcherPreferences.settingsFlow.first()
+                HarpaManagerPrefs.saveLauncherAccent(this@HarpaManagerActivity, settings.accentColor)
+                val nextHighlight = HarpaManagerPrefs.resolveHighlightAccentColor(this@HarpaManagerActivity, managerSettings)
+                if (nextHighlight != highlightAccentColor) {
+                    highlightAccentColor = nextHighlight
+                    applyEffectiveTheme()
+                }
+            }
+        }
     }
 
     override fun onResume() {
         super.onResume()
         updatePermissionBanner()
         syncClipboardBar()
+        syncLauncherAccentFromDataStore()
         renderStorageAndQuickAccess()
+        updateScrollTopButtonVisibility(binding.managerScroll.scrollY)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        HarpaManagerPrefs.saveLastState(this, currentPath, binding.managerScroll.scrollY)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        HarpaManagerPrefs.saveLastState(this, currentPath, binding.managerScroll.scrollY)
     }
 
     override fun onDestroy() {
+        folderLoadJob?.cancel()
+        SystemAccessBridge.removePermissionListener(shizukuPermissionListener)
+        SystemAccessBridge.removeBinderReceivedListener(shizukuBinderReceivedListener)
+        SystemAccessBridge.removeBinderDeadListener(shizukuBinderDeadListener)
         hideLoadingPopup()
+        hideScanningPopup()
+        dismissProtectedPopup()
         super.onDestroy()
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN || ev.actionMasked == MotionEvent.ACTION_MOVE) {
+            lastTouchRawX = ev.rawX
+            lastTouchRawY = ev.rawY
+        }
+        if (isManagerHudVisible) {
+            binding.managerRadialHud.handleForwardedTouch(ev.rawX, ev.rawY, ev.actionMasked)
+            return true
+        }
+        return super.dispatchTouchEvent(ev)
     }
 
     private fun applySystemBarInsets() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        ViewCompat.setOnApplyWindowInsetsListener(binding.managerRoot) { _, insets ->
+        ViewCompat.setOnApplyWindowInsetsListener(binding.managerRootFrame) { _, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             binding.managerToolbar.setPadding(
                 dp(6) + bars.left,
@@ -175,9 +342,15 @@ class HarpaManagerActivity : AppCompatActivity() {
                 dp(14) + bars.right,
                 dp(10) + bars.bottom
             )
+            val lp = binding.btnScrollToTop.layoutParams as? ViewGroup.MarginLayoutParams
+            if (lp != null) {
+                lp.bottomMargin = dp(78) + bars.bottom
+                lp.marginEnd = dp(16) + bars.right
+                binding.btnScrollToTop.layoutParams = lp
+            }
             insets
         }
-        ViewCompat.requestApplyInsets(binding.managerRoot)
+        ViewCompat.requestApplyInsets(binding.managerRootFrame)
     }
 
     private fun setupToolbarControls() {
@@ -191,11 +364,11 @@ class HarpaManagerActivity : AppCompatActivity() {
         }
         binding.managerSearchInput.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+            override fun afterTextChanged(s: Editable?) {
                 currentFilterQuery = s?.toString().orEmpty().trim()
                 applyFilterAndRender()
             }
-            override fun afterTextChanged(s: Editable?) = Unit
         })
         binding.btnManagerAdd.setOnClickListener { showCreateNewDialog() }
         binding.btnManagerTweaks.setOnClickListener { showTweaksBottomSheet() }
@@ -252,6 +425,189 @@ class HarpaManagerActivity : AppCompatActivity() {
         }
     }
 
+    private fun setupScrollToTopControl() {
+        binding.btnScrollToTop.setOnClickListener {
+            binding.managerScroll.smoothScrollTo(0, 0)
+        }
+        binding.managerScroll.setOnScrollChangeListener(
+            NestedScrollView.OnScrollChangeListener { _, _, scrollY, _, _ ->
+                updateScrollTopButtonVisibility(scrollY)
+            }
+        )
+    }
+
+    private fun updateScrollTopButtonVisibility(scrollY: Int) {
+        val threshold = if (binding.managerStorageSection.visibility == View.VISIBLE &&
+            binding.managerStorageSection.height > 0
+        ) {
+            binding.managerStorageSection.height
+        } else {
+            dp(160)
+        }
+        val shouldShow = scrollY > threshold
+        binding.btnScrollToTop.alpha = managerSettings.scrollTopAlphaPercent.coerceIn(20, 100) / 100f
+        binding.btnScrollToTop.visibility = if (shouldShow) View.VISIBLE else View.GONE
+    }
+
+    private fun setupRadialHud() {
+        binding.managerRadialHud.onWedgeSelected = { wedge ->
+            val target = hudTargetEntry
+            closeRadialHud()
+            if (target != null) {
+                handleRadialHudAction(wedge.id, target)
+            }
+        }
+        binding.managerRadialHud.onDismissRequested = {
+            closeRadialHud()
+        }
+    }
+
+    private fun openEntryRadialHud(entry: ManagerEntry) {
+        hudTargetEntry = entry
+        val accent = highlightAccentColor
+        val wedges = if (entry.isDirectory) {
+            val isPinned = entry.path in managerSettings.bookmarks
+            listOf(
+                RadialHudView.HudWedge("open", "Buka", "Masuk Folder", Color.parseColor("#38BDF8")),
+                RadialHudView.HudWedge("pin", if (isPinned) "Lepas Pin" else "Pin", "Akses Cepat", Color.parseColor("#FBBF24")),
+                RadialHudView.HudWedge("copy", "Salin", "Copy Folder", Color.parseColor("#34D399")),
+                RadialHudView.HudWedge("move", "Pindah", "Cut Folder", Color.parseColor("#FB923C")),
+                RadialHudView.HudWedge("rename", "Rename", "Ganti Nama", Color.parseColor("#A78BFA")),
+                RadialHudView.HudWedge("select", "Pilih", "Multi-Select", Color.parseColor("#2DD4BF")),
+                RadialHudView.HudWedge("detail", "Detail", "Path & Info", Color.parseColor("#60A5FA")),
+                RadialHudView.HudWedge("delete", "Hapus", "Konfirmasi 2x", Color.parseColor("#F87171"))
+            )
+        } else {
+            listOf(
+                RadialHudView.HudWedge("open", "Buka", "Harpa Viewer", Color.parseColor("#38BDF8")),
+                RadialHudView.HudWedge("open_with", "Buka dgn", "Pilih Sistem", Color.parseColor("#60A5FA")),
+                RadialHudView.HudWedge("share", "Bagikan", "Kirim File", Color.parseColor("#F472B6")),
+                RadialHudView.HudWedge("copy", "Salin", "Copy File", Color.parseColor("#34D399")),
+                RadialHudView.HudWedge("move", "Pindah", "Cut File", Color.parseColor("#FB923C")),
+                RadialHudView.HudWedge("rename", "Rename", "Ganti Nama", Color.parseColor("#A78BFA")),
+                RadialHudView.HudWedge("detail", "Detail", "Path & Info", Color.parseColor("#2DD4BF")),
+                RadialHudView.HudWedge("delete", "Hapus", "Konfirmasi 2x", Color.parseColor("#F87171"))
+            )
+        }
+
+        val loc = IntArray(2)
+        binding.managerRadialHud.getLocationOnScreen(loc)
+        val anchorX = if (lastTouchRawX >= 0f) lastTouchRawX - loc[0] else -1f
+        val anchorY = if (lastTouchRawY >= 0f) lastTouchRawY - loc[1] else -1f
+
+        binding.managerRadialHud.setHudAppearance(95, "random", accent)
+        binding.managerRadialHud.setThemeOutlineColor(accent)
+        binding.managerRadialHud.setCustomWedges(
+            wedges,
+            if (entry.isDirectory) "FOLDER" else "FILE",
+            entry.name
+        )
+        binding.managerRadialHud.setAnchorPoint(anchorX, anchorY)
+        binding.managerRadialHud.setOpenedByLongPress(true)
+        binding.managerRadialHud.visibility = View.VISIBLE
+        isManagerHudVisible = true
+    }
+
+    private fun closeRadialHud() {
+        isManagerHudVisible = false
+        hudTargetEntry = null
+        binding.managerRadialHud.clearSelection()
+        binding.managerRadialHud.visibility = View.GONE
+    }
+
+    private fun handleRadialHudAction(actionId: String, entry: ManagerEntry) {
+        when (actionId) {
+            "open" -> {
+                if (entry.isDirectory) {
+                    highlightPath = ""
+                    loadFolder(entry.path)
+                } else {
+                    openManagerFile(entry, preferViewer = true)
+                }
+            }
+            "open_with" -> {
+                if (entry.isDirectory) {
+                    showExternalFolderChooser(entry.path)
+                } else {
+                    openManagerFile(entry, preferViewer = false)
+                }
+            }
+            "share" -> {
+                if (!entry.isDirectory) {
+                    openManagerFileForShare(entry)
+                }
+            }
+            "pin" -> toggleBookmark(entry.path)
+            "copy" -> {
+                HarpaClipboard.set(HarpaClipboard.Mode.COPY, listOf(entry.path))
+                syncClipboardBar()
+                Toast.makeText(this, "\"${entry.name}\" siap disalin. Buka folder tujuan lalu Tempel.", Toast.LENGTH_SHORT).show()
+            }
+            "move" -> {
+                HarpaClipboard.set(HarpaClipboard.Mode.MOVE, listOf(entry.path))
+                syncClipboardBar()
+                Toast.makeText(this, "\"${entry.name}\" siap dipindah. Buka folder tujuan lalu Tempel.", Toast.LENGTH_SHORT).show()
+            }
+            "rename" -> showRenameDialog(entry)
+            "select" -> enterSelectionMode(entry.path)
+            "detail" -> showEntryDetailsDialog(entry)
+            "delete" -> confirmDeletePaths(listOf(entry.path))
+        }
+    }
+
+    private fun openManagerFile(entry: ManagerEntry, preferViewer: Boolean) {
+        if (entry.accessMode == SystemAccessBridge.AccessMode.SHIZUKU ||
+            (SystemAccessBridge.isProtectedPath(entry.path) && !File(entry.path).canRead())
+        ) {
+            showLoadingPopup("Membuka File Sistem", "Menyiapkan ${entry.name} via Shizuku...")
+            lifecycleScope.launch {
+                val tmp = withContext(Dispatchers.IO) {
+                    SystemAccessBridge.copyToTempFileViaShizuku(this@HarpaManagerActivity, entry.path)
+                }
+                hideLoadingPopup()
+                if (tmp == null) {
+                    showProtectedSystemPopup(entry.path)
+                    return@launch
+                }
+                val item = buildIndexedItemFromFile(tmp).copy(name = entry.name)
+                if (preferViewer && FileViewerActivity.isSupported(item)) {
+                    startActivity(FileViewerActivity.createIntent(this@HarpaManagerActivity, item))
+                } else {
+                    FileActionsHelper.openExternal(this@HarpaManagerActivity, item)
+                }
+            }
+            return
+        }
+        val item = entry.fileItem ?: buildIndexedItemFromFile(File(entry.path))
+        if (preferViewer && FileViewerActivity.isSupported(item)) {
+            startActivity(FileViewerActivity.createIntent(this, item))
+        } else {
+            FileActionsHelper.openExternal(this, item)
+        }
+    }
+
+    private fun openManagerFileForShare(entry: ManagerEntry) {
+        if (entry.accessMode == SystemAccessBridge.AccessMode.SHIZUKU ||
+            (SystemAccessBridge.isProtectedPath(entry.path) && !File(entry.path).canRead())
+        ) {
+            showLoadingPopup("Menyiapkan File", "Menyalin sementara ${entry.name} via Shizuku...")
+            lifecycleScope.launch {
+                val tmp = withContext(Dispatchers.IO) {
+                    SystemAccessBridge.copyToTempFileViaShizuku(this@HarpaManagerActivity, entry.path)
+                }
+                hideLoadingPopup()
+                if (tmp == null) {
+                    showProtectedSystemPopup(entry.path)
+                    return@launch
+                }
+                FileActionsHelper.shareFile(this@HarpaManagerActivity, buildIndexedItemFromFile(tmp).copy(name = entry.name))
+            }
+            return
+        }
+        val item = entry.fileItem ?: buildIndexedItemFromFile(File(entry.path))
+        FileActionsHelper.shareFile(this, item)
+    }
+
     private fun toggleSearchBar() {
         val show = binding.managerSearchBar.visibility != View.VISIBLE
         binding.managerSearchBar.visibility = if (show) View.VISIBLE else View.GONE
@@ -265,6 +621,10 @@ class HarpaManagerActivity : AppCompatActivity() {
     }
 
     private fun navigateBack() {
+        if (isManagerHudVisible) {
+            closeRadialHud()
+            return
+        }
         if (isSelectionMode) {
             exitSelectionMode()
             return
@@ -276,8 +636,13 @@ class HarpaManagerActivity : AppCompatActivity() {
             applyFilterAndRender()
             return
         }
+        val cleanCur = currentPath.trimEnd('/')
+        if (cleanCur == primaryRoot || cleanCur in cachedDriveRoots) {
+            finish()
+            return
+        }
         val parent = File(currentPath).parentFile?.absolutePath
-        if (currentPath != primaryRoot && !parent.isNullOrBlank() && parent.startsWith("/storage")) {
+        if (!parent.isNullOrBlank() && parent.startsWith("/storage")) {
             if (parent == "/storage/emulated" || parent == "/storage") {
                 finish()
             } else {
@@ -294,15 +659,17 @@ class HarpaManagerActivity : AppCompatActivity() {
         } else {
             LinearLayoutManager(this)
         }
-        adapter.updateSettings(managerSettings, currentPalette, isSelectionMode, selectedPaths, highlightPath)
+        adapter.updateSettings(managerSettings, currentPalette, highlightAccentColor, isSelectionMode, selectedPaths, highlightPath)
     }
 
     private fun applyEffectiveTheme() {
         val p = HarpaManagerPrefs.resolveEffectivePalette(this, managerSettings)
         currentPalette = p
+        highlightAccentColor = HarpaManagerPrefs.resolveHighlightAccentColor(this, managerSettings)
         val iconTint = ColorStateList.valueOf(p.iconTint)
         val secondaryTint = ColorStateList.valueOf(p.textSecondary)
 
+        binding.managerRootFrame.setBackgroundColor(p.background)
         binding.managerRoot.setBackgroundColor(p.background)
         binding.managerToolbar.setBackgroundColor(p.surface)
         binding.managerToolbarDivider.setBackgroundColor(p.border)
@@ -319,7 +686,7 @@ class HarpaManagerActivity : AppCompatActivity() {
         binding.managerSearchIcon.imageTintList = iconTint
         binding.btnManagerSearchClear.imageTintList = secondaryTint
         binding.btnSelCancel.imageTintList = secondaryTint
-        binding.btnClipboardCancel.imageTintList = ColorStateList.valueOf(Color.WHITE)
+        binding.btnClipboardCancel.imageTintList = ColorStateList.valueOf(p.textSecondary)
 
         binding.managerTitleText.setTextColor(p.textPrimary)
         binding.managerSubtitleText.setTextColor(p.textSecondary)
@@ -347,7 +714,17 @@ class HarpaManagerActivity : AppCompatActivity() {
             if (currentPath in managerSettings.bookmarks) p.iconTint else p.textSecondary
         )
 
-        binding.managerLoading.indeterminateTintList = ColorStateList.valueOf(p.primary)
+        binding.managerLoading.indeterminateTintList = ColorStateList.valueOf(highlightAccentColor)
+
+        binding.btnScrollToTop.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(highlightAccentColor)
+            setStroke(dp(1), Color.argb(110, 255, 255, 255))
+        }
+        binding.btnScrollToTop.imageTintList = ColorStateList.valueOf(
+            ThemeManager.getContrastTextColor(highlightAccentColor)
+        )
+        binding.btnScrollToTop.alpha = managerSettings.scrollTopAlphaPercent.coerceIn(20, 100) / 100f
 
         binding.managerPermissionBanner.background = ThemeManager.makeOutlinedDrawable(
             fillColor = Color.argb(42, 245, 158, 11),
@@ -367,10 +744,9 @@ class HarpaManagerActivity : AppCompatActivity() {
         binding.managerClipboardIcon.imageTintList = iconTint
         binding.btnClipboardPaste.background = GradientDrawable().apply {
             cornerRadius = dp(8).toFloat()
-            setColor(p.primary)
+            setColor(highlightAccentColor)
         }
-        binding.btnClipboardPaste.setTextColor(ThemeManager.getContrastTextColor(p.primary))
-        binding.btnClipboardCancel.imageTintList = ColorStateList.valueOf(p.textSecondary)
+        binding.btnClipboardPaste.setTextColor(ThemeManager.getContrastTextColor(highlightAccentColor))
 
         window.statusBarColor = p.surface
         window.navigationBarColor = p.background
@@ -378,7 +754,7 @@ class HarpaManagerActivity : AppCompatActivity() {
         renderBreadcrumbs()
         renderStorageAndQuickAccess()
         updateStatusStrip()
-        adapter.updateSettings(managerSettings, p, isSelectionMode, selectedPaths, highlightPath)
+        adapter.updateSettings(managerSettings, p, highlightAccentColor, isSelectionMode, selectedPaths, highlightPath)
     }
 
     private fun updatePermissionBanner() {
@@ -398,25 +774,40 @@ class HarpaManagerActivity : AppCompatActivity() {
 
     private fun renderStorageAndQuickAccess() {
         val p = currentPalette
-        val isRootView = currentPath == primaryRoot || currentPath.equals(Environment.getExternalStorageDirectory().absolutePath, true)
+        val drives = queryDriveInfos()
+        cachedDriveRoots = drives.map { it.path.trimEnd('/') }.toSet()
+
+        val cleanCurrent = currentPath.trimEnd('/')
+        val primaryEnv = Environment.getExternalStorageDirectory().absolutePath.trimEnd('/')
+        val isRootView = cleanCurrent == primaryRoot ||
+            cleanCurrent.equals(primaryEnv, ignoreCase = true) ||
+            cleanCurrent in cachedDriveRoots
+
         val showPanel = managerSettings.showStoragePanel && isRootView
         binding.managerStorageSection.visibility = if (showPanel) View.VISIBLE else View.GONE
         if (!showPanel) return
 
-        // Windows-style drive cards
         val drivesContainer = binding.managerDrivesContainer
         drivesContainer.removeAllViews()
-        val drives = queryDriveInfos()
         val inflater = LayoutInflater.from(this)
         val density = resources.displayMetrics.density
 
         drives.forEachIndexed { idx, drive ->
             val card = inflater.inflate(R.layout.item_harpa_drive_card, drivesContainer, false)
+            val isActiveDrive = cleanCurrent == drive.path.trimEnd('/')
             card.background = ThemeManager.makeOutlinedDrawable(
-                fillColor = p.cardBg,
-                borderColor = ThemeManager.getOutlineColor(p.id, if (p.isLight) 160 else 120),
+                fillColor = if (isActiveDrive) {
+                    Color.argb(38, Color.red(highlightAccentColor), Color.green(highlightAccentColor), Color.blue(highlightAccentColor))
+                } else {
+                    p.cardBg
+                },
+                borderColor = if (isActiveDrive) {
+                    highlightAccentColor
+                } else {
+                    ThemeManager.getOutlineColor(p.id, if (p.isLight) 160 else 120)
+                },
                 cornerDp = 12f,
-                strokeDp = 1f,
+                strokeDp = if (isActiveDrive) 2f else 1f,
                 density = density
             )
             val letter = if (!drive.isRemovable) "C:" else "${('D' + (idx - 1).coerceAtLeast(0))}:"
@@ -427,7 +818,7 @@ class HarpaManagerActivity : AppCompatActivity() {
             val barColor = when {
                 drive.usedPercent >= 92 -> Color.parseColor("#EF4444")
                 drive.usedPercent >= 80 -> Color.parseColor("#F59E0B")
-                else -> p.primary
+                else -> if (isActiveDrive) highlightAccentColor else p.primary
             }
             card.findViewById<ImageView>(R.id.driveIcon).imageTintList = ColorStateList.valueOf(barColor)
             card.findViewById<TextView>(R.id.drivePercent).apply {
@@ -444,12 +835,15 @@ class HarpaManagerActivity : AppCompatActivity() {
                 setTextColor(p.textSecondary)
             }
             card.setOnClickListener {
-                if (drive.path.isNotBlank()) loadFolder(drive.path)
+                if (drive.path.isNotBlank()) {
+                    highlightPath = ""
+                    loadFolder(drive.path, preserveScrollY = false, restoreScrollY = 0)
+                }
             }
             drivesContainer.addView(card)
         }
 
-        // Quick access chips (standard folders + pinned bookmarks)
+        // Quick access chips (standard folders + Android/data + Android/obb + pinned bookmarks)
         val qa = binding.managerQuickAccessContainer
         qa.removeAllViews()
         val quickItems = mutableListOf(
@@ -460,6 +854,8 @@ class HarpaManagerActivity : AppCompatActivity() {
             "Gambar" to "$primaryRoot/Pictures",
             "Musik" to "$primaryRoot/Music",
             "Video" to "$primaryRoot/Movies",
+            "Android/data" to "$primaryRoot/Android/data",
+            "Android/obb" to "$primaryRoot/Android/obb",
             "WhatsApp" to "$primaryRoot/Android/media/com.whatsapp/WhatsApp/Media"
         )
         managerSettings.bookmarks.forEach { path ->
@@ -474,10 +870,10 @@ class HarpaManagerActivity : AppCompatActivity() {
                 textSize = 11.5f
                 setPadding(dp(11), dp(6), dp(11), dp(6))
                 val active = currentPath == targetPath
-                setTextColor(if (active) ThemeManager.getContrastTextColor(p.primary) else p.textPrimary)
+                setTextColor(if (active) ThemeManager.getContrastTextColor(highlightAccentColor) else p.textPrimary)
                 background = ThemeManager.makeOutlinedDrawable(
-                    fillColor = if (active) p.primary else p.cardBg,
-                    borderColor = if (active) p.primary else ThemeManager.getOutlineColor(p.id, 110),
+                    fillColor = if (active) highlightAccentColor else p.cardBg,
+                    borderColor = if (active) highlightAccentColor else ThemeManager.getOutlineColor(p.id, 110),
                     cornerDp = 16f,
                     strokeDp = 1f,
                     density = density
@@ -488,7 +884,10 @@ class HarpaManagerActivity : AppCompatActivity() {
                 ).apply {
                     marginEnd = dp(6)
                 }
-                setOnClickListener { loadFolder(targetPath) }
+                setOnClickListener {
+                    highlightPath = ""
+                    loadFolder(targetPath)
+                }
             }
             qa.addView(chip)
         }
@@ -580,7 +979,10 @@ class HarpaManagerActivity : AppCompatActivity() {
                 setPadding(dp(8), dp(4), dp(8), dp(4))
                 setTextColor(if (isLast) p.iconTint else p.textSecondary)
                 if (isLast) setTypeface(typeface, android.graphics.Typeface.BOLD)
-                setOnClickListener { loadFolder(path) }
+                setOnClickListener {
+                    highlightPath = ""
+                    loadFolder(path)
+                }
             }
             container.addView(tv)
             if (!isLast) {
@@ -607,7 +1009,16 @@ class HarpaManagerActivity : AppCompatActivity() {
         }
         val dirArrow = if (managerSettings.sortAsc) "↑" else "↓"
         val hiddenLabel = if (managerSettings.showHiddenFiles) "On" else "Off"
-        binding.managerSortBadge.text = "Urut: $sortLabel $dirArrow · Hidden: $hiddenLabel"
+        val modeTag = if (SystemAccessBridge.isProtectedPath(currentPath)) {
+            when {
+                SystemAccessBridge.hasShizukuPermission() -> " · Shizuku R/W"
+                SystemAccessBridge.getPersistedSafTreeUriFor(this, currentPath) != null -> " · SAF"
+                else -> " · Sistem"
+            }
+        } else {
+            ""
+        }
+        binding.managerSortBadge.text = "Urut: $sortLabel $dirArrow · Hidden: $hiddenLabel$modeTag"
         binding.btnManagerToggleView.text = if (managerSettings.viewMode == "grid") "Grid" else "List"
         val pinned = currentPath in managerSettings.bookmarks
         binding.btnManagerBookmark.text = if (pinned) "★ Disemat" else "☆ Pin"
@@ -661,8 +1072,24 @@ class HarpaManagerActivity : AppCompatActivity() {
         }
     }
 
-    private fun loadFolder(path: String) {
-        currentPath = normalizeFolderPath(path)
+    private fun loadFolder(
+        path: String,
+        preserveScrollY: Boolean = false,
+        restoreScrollY: Int = -1
+    ) {
+        val targetPath = normalizeFolderPath(path)
+        val savedScrollY = if (restoreScrollY >= 0) {
+            restoreScrollY
+        } else if (preserveScrollY) {
+            binding.managerScroll.scrollY
+        } else {
+            0
+        }
+
+        val previousPath = currentPath
+        currentPath = targetPath
+        HarpaManagerPrefs.saveLastState(this, currentPath, savedScrollY)
+
         binding.managerTitleText.text = if (currentPath == primaryRoot) {
             "Harpa Manager"
         } else {
@@ -675,39 +1102,205 @@ class HarpaManagerActivity : AppCompatActivity() {
         renderStorageAndQuickAccess()
         updateStatusStrip()
 
-        lifecycleScope.launch {
-            val loaded = withContext(Dispatchers.IO) {
-                readFolderEntries(currentPath)
+        folderLoadJob?.cancel()
+        val needsProtectedWarning = SystemAccessBridge.isProtectedPath(targetPath)
+        var lastProgressUpdateMs = 0L
+
+        folderLoadJob = lifecycleScope.launch {
+            try {
+                val (loaded, requiresProtectedPopup) = withContext(Dispatchers.IO) {
+                    readFolderEntriesWithProgress(targetPath) { scanned, total ->
+                        val now = System.currentTimeMillis()
+                        if (total >= 60 && (scanned == 1 || scanned == total || now - lastProgressUpdateMs >= 75L)) {
+                            lastProgressUpdateMs = now
+                            lifecycleScope.launch(Dispatchers.Main) {
+                                if (!isFinishing && !isDestroyed) {
+                                    showOrUpdateScanningPopup(FolderOpener.getFolderName(targetPath), scanned, total)
+                                }
+                            }
+                        }
+                    }
+                }
+                hideScanningPopup()
+                binding.managerLoading.visibility = View.GONE
+                allEntriesInFolder = loaded
+                applyFilterAndRender()
+
+                if (savedScrollY > 0 && highlightPath.isBlank()) {
+                    binding.managerScroll.post {
+                        binding.managerScroll.scrollTo(0, savedScrollY)
+                        updateScrollTopButtonVisibility(savedScrollY)
+                    }
+                } else if (highlightPath.isBlank()) {
+                    binding.managerScroll.post {
+                        binding.managerScroll.scrollTo(0, 0)
+                        updateScrollTopButtonVisibility(0)
+                    }
+                }
+
+                if (requiresProtectedPopup && needsProtectedWarning) {
+                    showProtectedSystemPopup(targetPath)
+                }
+            } catch (_: CancellationException) {
+                hideScanningPopup()
+                binding.managerLoading.visibility = View.GONE
+                // Restore previous valid path label if user cancelled mid-navigation
+                if (allEntriesInFolder.isNotEmpty() && previousPath != targetPath) {
+                    currentPath = previousPath
+                    binding.managerTitleText.text = if (currentPath == primaryRoot) {
+                        "Harpa Manager"
+                    } else {
+                        FolderOpener.getFolderName(currentPath)
+                    }
+                    binding.managerSubtitleText.text = currentPath
+                    renderBreadcrumbs()
+                    renderStorageAndQuickAccess()
+                    updateStatusStrip()
+                }
             }
-            allEntriesInFolder = loaded
-            binding.managerLoading.visibility = View.GONE
-            applyFilterAndRender()
         }
     }
 
-    private suspend fun readFolderEntries(dirPath: String): List<ManagerEntry> {
+    private suspend fun readFolderEntriesWithProgress(
+        dirPath: String,
+        onProgress: (scanned: Int, total: Int) -> Unit
+    ): Pair<List<ManagerEntry>, Boolean> {
         val includeHidden = managerSettings.showHiddenFiles
-        val dir = File(dirPath)
-        val directList = runCatching { dir.listFiles()?.toList() }.getOrNull()
-        if (directList != null && (directList.isNotEmpty() || PermissionHelper.hasAllFilesAccess())) {
-            return directList
-                .filter { includeHidden || !it.name.startsWith(".") }
-                .map { file ->
-                    val ext = file.extension.lowercase(Locale.ROOT)
-                    ManagerEntry(
-                        name = file.name,
-                        path = file.absolutePath,
-                        isDirectory = file.isDirectory,
-                        isHidden = file.isHidden || file.name.startsWith("."),
-                        sizeBytes = if (file.isFile) file.length() else 0L,
-                        dateModified = file.lastModified(),
-                        extension = if (file.isDirectory) "" else ext,
-                        fileItem = if (file.isFile) buildIndexedItemFromFile(file) else null
+        val isProtected = SystemAccessBridge.isProtectedPath(dirPath)
+
+        // 1. Jika path dilindungi sistem & Shizuku sudah berizin, gunakan Shizuku R/W langsung
+        if (isProtected && SystemAccessBridge.hasShizukuPermission()) {
+            val shizukuList = SystemAccessBridge.listDirectoryViaShizuku(dirPath, includeHidden)
+            if (shizukuList != null) {
+                val total = shizukuList.size
+                val mapped = ArrayList<ManagerEntry>(total)
+                shizukuList.forEachIndexed { idx, entry ->
+                    if (idx % 40 == 0) {
+                        coroutineContext.ensureActive()
+                        yield()
+                    }
+                    onProgress(idx + 1, total)
+                    val ext = if (entry.isDirectory) "" else entry.name.substringAfterLast('.', "").lowercase(Locale.ROOT)
+                    val mime = if (entry.isDirectory) "" else MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext).orEmpty()
+                    mapped.add(
+                        ManagerEntry(
+                            name = entry.name,
+                            path = entry.path,
+                            isDirectory = entry.isDirectory,
+                            isHidden = entry.name.startsWith("."),
+                            sizeBytes = entry.sizeBytes,
+                            dateModified = entry.lastModifiedMillis,
+                            extension = ext,
+                            fileItem = if (entry.isDirectory) null else IndexedFileItem(
+                                id = entry.path.hashCode().toLong(),
+                                name = entry.name,
+                                path = entry.path,
+                                mimeType = mime,
+                                extension = ext,
+                                category = classifyCategory(ext, mime),
+                                sizeBytes = entry.sizeBytes,
+                                dateModified = entry.lastModifiedMillis,
+                                folderName = FolderOpener.getFolderName(dirPath),
+                                contentUri = ""
+                            ),
+                            accessMode = SystemAccessBridge.AccessMode.SHIZUKU
+                        )
                     )
                 }
+                return mapped to false
+            }
         }
 
-        // Fallback 1: Room index
+        // 2. Akses langsung File API menggunakan dir.list() agar hemat RAM untuk folder besar
+        val dir = File(dirPath)
+        val rawNames = if (isProtected && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !dir.canRead()) {
+            null
+        } else {
+            runCatching { dir.list() }.getOrNull()
+        }
+
+        if (rawNames != null && (rawNames.isNotEmpty() || (!isProtected && PermissionHelper.hasAllFilesAccess()))) {
+            val total = rawNames.size
+            val entries = ArrayList<ManagerEntry>(total)
+            for (i in rawNames.indices) {
+                if (i % 35 == 0) {
+                    coroutineContext.ensureActive()
+                    yield()
+                }
+                onProgress(i + 1, total)
+                val name = rawNames[i]
+                if (!includeHidden && name.startsWith(".")) continue
+                val file = File(dir, name)
+                val isDir = file.isDirectory
+                val ext = if (isDir) "" else name.substringAfterLast('.', "").lowercase(Locale.ROOT)
+                val size = if (isDir) 0L else file.length()
+                val mod = file.lastModified()
+                entries.add(
+                    ManagerEntry(
+                        name = name,
+                        path = file.absolutePath,
+                        isDirectory = isDir,
+                        isHidden = name.startsWith(".") || file.isHidden,
+                        sizeBytes = size,
+                        dateModified = mod,
+                        extension = ext,
+                        fileItem = if (isDir) null else buildIndexedItemFromFile(file),
+                        accessMode = SystemAccessBridge.AccessMode.DIRECT
+                    )
+                )
+            }
+            return entries to false
+        }
+
+        // 3. Jika path dilindungi sistem & SAF sudah diizinkan
+        if (isProtected && SystemAccessBridge.getPersistedSafTreeUriFor(this, dirPath) != null) {
+            val safList = SystemAccessBridge.listDirectoryViaSaf(this, dirPath, includeHidden)
+            if (safList != null) {
+                val total = safList.size
+                val mapped = ArrayList<ManagerEntry>(total)
+                safList.forEachIndexed { idx, entry ->
+                    if (idx % 40 == 0) {
+                        coroutineContext.ensureActive()
+                        yield()
+                    }
+                    onProgress(idx + 1, total)
+                    val ext = if (entry.isDirectory) "" else entry.name.substringAfterLast('.', "").lowercase(Locale.ROOT)
+                    val mime = if (entry.isDirectory) "" else MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext).orEmpty()
+                    mapped.add(
+                        ManagerEntry(
+                            name = entry.name,
+                            path = entry.path,
+                            isDirectory = entry.isDirectory,
+                            isHidden = entry.name.startsWith("."),
+                            sizeBytes = entry.sizeBytes,
+                            dateModified = entry.lastModifiedMillis,
+                            extension = ext,
+                            fileItem = if (entry.isDirectory) null else IndexedFileItem(
+                                id = entry.path.hashCode().toLong(),
+                                name = entry.name,
+                                path = entry.path,
+                                mimeType = mime,
+                                extension = ext,
+                                category = classifyCategory(ext, mime),
+                                sizeBytes = entry.sizeBytes,
+                                dateModified = entry.lastModifiedMillis,
+                                folderName = FolderOpener.getFolderName(dirPath),
+                                contentUri = ""
+                            ),
+                            accessMode = SystemAccessBridge.AccessMode.SAF
+                        )
+                    )
+                }
+                return mapped to false
+            }
+        }
+
+        // 4. Jika path dilindungi sistem dan belum ada akses Shizuku/SAF -> tampilkan popup
+        if (isProtected) {
+            return emptyList<ManagerEntry>() to true
+        }
+
+        // 5. Fallback Room Index
         val prefix = dirPath.trimEnd('/') + "/"
         val dbItems = runCatching {
             (application as HarpaLauncherApp).fileDatabase.fileDao().getFilesInFolder(prefix, 800)
@@ -715,6 +1308,7 @@ class HarpaManagerActivity : AppCompatActivity() {
 
         val resultMap = LinkedHashMap<String, ManagerEntry>()
         for (entity in dbItems) {
+            coroutineContext.ensureActive()
             if (!entity.path.startsWith(prefix)) continue
             val remainder = entity.path.substring(prefix.length)
             if (remainder.contains('/')) {
@@ -755,10 +1349,10 @@ class HarpaManagerActivity : AppCompatActivity() {
                 )
             }
         }
-        if (resultMap.isNotEmpty()) return resultMap.values.toList()
+        if (resultMap.isNotEmpty()) return resultMap.values.toList() to false
 
-        // Fallback 2: MediaStore query
-        return queryMediaStoreFallback(prefix, includeHidden)
+        // 6. Fallback MediaStore
+        return queryMediaStoreFallback(prefix, includeHidden) to false
     }
 
     @Suppress("DEPRECATION")
@@ -873,11 +1467,24 @@ class HarpaManagerActivity : AppCompatActivity() {
         val dirCount = list.count { it.isDirectory }
         val fileCount = list.size - dirCount
         binding.managerSubtitleText.text = "$dirCount folder · $fileCount file"
-        adapter.updateSettings(managerSettings, currentPalette, isSelectionMode, selectedPaths, highlightPath)
+        adapter.updateSettings(managerSettings, currentPalette, highlightAccentColor, isSelectionMode, selectedPaths, highlightPath)
         adapter.submitList(list)
 
         if (list.isEmpty()) {
             binding.managerEmptyText.visibility = View.VISIBLE
+            binding.managerEmptyText.text = if (SystemAccessBridge.isProtectedPath(currentPath) &&
+                !SystemAccessBridge.hasShizukuPermission() &&
+                SystemAccessBridge.getPersistedSafTreeUriFor(this, currentPath) == null
+            ) {
+                "Folder ini dilindungi sistem.\nKetuk di sini untuk sinkronkan Shizuku / ADB."
+            } else {
+                "Folder kosong."
+            }
+            binding.managerEmptyText.setOnClickListener {
+                if (SystemAccessBridge.isProtectedPath(currentPath)) {
+                    showProtectedSystemPopup(currentPath)
+                }
+            }
             binding.managerFilesRecycler.visibility = View.GONE
         } else {
             binding.managerEmptyText.visibility = View.GONE
@@ -903,12 +1510,7 @@ class HarpaManagerActivity : AppCompatActivity() {
             highlightPath = ""
             loadFolder(entry.path)
         } else {
-            val item = entry.fileItem ?: buildIndexedItemFromFile(File(entry.path))
-            if (managerSettings.openWithViewerFirst) {
-                FileActionsHelper.openFile(this, item)
-            } else {
-                FileActionsHelper.openExternal(this, item)
-            }
+            openManagerFile(entry, preferViewer = managerSettings.openWithViewerFirst)
         }
     }
 
@@ -917,7 +1519,7 @@ class HarpaManagerActivity : AppCompatActivity() {
             toggleSelection(entry.path)
             return
         }
-        showEntryActionsSheet(entry)
+        openEntryRadialHud(entry)
     }
 
     private fun toggleSelection(path: String) {
@@ -932,90 +1534,31 @@ class HarpaManagerActivity : AppCompatActivity() {
         selectedPaths.add(initialPath)
         binding.managerSelectionBar.visibility = View.VISIBLE
         updateSelectionBar()
-        adapter.updateSettings(managerSettings, currentPalette, true, selectedPaths, highlightPath)
+        adapter.updateSettings(managerSettings, currentPalette, highlightAccentColor, true, selectedPaths, highlightPath)
     }
 
     private fun exitSelectionMode() {
         isSelectionMode = false
         selectedPaths.clear()
         binding.managerSelectionBar.visibility = View.GONE
-        adapter.updateSettings(managerSettings, currentPalette, false, selectedPaths, highlightPath)
+        adapter.updateSettings(managerSettings, currentPalette, highlightAccentColor, false, selectedPaths, highlightPath)
     }
 
     private fun updateSelectionBar() {
         binding.managerSelectionCount.text = "${selectedPaths.size} dipilih"
     }
 
-    private fun showEntryActionsSheet(entry: ManagerEntry) {
-        val options = mutableListOf<Pair<String, () -> Unit>>()
-        if (entry.isDirectory) {
-            options.add("Buka Folder" to { loadFolder(entry.path) })
-            options.add("Buka dengan Explorer Lain" to {
-                showExternalFolderChooser(entry.path)
-            })
-            options.add(
-                (if (entry.path in managerSettings.bookmarks) "Lepas Pin Bookmark" else "Sematkan ke Akses Cepat") to {
-                    toggleBookmark(entry.path)
-                }
-            )
-        } else {
-            val item = entry.fileItem ?: buildIndexedItemFromFile(File(entry.path))
-            options.add("Buka (Harpa Viewer)" to {
-                if (FileViewerActivity.isSupported(item)) {
-                    startActivity(FileViewerActivity.createIntent(this, item))
-                } else {
-                    FileActionsHelper.openExternal(this, item)
-                }
-            })
-            options.add("Buka dengan..." to {
-                FileActionsHelper.openExternal(this, item)
-            })
-            options.add("Bagikan" to { FileActionsHelper.shareFile(this, item) })
-        }
-
-        options.add("Salin (Copy)" to {
-            HarpaClipboard.set(HarpaClipboard.Mode.COPY, listOf(entry.path))
-            syncClipboardBar()
-            Toast.makeText(this, "\"${entry.name}\" siap disalin. Pilih folder lalu Tempel.", Toast.LENGTH_SHORT).show()
-        })
-        options.add("Pindah (Cut)" to {
-            HarpaClipboard.set(HarpaClipboard.Mode.MOVE, listOf(entry.path))
-            syncClipboardBar()
-            Toast.makeText(this, "\"${entry.name}\" siap dipindah. Pilih folder lalu Tempel.", Toast.LENGTH_SHORT).show()
-        })
-        options.add("Ganti Nama (Rename)" to { showRenameDialog(entry) })
-        options.add("Pilih Banyak (Multi-Select)" to { enterSelectionMode(entry.path) })
-        options.add("Detail & Salin Path" to { showEntryDetailsDialog(entry) })
-        options.add("Hapus" to { confirmDeletePaths(listOf(entry.path)) })
-
-        val labels = options.map { it.first }.toTypedArray()
-        AlertDialog.Builder(this)
-            .setTitle(entry.name)
-            .setItems(labels) { _, idx ->
-                options[idx].second.invoke()
-            }
-            .setNegativeButton("Tutup", null)
-            .show()
-    }
-
     private fun showExternalFolderChooser(folderPath: String) {
-        val managers = FolderOpener.getInstalledFileManagers(this)
-        if (managers.isEmpty()) {
-            Toast.makeText(this, "Tidak ada file explorer eksternal lain yang terinstall.", Toast.LENGTH_SHORT).show()
-            return
+        val targetFolder = File(folderPath)
+        val uri = Uri.parse("content://com.android.externalstorage.documents/document/${Uri.encode("primary:" + FolderOpener.getRelativePath(targetFolder.absolutePath))}")
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "vnd.android.document/directory")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        val labels = managers.map { if (it.isBuiltIn) "${it.label} (Bawaan)" else it.label }.toTypedArray()
-        AlertDialog.Builder(this)
-            .setTitle("Buka Folder dengan")
-            .setItems(labels) { _, which ->
-                val target = managers[which]
-                val prev = FolderOpener.getPreferredFileManager(this)
-                FolderOpener.savePreferredFileManager(this, target.packageName)
-                FolderOpener.openFolderUniversal(this, folderPath)
-                FolderOpener.savePreferredFileManager(this, prev)
-            }
-            .setNegativeButton("Batal", null)
-            .show()
+        val chooser = Intent.createChooser(intent, "Buka Folder dengan")
+        if (runCatching { startActivity(chooser) }.isFailure) {
+            Toast.makeText(this, "Tidak ada file explorer eksternal yang tersedia.", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun showCreateNewDialog() {
@@ -1046,21 +1589,36 @@ class HarpaManagerActivity : AppCompatActivity() {
                 val name = input.text.toString().trim()
                 if (name.isEmpty()) return@setPositiveButton
                 val target = File(currentPath, name)
-                if (target.exists()) {
-                    Toast.makeText(this, "\"$name\" sudah ada.", Toast.LENGTH_SHORT).show()
-                    return@setPositiveButton
-                }
-                val ok = runCatching {
-                    if (isDir) target.mkdirs() else {
-                        target.parentFile?.mkdirs()
-                        target.createNewFile()
+                lifecycleScope.launch {
+                    val ok = withContext(Dispatchers.IO) {
+                        val directOk = runCatching {
+                            if (target.exists()) return@runCatching false
+                            if (isDir) target.mkdirs() else {
+                                target.parentFile?.mkdirs()
+                                target.createNewFile()
+                            }
+                        }.getOrDefault(false)
+                        if (directOk) {
+                            true
+                        } else if (SystemAccessBridge.hasShizukuPermission()) {
+                            val res = if (isDir) {
+                                SystemAccessBridge.mkdirViaShizuku(target.absolutePath)
+                            } else {
+                                SystemAccessBridge.createFileViaShizuku(target.absolutePath)
+                            }
+                            res.isSuccess
+                        } else {
+                            false
+                        }
                     }
-                }.getOrDefault(false)
-                if (ok) {
-                    Toast.makeText(this, if (isDir) "Folder dibuat." else "File dibuat.", Toast.LENGTH_SHORT).show()
-                    loadFolder(currentPath)
-                } else {
-                    Toast.makeText(this, "Gagal membuat item. Pastikan izin Akses Semua File aktif.", Toast.LENGTH_LONG).show()
+                    if (ok) {
+                        Toast.makeText(this@HarpaManagerActivity, if (isDir) "Folder dibuat." else "File dibuat.", Toast.LENGTH_SHORT).show()
+                        loadFolder(currentPath, preserveScrollY = true)
+                    } else if (SystemAccessBridge.isProtectedPath(currentPath)) {
+                        showProtectedSystemPopup(currentPath)
+                    } else {
+                        Toast.makeText(this@HarpaManagerActivity, "Gagal membuat item. Pastikan izin Akses Semua File atau Shizuku aktif.", Toast.LENGTH_LONG).show()
+                    }
                 }
             }
             .setNegativeButton("Batal", null)
@@ -1082,30 +1640,36 @@ class HarpaManagerActivity : AppCompatActivity() {
                 if (newName.isEmpty() || newName == entry.name) return@setPositiveButton
                 val src = File(entry.path)
                 val dest = File(src.parentFile, newName)
-                if (dest.exists()) {
-                    Toast.makeText(this, "Nama \"$newName\" sudah digunakan.", Toast.LENGTH_SHORT).show()
-                    return@setPositiveButton
-                }
-                val ok = if (src.exists()) {
-                    runCatching { src.renameTo(dest) }.getOrDefault(false)
-                } else if (entry.fileItem != null) {
-                    FileActionsHelper.renameFile(this, entry.fileItem, newName) != null
-                } else {
-                    false
-                }
-                if (ok) {
-                    lifecycleScope.launch(Dispatchers.IO) {
-                        runCatching {
-                            (application as HarpaLauncherApp).fileDatabase.fileDao()
-                                .renameByPath(entry.path, newName, dest.absolutePath)
+                lifecycleScope.launch {
+                    val ok = withContext(Dispatchers.IO) {
+                        val directOk = when {
+                            dest.exists() -> false
+                            src.exists() -> runCatching { src.renameTo(dest) }.getOrDefault(false)
+                            entry.fileItem != null -> FileActionsHelper.renameFile(this@HarpaManagerActivity, entry.fileItem, newName) != null
+                            else -> false
                         }
-                        withContext(Dispatchers.Main) {
-                            Toast.makeText(this@HarpaManagerActivity, "Berhasil diganti menjadi $newName", Toast.LENGTH_SHORT).show()
-                            loadFolder(currentPath)
+                        if (directOk) {
+                            true
+                        } else if (SystemAccessBridge.hasShizukuPermission()) {
+                            SystemAccessBridge.renameViaShizuku(entry.path, dest.absolutePath).isSuccess
+                        } else {
+                            false
                         }
                     }
-                } else {
-                    Toast.makeText(this, "Gagal mengganti nama. Periksa izin Akses Semua File.", Toast.LENGTH_SHORT).show()
+                    if (ok) {
+                        withContext(Dispatchers.IO) {
+                            runCatching {
+                                (application as HarpaLauncherApp).fileDatabase.fileDao()
+                                    .renameByPath(entry.path, newName, dest.absolutePath)
+                            }
+                        }
+                        Toast.makeText(this@HarpaManagerActivity, "Berhasil diganti menjadi $newName", Toast.LENGTH_SHORT).show()
+                        loadFolder(currentPath, preserveScrollY = true)
+                    } else if (SystemAccessBridge.isProtectedPath(entry.path)) {
+                        showProtectedSystemPopup(entry.path)
+                    } else {
+                        Toast.makeText(this@HarpaManagerActivity, "Gagal mengganti nama. Periksa izin penyimpanan / Shizuku.", Toast.LENGTH_SHORT).show()
+                    }
                 }
             }
             .setNegativeButton("Batal", null)
@@ -1117,57 +1681,85 @@ class HarpaManagerActivity : AppCompatActivity() {
         val sourcePaths = HarpaClipboard.paths.toList()
         if (sourcePaths.isEmpty()) return
 
-        val destDir = File(currentPath)
-        if (!destDir.exists() || !destDir.isDirectory) {
+        val destPath = currentPath
+        val destDir = File(destPath)
+        val isDestProtected = SystemAccessBridge.isProtectedPath(destPath)
+        if (!isDestProtected && (!destDir.exists() || !destDir.isDirectory)) {
             Toast.makeText(this, "Folder tujuan tidak valid.", Toast.LENGTH_SHORT).show()
             return
         }
 
         val actionWord = if (mode == HarpaClipboard.Mode.COPY) "Menyalin" else "Memindahkan"
-        showLoadingPopup("$actionWord File", "Memproses ${sourcePaths.size} item ke ${FolderOpener.getFolderName(currentPath)}...")
+        showLoadingPopup("$actionWord File", "Memproses ${sourcePaths.size} item ke ${FolderOpener.getFolderName(destPath)}...")
 
         lifecycleScope.launch {
             val (okCount, failCount) = withContext(Dispatchers.IO) {
                 var ok = 0
                 var fail = 0
                 val dao = (application as HarpaLauncherApp).fileDatabase.fileDao()
+                val shizukuReady = SystemAccessBridge.hasShizukuPermission()
+
                 for (srcPath in sourcePaths) {
                     val src = File(srcPath)
-                    if (!src.exists()) {
-                        fail++
-                        continue
-                    }
-                    // Cegah menyalin/memindah folder ke dalam dirinya sendiri
-                    if (src.isDirectory && (destDir.absolutePath == src.absolutePath || destDir.absolutePath.startsWith(src.absolutePath + File.separator))) {
-                        fail++
-                        continue
-                    }
-                    val target = uniqueDestination(destDir, src.name)
-                    val succeeded = runCatching {
-                        if (mode == HarpaClipboard.Mode.COPY) {
-                            if (src.isDirectory) src.copyRecursively(target, overwrite = false)
-                            else {
-                                src.copyTo(target, overwrite = false)
-                                true
-                            }
+                    val srcName = src.name.ifBlank { srcPath.substringAfterLast('/') }
+                    val target = uniqueDestination(destDir, srcName)
+                    val useShizukuFirst = shizukuReady && (
+                        isDestProtected || SystemAccessBridge.isProtectedPath(srcPath) || !src.exists()
+                    )
+
+                    val succeeded = if (useShizukuFirst) {
+                        val res = if (mode == HarpaClipboard.Mode.COPY) {
+                            SystemAccessBridge.copyViaShizuku(srcPath, target.absolutePath)
                         } else {
-                            if (src.renameTo(target)) {
-                                true
-                            } else {
-                                val copied = if (src.isDirectory) src.copyRecursively(target, overwrite = false)
-                                else {
-                                    src.copyTo(target, overwrite = false)
-                                    true
+                            SystemAccessBridge.moveViaShizuku(srcPath, target.absolutePath)
+                        }
+                        res.isSuccess
+                    } else {
+                        if (!src.exists()) {
+                            false
+                        } else if (src.isDirectory && (destDir.absolutePath == src.absolutePath || destDir.absolutePath.startsWith(src.absolutePath + File.separator))) {
+                            false
+                        } else {
+                            val directOk = runCatching {
+                                if (mode == HarpaClipboard.Mode.COPY) {
+                                    if (src.isDirectory) src.copyRecursively(target, overwrite = false)
+                                    else {
+                                        src.copyTo(target, overwrite = false)
+                                        true
+                                    }
+                                } else {
+                                    if (src.renameTo(target)) {
+                                        true
+                                    } else {
+                                        val copied = if (src.isDirectory) src.copyRecursively(target, overwrite = false)
+                                        else {
+                                            src.copyTo(target, overwrite = false)
+                                            true
+                                        }
+                                        if (copied) src.deleteRecursively() else false
+                                    }
                                 }
-                                if (copied) src.deleteRecursively() else false
+                            }.getOrDefault(false)
+
+                            if (directOk) {
+                                true
+                            } else if (shizukuReady) {
+                                val res = if (mode == HarpaClipboard.Mode.COPY) {
+                                    SystemAccessBridge.copyViaShizuku(srcPath, target.absolutePath)
+                                } else {
+                                    SystemAccessBridge.moveViaShizuku(srcPath, target.absolutePath)
+                                }
+                                res.isSuccess
+                            } else {
+                                false
                             }
                         }
-                    }.getOrDefault(false)
+                    }
 
                     if (succeeded) {
                         ok++
                         if (mode == HarpaClipboard.Mode.MOVE) {
-                            runCatching { dao.renameByPath(src.absolutePath, target.name, target.absolutePath) }
+                            runCatching { dao.renameByPath(srcPath, target.name, target.absolutePath) }
                         }
                     } else {
                         fail++
@@ -1177,18 +1769,19 @@ class HarpaManagerActivity : AppCompatActivity() {
             }
 
             hideLoadingPopup()
-            if (mode == HarpaClipboard.Mode.MOVE) {
-                HarpaClipboard.clear()
-                syncClipboardBar()
-            }
+            // FIX BUG: selalu bersihkan notifikasi clipboard baik COPY maupun MOVE agar tidak stuck!
+            HarpaClipboard.clear()
+            syncClipboardBar()
+
             val verb = if (mode == HarpaClipboard.Mode.COPY) "disalin" else "dipindahkan"
             val msg = if (failCount == 0) {
                 "$okCount item berhasil $verb."
             } else {
-                "$okCount berhasil $verb, $failCount gagal (cek izin penyimpanan)."
+                "$okCount berhasil $verb, $failCount gagal (cek izin penyimpanan / Shizuku)."
             }
             Toast.makeText(this@HarpaManagerActivity, msg, Toast.LENGTH_SHORT).show()
-            loadFolder(currentPath)
+            // Tetap di folder saat ini dan jaga posisi scroll
+            loadFolder(destPath, preserveScrollY = true)
         }
     }
 
@@ -1206,21 +1799,35 @@ class HarpaManagerActivity : AppCompatActivity() {
         return candidate
     }
 
+    /**
+     * Double-layer confirmation dialog untuk mencegah hapus tidak sengaja.
+     */
     private fun confirmDeletePaths(paths: List<String>) {
         if (!managerSettings.confirmBeforeDelete) {
             performDeletePaths(paths)
             return
         }
-        val title = if (paths.size == 1) "Hapus Item" else "Hapus ${paths.size} Item"
-        val msg = if (paths.size == 1) {
-            "Hapus permanen \"${File(paths.first()).name}\"?"
+        val itemLabel = if (paths.size == 1) {
+            "\"${File(paths.first()).name}\""
         } else {
-            "Hapus permanen ${paths.size} item terpilih?"
+            "${paths.size} item terpilih"
         }
+
+        // Lapis 1
         AlertDialog.Builder(this)
-            .setTitle(title)
-            .setMessage(msg)
-            .setPositiveButton("Hapus") { _, _ -> performDeletePaths(paths) }
+            .setTitle("Hapus Item (Langkah 1/2)")
+            .setMessage("Anda akan menghapus $itemLabel.\nLanjutkan ke konfirmasi akhir?")
+            .setPositiveButton("Lanjutkan") { _, _ ->
+                // Lapis 2 (double layer)
+                AlertDialog.Builder(this)
+                    .setTitle("Konfirmasi Hapus Permanen (2/2)")
+                    .setMessage("Yakin ingin menghapus permanen $itemLabel?\n\nTindakan ini TIDAK DAPAT dibatalkan.")
+                    .setPositiveButton("Ya, Hapus Permanen") { _, _ ->
+                        performDeletePaths(paths)
+                    }
+                    .setNegativeButton("Batal", null)
+                    .show()
+            }
             .setNegativeButton("Batal", null)
             .show()
     }
@@ -1232,15 +1839,25 @@ class HarpaManagerActivity : AppCompatActivity() {
                 var ok = 0
                 var fail = 0
                 val dao = (application as HarpaLauncherApp).fileDatabase.fileDao()
+                val shizukuReady = SystemAccessBridge.hasShizukuPermission()
                 for (path in paths) {
                     val f = File(path)
-                    val deleted = runCatching {
+                    val directOk = runCatching {
                         if (f.exists()) {
                             if (f.isDirectory) f.deleteRecursively() else f.delete()
                         } else {
                             false
                         }
                     }.getOrDefault(false)
+
+                    val deleted = if (directOk) {
+                        true
+                    } else if (shizukuReady) {
+                        SystemAccessBridge.deleteViaShizuku(path).isSuccess
+                    } else {
+                        false
+                    }
+
                     if (deleted) {
                         ok++
                         runCatching { dao.deleteByPath(path) }
@@ -1254,10 +1871,10 @@ class HarpaManagerActivity : AppCompatActivity() {
             if (isSelectionMode) exitSelectionMode()
             Toast.makeText(
                 this@HarpaManagerActivity,
-                if (failCount == 0) "$okCount item dihapus." else "$okCount dihapus, $failCount gagal (izin terbatas).",
+                if (failCount == 0) "$okCount item dihapus." else "$okCount dihapus, $failCount gagal (cek izin / Shizuku).",
                 Toast.LENGTH_SHORT
             ).show()
-            loadFolder(currentPath)
+            loadFolder(currentPath, preserveScrollY = true)
         }
     }
 
@@ -1267,6 +1884,11 @@ class HarpaManagerActivity : AppCompatActivity() {
             append(if (file.canRead()) "r" else "-")
             append(if (file.canWrite()) "w" else "-")
             append(if (file.canExecute()) "x" else "-")
+        }
+        val modeName = when (entry.accessMode) {
+            SystemAccessBridge.AccessMode.SHIZUKU -> "Shizuku (R/W)"
+            SystemAccessBridge.AccessMode.SAF -> "SAF Dokumen"
+            SystemAccessBridge.AccessMode.DIRECT -> "Langsung"
         }
         val msgView = TextView(this).apply {
             setPadding(dp(20), dp(12), dp(20), dp(8))
@@ -1278,7 +1900,7 @@ class HarpaManagerActivity : AppCompatActivity() {
                 appendLine("Tipe: ${if (entry.isDirectory) "Folder" else entry.extension.uppercase(Locale.ROOT).ifBlank { "File" }}")
                 appendLine("Ukuran: ${if (entry.isDirectory) "Menghitung..." else FileActionsHelper.formatSize(entry.sizeBytes)}")
                 appendLine("Diubah: ${FileActionsHelper.formatDate(entry.dateModified)}")
-                appendLine("Izin: $perms · Hidden: ${if (entry.isHidden) "Ya" else "Tidak"}")
+                appendLine("Izin: $perms · Mode: $modeName · Hidden: ${if (entry.isHidden) "Ya" else "Tidak"}")
                 append("Lokasi / Path:\n${entry.path}")
             }
         }
@@ -1293,7 +1915,7 @@ class HarpaManagerActivity : AppCompatActivity() {
             .setNegativeButton("Tutup", null)
             .show()
 
-        if (entry.isDirectory) {
+        if (entry.isDirectory && file.canRead()) {
             lifecycleScope.launch(Dispatchers.IO) {
                 var totalSize = 0L
                 var count = 0
@@ -1312,7 +1934,7 @@ class HarpaManagerActivity : AppCompatActivity() {
                             appendLine("Tipe: Folder ($count item)")
                             appendLine("Total Ukuran: ${FileActionsHelper.formatSize(totalSize)}")
                             appendLine("Diubah: ${FileActionsHelper.formatDate(entry.dateModified)}")
-                            appendLine("Izin: $perms · Hidden: ${if (entry.isHidden) "Ya" else "Tidak"}")
+                            appendLine("Izin: $perms · Mode: $modeName · Hidden: ${if (entry.isHidden) "Ya" else "Tidak"}")
                             append("Lokasi / Path:\n${entry.path}")
                         }
                     }
@@ -1341,6 +1963,8 @@ class HarpaManagerActivity : AppCompatActivity() {
         val swStorage = view.findViewById<MaterialSwitch>(R.id.switchStoragePanel)
         val swConfirm = view.findViewById<MaterialSwitch>(R.id.switchConfirmDelete)
         val swViewer = view.findViewById<MaterialSwitch>(R.id.switchViewerFirst)
+        val labelScrollAlpha = view.findViewById<TextView>(R.id.labelScrollTopAlpha)
+        val seekScrollAlpha = view.findViewById<SeekBar>(R.id.seekScrollTopAlpha)
 
         fun styleToggleBtn(btn: TextView, active: Boolean) {
             val p = HarpaManagerPrefs.resolveEffectivePalette(this, managerSettings)
@@ -1363,6 +1987,7 @@ class HarpaManagerActivity : AppCompatActivity() {
             view.findViewById<TextView>(R.id.tweakFolderTintLabel).setTextColor(p.textSecondary)
             view.findViewById<TextView>(R.id.tweakSortLabel).setTextColor(p.textSecondary)
             view.findViewById<TextView>(R.id.tweakViewModeLabel).setTextColor(p.textSecondary)
+            labelScrollAlpha.setTextColor(p.textSecondary)
             listOf(swHidden, swFoldersFirst, swExt, swDetails, swCompact, swStorage, swConfirm, swViewer).forEach {
                 it.setTextColor(p.textPrimary)
             }
@@ -1384,7 +2009,6 @@ class HarpaManagerActivity : AppCompatActivity() {
             }
             doneBtn.setTextColor(ThemeManager.getContrastTextColor(p.primary))
 
-            // Accent override chips
             accentRow.removeAllViews()
             val accentOptions = listOf("theme" to "Ikut Tema") + AccentColorHelper.OPTIONS.map { it.id to it.label }
             accentOptions.forEach { (id, label) ->
@@ -1416,7 +2040,6 @@ class HarpaManagerActivity : AppCompatActivity() {
                 accentRow.addView(chip)
             }
 
-            // Folder tint chips
             folderTintRow.removeAllViews()
             listOf(
                 "accent" to "Aksen",
@@ -1443,7 +2066,6 @@ class HarpaManagerActivity : AppCompatActivity() {
                 folderTintRow.addView(chip)
             }
 
-            // Sort chips
             sortRow.removeAllViews()
             listOf(
                 "name" to "Nama",
@@ -1481,11 +2103,27 @@ class HarpaManagerActivity : AppCompatActivity() {
         swConfirm.isChecked = managerSettings.confirmBeforeDelete
         swViewer.isChecked = managerSettings.openWithViewerFirst
 
+        val currentAlpha = managerSettings.scrollTopAlphaPercent.coerceIn(20, 100)
+        labelScrollAlpha.text = "Transparansi Tombol Panah Atas: $currentAlpha%"
+        seekScrollAlpha.progress = (currentAlpha - 20).coerceIn(0, 80)
+        seekScrollAlpha.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                val pct = (progress + 20).coerceIn(20, 100)
+                labelScrollAlpha.text = "Transparansi Tombol Panah Atas: $pct%"
+                managerSettings = managerSettings.copy(scrollTopAlphaPercent = pct)
+                binding.btnScrollToTop.alpha = pct / 100f
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                HarpaManagerPrefs.save(this@HarpaManagerActivity, managerSettings)
+            }
+        })
+
         swHidden.setOnCheckedChangeListener { _, checked ->
             managerSettings = managerSettings.copy(showHiddenFiles = checked)
             HarpaManagerPrefs.save(this, managerSettings)
             updateStatusStrip()
-            loadFolder(currentPath)
+            loadFolder(currentPath, preserveScrollY = true)
         }
         swFoldersFirst.setOnCheckedChangeListener { _, checked ->
             managerSettings = managerSettings.copy(foldersFirst = checked)
@@ -1556,7 +2194,7 @@ class HarpaManagerActivity : AppCompatActivity() {
             sheet.dismiss()
             applyEffectiveTheme()
             applyLayoutManager()
-            loadFolder(currentPath)
+            loadFolder(currentPath, preserveScrollY = true)
             Toast.makeText(this, "Tweak Harpa Manager dikembalikan ke default.", Toast.LENGTH_SHORT).show()
         }
         view.findViewById<TextView>(R.id.btnTweakDone).setOnClickListener { sheet.dismiss() }
@@ -1566,6 +2204,204 @@ class HarpaManagerActivity : AppCompatActivity() {
         sheet.show()
     }
 
+    private fun showOrUpdateScanningPopup(folderName: String, scanned: Int, total: Int) {
+        if (isFinishing || isDestroyed) return
+        val existing = scanningDialog
+        val pct = if (total > 0) ((scanned * 100f) / total).toInt().coerceIn(0, 100) else 0
+        if (existing != null && existing.isShowing) {
+            existing.findViewById<TextView>(R.id.scanDialogTitle)?.text = "Memindai $folderName..."
+            existing.findViewById<TextView>(R.id.scanDialogCount)?.text = "Scan ke - $scanned / $total files"
+            existing.findViewById<ProgressBar>(R.id.scanProgressBar)?.progress = pct
+            return
+        }
+
+        val view = layoutInflater.inflate(R.layout.dialog_folder_scanning, null)
+        val p = currentPalette
+        view.findViewById<LinearLayout>(R.id.scanDialogRoot).background = ThemeManager.makeOutlinedDrawable(
+            fillColor = p.surface,
+            borderColor = highlightAccentColor,
+            cornerDp = 18f,
+            strokeDp = 1.5f,
+            density = resources.displayMetrics.density
+        )
+        view.findViewById<ProgressBar>(R.id.scanProgressCircle).indeterminateTintList =
+            ColorStateList.valueOf(highlightAccentColor)
+        view.findViewById<ProgressBar>(R.id.scanProgressBar).progressTintList =
+            ColorStateList.valueOf(highlightAccentColor)
+        view.findViewById<TextView>(R.id.scanDialogTitle).apply {
+            text = "Memindai $folderName..."
+            setTextColor(p.textPrimary)
+        }
+        view.findViewById<TextView>(R.id.scanDialogCount).apply {
+            text = "Scan ke - $scanned / $total files"
+            setTextColor(p.textSecondary)
+        }
+        view.findViewById<ProgressBar>(R.id.scanProgressBar).progress = pct
+        view.findViewById<TextView>(R.id.btnScanCancel).apply {
+            background = ThemeManager.makeOutlinedDrawable(
+                fillColor = p.cardBg,
+                borderColor = Color.parseColor("#EF4444"),
+                cornerDp = 10f,
+                strokeDp = 1.2f,
+                density = resources.displayMetrics.density
+            )
+            setOnClickListener {
+                folderLoadJob?.cancel()
+                hideScanningPopup()
+                Toast.makeText(this@HarpaManagerActivity, "Pemindaian dibatalkan.", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        val dlg = AlertDialog.Builder(this)
+            .setView(view)
+            .setCancelable(false)
+            .create()
+        dlg.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        runCatching { dlg.show() }
+        scanningDialog = dlg
+    }
+
+    private fun hideScanningPopup() {
+        runCatching { scanningDialog?.dismiss() }
+        scanningDialog = null
+    }
+
+    private fun showProtectedSystemPopup(targetPath: String) {
+        if (isFinishing || isDestroyed) return
+        dismissProtectedPopup()
+        pendingProtectedPath = targetPath
+        val view = layoutInflater.inflate(R.layout.dialog_protected_system, null)
+        val p = currentPalette
+
+        view.findViewById<LinearLayout>(R.id.protectedDialogRoot).background = ThemeManager.makeOutlinedDrawable(
+            fillColor = p.surface,
+            borderColor = Color.parseColor("#F59E0B"),
+            cornerDp = 18f,
+            strokeDp = 1.5f,
+            density = resources.displayMetrics.density
+        )
+        view.findViewById<ImageView>(R.id.protectedDialogIcon).imageTintList =
+            ColorStateList.valueOf(Color.parseColor("#F59E0B"))
+        view.findViewById<TextView>(R.id.protectedDialogTitle).setTextColor(p.textPrimary)
+        view.findViewById<TextView>(R.id.protectedDialogPath).apply {
+            text = targetPath
+            setTextColor(p.textSecondary)
+        }
+        view.findViewById<TextView>(R.id.protectedDialogMessage).setTextColor(p.textSecondary)
+
+        val btnShizuku = view.findViewById<TextView>(R.id.btnProtectedShizuku)
+        btnShizuku.background = GradientDrawable().apply {
+            cornerRadius = dp(10).toFloat()
+            setColor(highlightAccentColor)
+        }
+        btnShizuku.setTextColor(ThemeManager.getContrastTextColor(highlightAccentColor))
+        btnShizuku.setOnClickListener {
+            val status = SystemAccessBridge.getStatus(this, targetPath)
+            when {
+                status.shizukuAuthorized -> {
+                    dismissProtectedPopup()
+                    loadFolder(targetPath, preserveScrollY = false)
+                }
+                status.shizukuRunning -> {
+                    SystemAccessBridge.requestShizukuPermission()
+                }
+                else -> {
+                    Toast.makeText(
+                        this,
+                        if (status.shizukuInstalled) {
+                            "Buka Shizuku lalu jalankan lewat Wireless Debugging / ADB."
+                        } else {
+                            "Install Shizuku terlebih dahulu untuk akses R/W penuh."
+                        },
+                        Toast.LENGTH_LONG
+                    ).show()
+                    SystemAccessBridge.openShizukuApp(this)
+                }
+            }
+        }
+
+        val btnCopyAdb = view.findViewById<TextView>(R.id.btnProtectedCopyAdb)
+        btnCopyAdb.background = ThemeManager.makeOutlinedDrawable(
+            fillColor = p.cardBg,
+            borderColor = p.border,
+            cornerDp = 10f,
+            strokeDp = 1f,
+            density = resources.displayMetrics.density
+        )
+        btnCopyAdb.setTextColor(p.textPrimary)
+        btnCopyAdb.setOnClickListener {
+            SystemAccessBridge.copyAdbGuideToClipboard(this, SystemAccessBridge.ADB_START_SHIZUKU)
+            Toast.makeText(
+                this,
+                "Perintah ADB Shizuku disalin! Jalankan di PC atau Wireless ADB.",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+
+        val btnSaf = view.findViewById<TextView>(R.id.btnProtectedSaf)
+        btnSaf.background = ThemeManager.makeOutlinedDrawable(
+            fillColor = p.cardBg,
+            borderColor = p.border,
+            cornerDp = 10f,
+            strokeDp = 1f,
+            density = resources.displayMetrics.density
+        )
+        btnSaf.setTextColor(p.textPrimary)
+        btnSaf.setOnClickListener {
+            runCatching {
+                safTreeLauncher.launch(SystemAccessBridge.buildInitialSafUriFor(targetPath))
+            }.onFailure {
+                Toast.makeText(this, "Tidak dapat membuka pemilih folder SAF.", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        val btnClose = view.findViewById<TextView>(R.id.btnProtectedClose)
+        btnClose.setTextColor(p.textSecondary)
+        btnClose.setOnClickListener { dismissProtectedPopup() }
+
+        val dlg = AlertDialog.Builder(this)
+            .setView(view)
+            .setCancelable(true)
+            .create()
+        dlg.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        protectedDialog = dlg
+        refreshProtectedPopupStatus()
+        runCatching { dlg.show() }
+    }
+
+    private fun refreshProtectedPopupStatus() {
+        val dlg = protectedDialog ?: return
+        val status = SystemAccessBridge.getStatus(this, pendingProtectedPath.ifBlank { currentPath })
+        val shizukuTv = dlg.findViewById<TextView>(R.id.protectedShizukuStatus)
+        val safTv = dlg.findViewById<TextView>(R.id.protectedSafStatus)
+        shizukuTv?.text = when {
+            status.shizukuAuthorized -> "Shizuku: Aktif & Diizinkan (R/W Penuh)"
+            status.shizukuRunning -> "Shizuku: Berjalan — Ketuk Izinkan"
+            status.shizukuInstalled -> "Shizuku: Terinstall (belum dijalankan)"
+            else -> "Shizuku: Belum terinstall"
+        }
+        shizukuTv?.setTextColor(
+            when {
+                status.shizukuAuthorized -> Color.parseColor("#10B981")
+                status.shizukuRunning -> Color.parseColor("#F59E0B")
+                else -> currentPalette.textPrimary
+            }
+        )
+        safTv?.text = if (status.safAuthorized) {
+            "SAF Dokumen Sistem: Diizinkan"
+        } else {
+            "SAF Dokumen Sistem: Belum diizinkan"
+        }
+        safTv?.setTextColor(
+            if (status.safAuthorized) Color.parseColor("#10B981") else currentPalette.textSecondary
+        )
+    }
+
+    private fun dismissProtectedPopup() {
+        runCatching { protectedDialog?.dismiss() }
+        protectedDialog = null
+    }
+
     private fun showLoadingPopup(title: String, message: String) {
         if (isFinishing || isDestroyed) return
         hideLoadingPopup()
@@ -1573,7 +2409,7 @@ class HarpaManagerActivity : AppCompatActivity() {
         view.findViewById<TextView>(R.id.loadingPopupTitle).text = title
         view.findViewById<TextView>(R.id.loadingPopupMessage).text = message
         view.findViewById<ProgressBar>(R.id.loadingPopupSpinner).indeterminateTintList =
-            ColorStateList.valueOf(currentPalette.primary)
+            ColorStateList.valueOf(highlightAccentColor)
         val dlg = AlertDialog.Builder(this)
             .setView(view)
             .setCancelable(false)
@@ -1625,6 +2461,7 @@ class HarpaManagerActivity : AppCompatActivity() {
         private val items = mutableListOf<ManagerEntry>()
         private var settings = HarpaManagerSettings()
         private var palette = ThemeManager.getPalette("blue")
+        private var accentHighlightColor: Int = Color.parseColor("#3B82F6")
         private var selectionMode = false
         private var selectedPaths: Set<String> = emptySet()
         private var highlightPath: String = ""
@@ -1632,12 +2469,14 @@ class HarpaManagerActivity : AppCompatActivity() {
         fun updateSettings(
             nextSettings: HarpaManagerSettings,
             nextPalette: ThemeManager.ThemePalette,
+            nextAccentHighlight: Int,
             inSelection: Boolean,
             selected: Set<String>,
             highlight: String
         ) {
             settings = nextSettings
             palette = nextPalette
+            accentHighlightColor = nextAccentHighlight
             selectionMode = inSelection
             selectedPaths = selected
             highlightPath = highlight
@@ -1702,18 +2541,29 @@ class HarpaManagerActivity : AppCompatActivity() {
                 card.setPadding((10 * density).toInt(), padV.toInt(), (10 * density).toInt(), padV.toInt())
 
                 val borderCol = when {
-                    isSelected || isHighlighted -> palette.primary
+                    isSelected || isHighlighted -> accentHighlightColor
                     else -> ThemeManager.getOutlineColor(palette.id, if (palette.isLight) 140 else 80)
                 }
                 val fillCol = when {
-                    isSelected || isHighlighted -> Color.argb(46, Color.red(palette.primary), Color.green(palette.primary), Color.blue(palette.primary))
+                    isSelected || isHighlighted -> Color.argb(
+                        54,
+                        Color.red(accentHighlightColor),
+                        Color.green(accentHighlightColor),
+                        Color.blue(accentHighlightColor)
+                    )
                     else -> palette.cardBg
                 }
-                card.background = ThemeManager.makeOutlinedDrawable(fillCol, borderCol, 11f, if (isSelected || isHighlighted) 1.8f else 1f, density)
+                card.background = ThemeManager.makeOutlinedDrawable(
+                    fillColor = fillCol,
+                    borderColor = borderCol,
+                    cornerDp = 11f,
+                    strokeDp = if (isSelected || isHighlighted) 2.4f else 1f,
+                    density = density
+                )
 
                 check.visibility = if (selectionMode) View.VISIBLE else View.GONE
                 check.isChecked = isSelected
-                check.buttonTintList = ColorStateList.valueOf(palette.primary)
+                check.buttonTintList = ColorStateList.valueOf(accentHighlightColor)
                 check.setOnClickListener { onClick(entry) }
 
                 icon.setImageResource(iconResFor(entry))
@@ -1766,13 +2616,28 @@ class HarpaManagerActivity : AppCompatActivity() {
                 val density = itemView.resources.displayMetrics.density
                 val isSelected = entry.path in selectedPaths
                 val isHighlighted = highlightPath.isNotBlank() && entry.path == highlightPath
-                val borderCol = if (isSelected || isHighlighted) palette.primary else ThemeManager.getOutlineColor(palette.id, 90)
+                val borderCol = if (isSelected || isHighlighted) {
+                    accentHighlightColor
+                } else {
+                    ThemeManager.getOutlineColor(palette.id, 90)
+                }
                 val fillCol = if (isSelected || isHighlighted) {
-                    Color.argb(48, Color.red(palette.primary), Color.green(palette.primary), Color.blue(palette.primary))
+                    Color.argb(
+                        56,
+                        Color.red(accentHighlightColor),
+                        Color.green(accentHighlightColor),
+                        Color.blue(accentHighlightColor)
+                    )
                 } else {
                     palette.cardBg
                 }
-                card.background = ThemeManager.makeOutlinedDrawable(fillCol, borderCol, 12f, if (isSelected || isHighlighted) 1.8f else 1f, density)
+                card.background = ThemeManager.makeOutlinedDrawable(
+                    fillColor = fillCol,
+                    borderColor = borderCol,
+                    cornerDp = 12f,
+                    strokeDp = if (isSelected || isHighlighted) 2.4f else 1f,
+                    density = density
+                )
 
                 icon.setImageResource(iconResFor(entry))
                 val tint = if (entry.isDirectory) {
@@ -1807,16 +2672,21 @@ class HarpaManagerActivity : AppCompatActivity() {
     companion object {
         const val EXTRA_INITIAL_PATH = "initialPath"
         const val EXTRA_HIGHLIGHT_PATH = "highlightPath"
+        const val EXTRA_RESUME_LAST = "resumeLast"
 
         fun createIntent(
             context: Context,
             initialPath: String = "/storage/emulated/0",
-            highlightPath: String = ""
+            highlightPath: String = "",
+            resumeLast: Boolean = false
         ): Intent {
             return Intent(context, HarpaManagerActivity::class.java).apply {
                 putExtra(EXTRA_INITIAL_PATH, initialPath)
                 if (highlightPath.isNotBlank()) {
                     putExtra(EXTRA_HIGHLIGHT_PATH, highlightPath)
+                }
+                if (resumeLast) {
+                    putExtra(EXTRA_RESUME_LAST, true)
                 }
             }
         }

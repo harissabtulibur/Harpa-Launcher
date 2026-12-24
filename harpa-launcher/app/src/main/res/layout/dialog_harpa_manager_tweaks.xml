@@ -208,6 +208,24 @@
             android:text="Buka File dengan Harpa Viewer Dulu"
             android:textSize="13sp" />
 
+        <TextView
+            android:id="@+id/labelScrollTopAlpha"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:text="Transparansi Tombol Panah Atas: 75%"
+            android:textColor="#94A3B8"
+            android:textSize="11.5sp"
+            android:textStyle="bold" />
+
+        <SeekBar
+            android:id="@+id/seekScrollTopAlpha"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:max="80"
+            android:progress="55" />
+
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

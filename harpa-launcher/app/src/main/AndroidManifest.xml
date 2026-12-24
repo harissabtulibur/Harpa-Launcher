@@ -39,6 +39,7 @@
     <uses-permission
         android:name="android.permission.PACKAGE_USAGE_STATS"
         tools:ignore="ProtectedPermissions" />
+    <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
 
     <uses-feature
         android:name="android.hardware.camera"
@@ -52,6 +53,7 @@
 
     <!-- Android 11+ package visibility for universal file managers & external viewers -->
     <queries>
+        <package android:name="moe.shizuku.privileged.api" />
         <package android:name="com.google.android.documentsui" />
         <package android:name="com.android.documentsui" />
         <package android:name="pl.solidexplorer2" />
@@ -172,6 +174,7 @@
             android:name=".ui.manager.HarpaManagerActivity"
             android:exported="false"
             android:label="Harpa Manager"
+            android:launchMode="singleTop"
             android:parentActivityName=".MainActivity"
             android:theme="@style/Theme.HarpaLauncher.Settings"
             android:windowSoftInputMode="adjustResize" />
@@ -203,6 +206,18 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+
+        <!-- Shizuku V3 Provider for privileged system folder R/W -->
+        <meta-data
+            android:name="moe.shizuku.client.V3_SUPPORT"
+            android:value="true" />
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:enabled="true"
+            android:exported="true"
+            android:multiprocess="false"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
 
         <!-- Device Admin Receiver for Lock Screen Quick Action -->
         <receiver

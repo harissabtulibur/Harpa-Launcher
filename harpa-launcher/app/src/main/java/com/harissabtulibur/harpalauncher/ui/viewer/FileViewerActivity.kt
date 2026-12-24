@@ -132,7 +132,8 @@ class FileViewerActivity : AppCompatActivity() {
 
         binding.btnViewerBack.setOnClickListener { finish() }
         binding.btnViewerOpenFolder.setOnClickListener {
-            FolderOpener.openFolderUniversal(this, currentFile.path.ifBlank { currentFile.folderName })
+            val targetPath = currentFile.path.ifBlank { currentFile.folderName }
+            FolderOpener.openFolderUniversal(this, targetPath, highlightPath = currentFile.path)
         }
         binding.btnViewerOpenExternal.setOnClickListener {
             FileActionsHelper.openExternal(this, currentFile)

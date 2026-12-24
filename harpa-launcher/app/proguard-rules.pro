@@ -33,3 +33,7 @@
 -keepclassmembers class * {
     @androidx.annotation.Keep <methods>;
 }
+
+# Preserve Shizuku API classes (used with reflection for newProcess on 13.x)
+-keep class rikka.shizuku.** { *; }
+-dontwarn rikka.shizuku.**

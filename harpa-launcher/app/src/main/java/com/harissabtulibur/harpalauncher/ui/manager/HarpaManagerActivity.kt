@@ -257,12 +257,15 @@ class HarpaManagerActivity : AppCompatActivity() {
         setIntent(intent)
         val hasExplicitHighlight = !intent.getStringExtra(EXTRA_HIGHLIGHT_PATH).isNullOrBlank()
         val resumeLast = intent.getBooleanExtra(EXTRA_RESUME_LAST, false)
-        if (resumeLast && !hasExplicitHighlight) {
+        val incomingSaveNote = intent.getBooleanExtra(EXTRA_SAVE_NOTE_MODE, false)
+        if (resumeLast && !hasExplicitHighlight && !incomingSaveNote) {
             // Tetap pada tampilan terakhir tanpa reset ke beranda
             syncClipboardBar()
             return
         }
         applyLaunchIntent(intent, isInitialCreate = false)
+        setupSaveNoteControls()
+        syncClipboardBar()
         loadFolder(currentPath, preserveScrollY = false, restoreScrollY = pendingRestoreScrollY)
         pendingRestoreScrollY = -1
     }
@@ -407,6 +410,8 @@ class HarpaManagerActivity : AppCompatActivity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         ViewCompat.setOnApplyWindowInsetsListener(binding.managerRootFrame) { _, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+            val bottomInset = maxOf(bars.bottom, ime.bottom)
             binding.managerToolbar.setPadding(
                 dp(6) + bars.left,
                 dp(6) + bars.top,
@@ -417,11 +422,17 @@ class HarpaManagerActivity : AppCompatActivity() {
                 dp(14) + bars.left,
                 dp(10),
                 dp(14) + bars.right,
-                dp(10) + bars.bottom
+                dp(10) + bottomInset
+            )
+            binding.managerSaveNoteBar.setPadding(
+                dp(14) + bars.left,
+                dp(12),
+                dp(14) + bars.right,
+                dp(12) + bottomInset
             )
             val lp = binding.btnScrollToTop.layoutParams as? ViewGroup.MarginLayoutParams
             if (lp != null) {
-                lp.bottomMargin = dp(78) + bars.bottom
+                lp.bottomMargin = dp(if (isSaveNoteMode) 96 else 78) + bottomInset
                 lp.marginEnd = dp(16) + bars.right
                 binding.btnScrollToTop.layoutParams = lp
             }
@@ -700,33 +711,49 @@ class HarpaManagerActivity : AppCompatActivity() {
     private fun setupSaveNoteControls() {
         if (!isSaveNoteMode) {
             binding.managerSaveNoteBar.visibility = View.GONE
+            binding.btnManagerSaveNoteTop.visibility = View.GONE
             return
         }
+        binding.managerClipboardBar.visibility = View.GONE
         binding.managerSaveNoteBar.visibility = View.VISIBLE
+        binding.btnManagerSaveNoteTop.visibility = View.VISIBLE
         binding.managerSaveNoteTitle.text = "Simpan: $saveNoteFileName"
         binding.managerSaveNoteHint.text = "Tujuan: $currentPath"
         binding.btnSaveNoteCancel.setOnClickListener {
             setResult(RESULT_CANCELED)
             finish()
         }
-        binding.btnSaveNoteConfirm.setOnClickListener {
+        val saveAction = View.OnClickListener {
             performSaveNoteToCurrentFolder()
         }
+        binding.btnSaveNoteConfirm.setOnClickListener(saveAction)
+        binding.btnManagerSaveNoteTop.setOnClickListener(saveAction)
+        binding.managerSaveNoteBar.bringToFront()
         updateSaveNoteBarTheme()
+        ViewCompat.requestApplyInsets(binding.managerRootFrame)
     }
 
     private fun updateSaveNoteBarTheme() {
-        if (!isSaveNoteMode) return
+        if (!isSaveNoteMode) {
+            binding.btnManagerSaveNoteTop.visibility = View.GONE
+            return
+        }
         val p = currentPalette
+        val saveGreen = Color.parseColor("#16A34A")
         binding.managerSaveNoteBar.setBackgroundColor(p.surface)
         binding.managerSaveNoteTitle.setTextColor(p.textPrimary)
         binding.managerSaveNoteHint.setTextColor(p.textSecondary)
         binding.btnSaveNoteCancel.setTextColor(p.textSecondary)
         binding.btnSaveNoteConfirm.background = GradientDrawable().apply {
             cornerRadius = dp(10).toFloat()
-            setColor(highlightAccentColor)
+            setColor(saveGreen)
         }
-        binding.btnSaveNoteConfirm.setTextColor(ThemeManager.getContrastTextColor(highlightAccentColor))
+        binding.btnSaveNoteConfirm.setTextColor(Color.WHITE)
+        binding.btnManagerSaveNoteTop.background = GradientDrawable().apply {
+            cornerRadius = dp(8).toFloat()
+            setColor(saveGreen)
+        }
+        binding.btnManagerSaveNoteTop.setTextColor(Color.WHITE)
     }
 
     private fun performSaveNoteToCurrentFolder() {
@@ -865,6 +892,16 @@ class HarpaManagerActivity : AppCompatActivity() {
                     }
                     if (scannedDirs % 60 == 0) yield()
                 }
+                if (results.size < maxResults && storageRoot == primaryRoot) {
+                    val seen = results.mapTo(HashSet()) { it.path }
+                    val mediaHits = queryMediaStoreSearchFallback(q, showHidden, maxResults - results.size)
+                    for (item in mediaHits) {
+                        if (seen.add(item.path)) {
+                            results.add(item)
+                            if (results.size >= maxResults) break
+                        }
+                    }
+                }
                 results
             }
             if (q == currentFilterQuery.trim().lowercase(Locale.ROOT)) {
@@ -874,6 +911,82 @@ class HarpaManagerActivity : AppCompatActivity() {
                 applyFilterAndRender()
             }
         }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun queryMediaStoreSearchFallback(
+        queryLower: String,
+        includeHidden: Boolean,
+        limit: Int
+    ): List<ManagerEntry> {
+        if (limit <= 0) return emptyList()
+        val out = mutableListOf<ManagerEntry>()
+        runCatching {
+            val uri = MediaStore.Files.getContentUri("external")
+            val projection = arrayOf(
+                MediaStore.Files.FileColumns._ID,
+                MediaStore.Files.FileColumns.DISPLAY_NAME,
+                MediaStore.Files.FileColumns.DATA,
+                MediaStore.Files.FileColumns.MIME_TYPE,
+                MediaStore.Files.FileColumns.SIZE,
+                MediaStore.Files.FileColumns.DATE_MODIFIED
+            )
+            val like = "%$queryLower%"
+            contentResolver.query(
+                uri,
+                projection,
+                "${MediaStore.Files.FileColumns.DISPLAY_NAME} LIKE ? OR ${MediaStore.Files.FileColumns.DATA} LIKE ?",
+                arrayOf(like, like),
+                "${MediaStore.Files.FileColumns.DATE_MODIFIED} DESC"
+            )?.use { c ->
+                val idCol = c.getColumnIndex(MediaStore.Files.FileColumns._ID)
+                val nameCol = c.getColumnIndex(MediaStore.Files.FileColumns.DISPLAY_NAME)
+                val dataCol = c.getColumnIndex(MediaStore.Files.FileColumns.DATA)
+                val mimeCol = c.getColumnIndex(MediaStore.Files.FileColumns.MIME_TYPE)
+                val sizeCol = c.getColumnIndex(MediaStore.Files.FileColumns.SIZE)
+                val dateCol = c.getColumnIndex(MediaStore.Files.FileColumns.DATE_MODIFIED)
+                while (c.moveToNext() && out.size < limit) {
+                    val path = if (dataCol >= 0) c.getString(dataCol).orEmpty() else ""
+                    if (path.isBlank()) continue
+                    val lowerPath = path.lowercase(Locale.ROOT)
+                    if (lowerPath.contains("/android/data/") || lowerPath.contains("/android/obb/")) continue
+                    val name = (if (nameCol >= 0) c.getString(nameCol) else null).orEmpty()
+                        .ifBlank { File(path).name }
+                    if (!includeHidden && name.startsWith(".")) continue
+                    val fileId = if (idCol >= 0) c.getLong(idCol) else path.hashCode().toLong()
+                    val mime = if (mimeCol >= 0) c.getString(mimeCol).orEmpty() else ""
+                    val size = if (sizeCol >= 0) c.getLong(sizeCol) else 0L
+                    val modifiedMs = if (dateCol >= 0) c.getLong(dateCol) * 1000L else 0L
+                    val ext = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
+                    val contentUri = ContentUris.withAppendedId(uri, fileId).toString()
+                    val item = IndexedFileItem(
+                        id = fileId,
+                        name = name,
+                        path = path,
+                        mimeType = mime,
+                        extension = ext,
+                        category = classifyCategory(ext, mime),
+                        sizeBytes = size,
+                        dateModified = modifiedMs,
+                        folderName = FolderOpener.getFolderName(File(path).parent.orEmpty()),
+                        contentUri = contentUri
+                    )
+                    out.add(
+                        ManagerEntry(
+                            name = name,
+                            path = path,
+                            isDirectory = false,
+                            isHidden = name.startsWith("."),
+                            sizeBytes = size,
+                            dateModified = modifiedMs,
+                            extension = ext,
+                            fileItem = item
+                        )
+                    )
+                }
+            }
+        }
+        return out
     }
 
     private fun hideSearchKeyboard() {
@@ -1043,6 +1156,7 @@ class HarpaManagerActivity : AppCompatActivity() {
         renderBreadcrumbs()
         renderStorageAndQuickAccess()
         updateStatusStrip()
+        updateSaveNoteBarTheme()
         adapter.updateSettings(managerSettings, p, highlightAccentColor, isSelectionMode, selectedPaths, highlightPath)
     }
 
@@ -1318,6 +1432,8 @@ class HarpaManagerActivity : AppCompatActivity() {
         if (isSaveNoteMode) {
             binding.managerClipboardBar.visibility = View.GONE
             binding.managerSaveNoteBar.visibility = View.VISIBLE
+            binding.btnManagerSaveNoteTop.visibility = View.VISIBLE
+            binding.managerSaveNoteTitle.text = "Simpan: $saveNoteFileName"
             binding.managerSaveNoteHint.text = "Tujuan: $currentPath"
             updateSaveNoteBarTheme()
             return
@@ -1398,7 +1514,10 @@ class HarpaManagerActivity : AppCompatActivity() {
         renderStorageAndQuickAccess()
         updateStatusStrip()
         if (isSaveNoteMode) {
+            binding.managerSaveNoteBar.visibility = View.VISIBLE
+            binding.btnManagerSaveNoteTop.visibility = View.VISIBLE
             binding.managerSaveNoteHint.text = "Tujuan: $currentPath"
+            updateSaveNoteBarTheme()
         }
 
         folderLoadJob?.cancel()

@@ -90,7 +90,7 @@ class HelpActivity : AppCompatActivity() {
             listOf(
                 "hpcalc (Kalkulator & Konverter Mengambang)" to "Ketik 'hpcalc' di awal Search Bar untuk membuka popup mengambang setinggi setengah layar tepat di bawah Search Bar. Tersedia menu kanan untuk berpindah antara: Kalkulator Basic (default), Kalkulator Scientific (sin, cos, tan, log, ln, √, x², xʸ, π, e, !, %), Konversi Satuan offline (Berat, Panjang, Suhu, Luas, Volume, Kecepatan, Waktu, Data), dan Konversi Kurs (offline default + pembaruan kurs opsional saat tab Kurs dibuka).",
                 "Hasil File & Pencarian Aplikasi" to "Ketuk untuk membuka langsung dengan viewer/player bawaan. Tahan hasil file untuk membuka HUD aksi: Buka, Harpa Mngr, Buka dengan..., dan Detail path (bisa disalin). Jika teks dicari di Search Bar lalu kembali ke Home, teks otomatis dibersihkan.",
-                "Preset Kata Kunci Cepat (Termasuk Instagram Dasar)" to "Mendukung preset kata kunci aplikasi seperti youtube, gmail, wa, chrome, google, shopee, tokopedia, maps, spotify, playstore, tiktok, instagram (pencarian dasar langsung tanpa hashtag '#' dan tanpa filter akun/postingan), telegram, github, lazada, blibli."
+                "Preset Kata Kunci Cepat (Termasuk Instagram Hashtag)" to "Mendukung preset kata kunci aplikasi seperti youtube, gmail, wa, chrome, google, shopee, tokopedia, maps, spotify, playstore, tiktok, instagram (pencarian berbasis hashtag '#tag'), telegram, github, lazada, blibli."
             )
         )
 
@@ -115,7 +115,7 @@ class HelpActivity : AppCompatActivity() {
         addSectionHeader("6. Harpa Viewer (Office, PDF, Gambar & Teks)")
         addCard(
             listOf(
-                "Word (.DOCX) — Bentuk, Textbox & Banyak Gambar" to "Mendukung rendering paragraf, heading, tabel, merge cell, highlight, warna teks, page break, textbox/shape (txbxContent, v:textbox, wps:txbx), serta banyak gambar inline dan anchored per halaman.",
+                "Word (.DOCX) — Teks Ringan Read-Only" to "Menampilkan isi paragraf teks dokumen .DOCX secara langsung dan ringan (mode teks versi sebelumnya) dengan dukungan zoom hingga 10%.",
                 "Excel (.XLSX) & PowerPoint (.PPTX)" to "XLSX mendukung banyak sheet dengan tab pindah sheet, warna tema/indexed fallback, format angka/tanggal/mata uang rapi, border jelas, header beku, dan gambar tersemat. PPTX menampilkan slide rasio 16:9 lengkap dengan latar, teks terformat, tabel, shape, dan gambar.",
                 "Zoom Out hingga 10%" to "Seluruh mode pratinjau (Gambar, PDF, Teks, CSV, dan Office Viewer) mendukung Zoom Out hingga 10% menggunakan tombol − / + / Reset maupun cubit layar (pinch-to-zoom).",
                 "Read-Only & Lokasi File" to "Gambar dibuka langsung di RAM tanpa membuat cache disk. Ketuk nama file di header untuk melihat path lengkap, menyalin path, atau membuka foldernya di Harpa Manager."

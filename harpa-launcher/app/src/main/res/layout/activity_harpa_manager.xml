@@ -88,6 +88,20 @@
             android:padding="8dp"
             android:src="@drawable/ic_add" />
 
+        <TextView
+            android:id="@+id/btnManagerSaveNoteTop"
+            android:layout_width="wrap_content"
+            android:layout_height="34dp"
+            android:layout_marginEnd="4dp"
+            android:background="#16A34A"
+            android:gravity="center"
+            android:paddingHorizontal="12dp"
+            android:text="SIMPAN"
+            android:textColor="@android:color/white"
+            android:textSize="11.5sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
         <ImageButton
             android:id="@+id/btnManagerTweaks"
             android:layout_width="38dp"
@@ -465,11 +479,12 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:background="#1E293B"
-        android:elevation="14dp"
+        android:elevation="20dp"
         android:gravity="center_vertical"
+        android:minHeight="62dp"
         android:orientation="horizontal"
         android:paddingHorizontal="14dp"
-        android:paddingVertical="10dp"
+        android:paddingVertical="12dp"
         android:visibility="gone">
 
         <LinearLayout
@@ -486,7 +501,7 @@
                 android:maxLines="1"
                 android:text="Simpan: catatan.txt"
                 android:textColor="@android:color/white"
-                android:textSize="13sp"
+                android:textSize="13.5sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -503,26 +518,27 @@
         <TextView
             android:id="@+id/btnSaveNoteCancel"
             android:layout_width="wrap_content"
-            android:layout_height="36dp"
+            android:layout_height="40dp"
             android:layout_marginStart="6dp"
             android:gravity="center"
             android:paddingHorizontal="10dp"
             android:text="Batal"
             android:textColor="#CBD5E1"
-            android:textSize="12sp"
+            android:textSize="12.5sp"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/btnSaveNoteConfirm"
             android:layout_width="wrap_content"
-            android:layout_height="36dp"
+            android:layout_height="40dp"
             android:layout_marginStart="6dp"
-            android:background="#2563EB"
+            android:background="#16A34A"
             android:gravity="center"
-            android:paddingHorizontal="14dp"
+            android:minWidth="88dp"
+            android:paddingHorizontal="16dp"
             android:text="SIMPAN"
             android:textColor="@android:color/white"
-            android:textSize="12.5sp"
+            android:textSize="13sp"
             android:textStyle="bold" />
     </LinearLayout>
     </LinearLayout>

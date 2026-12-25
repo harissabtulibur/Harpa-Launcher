@@ -520,21 +520,33 @@ class FileViewerActivity : AppCompatActivity() {
 
     private fun loadDocx() {
         lifecycleScope.launch {
-            val html = withContext(Dispatchers.IO) {
+            val content = withContext(Dispatchers.IO) {
                 runCatching {
-                    val entries = openInputStream()?.use { OfficeDocumentRenderer.readZipEntries(it) }
-                        ?: return@runCatching null
-                    OfficeDocumentRenderer.renderDocx(entries, currentFile.name)
+                    var docXml: ByteArray? = null
+                    openInputStream()?.use { stream ->
+                        ZipInputStream(stream).use { zis ->
+                            while (true) {
+                                val entry = zis.nextEntry ?: break
+                                if (entry.name.equals("word/document.xml", ignoreCase = true)) {
+                                    docXml = zis.readBytes()
+                                    break
+                                }
+                            }
+                        }
+                    }
+                    docXml?.let { extractParagraphText(it, "w:t", "w:p") }
                 }.getOrNull()
             }
             binding.viewerLoading.visibility = View.GONE
-            if (html.isNullOrBlank()) {
+            if (content.isNullOrBlank()) {
                 showFallbackError("Dokumen DOCX kosong atau tidak terbaca. Gunakan tombol 'App Lain'.")
                 return@launch
             }
-            showOfficeHtml(html)
+            binding.viewerTextScroll.visibility = View.VISIBLE
+            binding.viewerTextContent.text = content
             binding.viewerFileMeta.text =
-                "Word Viewer (Read-only) · ${FileActionsHelper.formatSize(currentFile.sizeBytes)}"
+                "DOCX Viewer (Read-only) · ${FileActionsHelper.formatSize(currentFile.sizeBytes)}"
+            applyZoom()
         }
     }
 

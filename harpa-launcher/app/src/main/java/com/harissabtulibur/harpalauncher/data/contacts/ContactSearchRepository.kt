@@ -344,7 +344,7 @@ class ContactSearchRepository(
             com.harissabtulibur.harpalauncher.data.KeywordPresetInfo("spotify", listOf("spotify"), "Spotify", "com.spotify.music", "spotify tulus", "Cari lagu & artis di Spotify"),
             com.harissabtulibur.harpalauncher.data.KeywordPresetInfo("playstore", listOf("playstore"), "Play Store", "com.android.vending", "playstore kalkulator", "Cari aplikasi di Google Play Store"),
             com.harissabtulibur.harpalauncher.data.KeywordPresetInfo("tiktok", listOf("tiktok", "tt"), "TikTok", "com.ss.android.ugc.trill", "tiktok resep kopi", "Cari video langsung di TikTok"),
-            com.harissabtulibur.harpalauncher.data.KeywordPresetInfo("instagram", listOf("instagram", "ig"), "Instagram", "com.instagram.android", "ig nasa", "Cari akun/pencarian di Instagram"),
+            com.harissabtulibur.harpalauncher.data.KeywordPresetInfo("instagram", listOf("instagram", "ig"), "Instagram", "com.instagram.android", "ig nasa", "Cari hashtag (#) di Instagram"),
             com.harissabtulibur.harpalauncher.data.KeywordPresetInfo("telegram", listOf("telegram", "tg"), "Telegram", "org.telegram.messenger", "telegram android dev", "Buka pencarian/profil di Telegram"),
             com.harissabtulibur.harpalauncher.data.KeywordPresetInfo("github", listOf("github", "gh"), "GitHub", "com.github.android", "github harpa-launcher", "Cari repositori di GitHub"),
             com.harissabtulibur.harpalauncher.data.KeywordPresetInfo("lazada", listOf("lazada"), "Lazada", "com.lazada.android", "lazada headset", "Cari produk di Lazada"),
@@ -745,14 +745,15 @@ class ContactSearchRepository(
 
         fun openInstagramSearch(context: Context, query: String) {
             val clean = query.trim()
-            val encoded = Uri.encode(clean)
             val igPkgs = listOf("com.instagram.android", "com.instagram.lite")
             val uris = if (clean.isEmpty()) {
                 listOf("https://www.instagram.com/")
             } else {
-                // Pencarian dasar langsung (tanpa hashtag '#' dan tanpa filter akun/postingan)
+                // Downgrade ke pencarian berbasis hashtag (#)
+                val tag = clean.removePrefix("#").replace(Regex("\\s+"), "").lowercase(Locale.ROOT)
+                val encodedTag = Uri.encode(tag)
                 listOf(
-                    "https://www.instagram.com/explore/search/keyword/?q=$encoded",
+                    "https://www.instagram.com/explore/tags/$encodedTag/",
                     "https://www.instagram.com/"
                 )
             }

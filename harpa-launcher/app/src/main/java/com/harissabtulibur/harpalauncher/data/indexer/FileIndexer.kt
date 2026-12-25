@@ -6,6 +6,7 @@ import android.content.Context
 import android.database.ContentObserver
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.os.storage.StorageManager
@@ -551,11 +552,41 @@ class FileIndexer(
             }
         }.getOrDefault(emptyList()).toMutableList()
 
+        val queryLower = trimmed.lowercase(Locale.ROOT)
+        val existingPaths = entities.map { it.path }.toMutableSet()
+
+        // Live MediaStore fallback for INTERNAL storage (fast SQL query; works even if Room DB is empty or MANAGE_EXTERNAL_STORAGE is off)
+        if (entities.size < 25) {
+            val mediaHits = liveSearchMediaStore(
+                queryLower = queryLower,
+                category = category,
+                existingPaths = existingPaths,
+                maxFound = 50
+            )
+            if (mediaHits.isNotEmpty()) {
+                runCatching { fileDao.insertAll(mediaHits) }
+                entities.addAll(mediaHits)
+            }
+        }
+
+        // Live bounded filesystem fallback for INTERNAL storage (when All Files Access is granted)
+        if (trimmed.length >= 2 && entities.size < 20 && PermissionHelper.hasAllFilesAccess()) {
+            val internalHits = liveSearchInternalStorage(
+                queryLower = queryLower,
+                category = category,
+                existingPaths = existingPaths,
+                maxFound = 40
+            )
+            if (internalHits.isNotEmpty()) {
+                runCatching { fileDao.insertAll(internalHits) }
+                entities.addAll(internalHits)
+            }
+        }
+
         // Live fallback search on SD Card / USB OTG (direct + persisted SAF) whenever query is specific
         if (trimmed.length >= 2 && entities.size < 20) {
-            val existingPaths = entities.map { it.path }.toMutableSet()
             val liveMatches = liveSearchRemovable(
-                queryLower = trimmed.lowercase(Locale.ROOT),
+                queryLower = queryLower,
                 category = category,
                 safTreeUris = safTreeUris,
                 existingPaths = existingPaths
@@ -584,6 +615,177 @@ class FileIndexer(
                     contentUri = entity.contentUri
                 )
             }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun liveSearchMediaStore(
+        queryLower: String,
+        category: FileCategory?,
+        existingPaths: MutableSet<String>,
+        maxFound: Int
+    ): List<IndexedFileEntity> {
+        val found = ArrayList<IndexedFileEntity>(32)
+        val collectionUri = MediaStore.Files.getContentUri("external")
+        val fullProjection = buildList {
+            add(MediaStore.Files.FileColumns._ID)
+            add(MediaStore.Files.FileColumns.DISPLAY_NAME)
+            add(MediaStore.Files.FileColumns.DATA)
+            add(MediaStore.Files.FileColumns.MIME_TYPE)
+            add(MediaStore.Files.FileColumns.SIZE)
+            add(MediaStore.Files.FileColumns.DATE_MODIFIED)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                add(MediaStore.Files.FileColumns.RELATIVE_PATH)
+            }
+        }.toTypedArray()
+
+        val hasQuery = queryLower.isNotEmpty()
+        val likeArg = "%$queryLower%"
+        val selection = if (hasQuery) {
+            "${MediaStore.Files.FileColumns.DISPLAY_NAME} LIKE ? OR ${MediaStore.Files.FileColumns.DATA} LIKE ?"
+        } else null
+        val selectionArgs = if (hasQuery) arrayOf(likeArg, likeArg) else null
+
+        val queryAttempt = runCatching {
+            queryMediaStoreSearch(
+                collectionUri = collectionUri,
+                projection = fullProjection,
+                selection = selection,
+                selectionArgs = selectionArgs,
+                category = category,
+                existingPaths = existingPaths,
+                out = found,
+                maxFound = maxFound
+            )
+        }
+        if (queryAttempt.isFailure && hasQuery) {
+            // Fallback for OEM ROMs rejecting DATA in selection/projection
+            val safeProjection = arrayOf(
+                MediaStore.Files.FileColumns._ID,
+                MediaStore.Files.FileColumns.DISPLAY_NAME,
+                MediaStore.Files.FileColumns.MIME_TYPE,
+                MediaStore.Files.FileColumns.SIZE,
+                MediaStore.Files.FileColumns.DATE_MODIFIED
+            )
+            runCatching {
+                queryMediaStoreSearch(
+                    collectionUri = collectionUri,
+                    projection = safeProjection,
+                    selection = "${MediaStore.Files.FileColumns.DISPLAY_NAME} LIKE ?",
+                    selectionArgs = arrayOf(likeArg),
+                    category = category,
+                    existingPaths = existingPaths,
+                    out = found,
+                    maxFound = maxFound
+                )
+            }
+        }
+        return found
+    }
+
+    private fun queryMediaStoreSearch(
+        collectionUri: Uri,
+        projection: Array<String>,
+        selection: String?,
+        selectionArgs: Array<String>?,
+        category: FileCategory?,
+        existingPaths: MutableSet<String>,
+        out: MutableList<IndexedFileEntity>,
+        maxFound: Int
+    ) {
+        val sortOrder = "${MediaStore.Files.FileColumns.DATE_MODIFIED} DESC"
+        context.contentResolver.query(collectionUri, projection, selection, selectionArgs, sortOrder)?.use { cursor ->
+            val idCol = cursor.getColumnIndex(MediaStore.Files.FileColumns._ID)
+            val nameCol = cursor.getColumnIndex(MediaStore.Files.FileColumns.DISPLAY_NAME)
+            val dataCol = cursor.getColumnIndex(MediaStore.Files.FileColumns.DATA)
+            val mimeCol = cursor.getColumnIndex(MediaStore.Files.FileColumns.MIME_TYPE)
+            val sizeCol = cursor.getColumnIndex(MediaStore.Files.FileColumns.SIZE)
+            val dateCol = cursor.getColumnIndex(MediaStore.Files.FileColumns.DATE_MODIFIED)
+            val relCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                cursor.getColumnIndex(MediaStore.Files.FileColumns.RELATIVE_PATH)
+            } else -1
+            if (idCol < 0) return@use
+
+            while (cursor.moveToNext() && out.size < maxFound) {
+                val id = cursor.getLong(idCol)
+                val rawData = if (dataCol >= 0) cursor.getString(dataCol) else null
+                val relPath = if (relCol >= 0) cursor.getString(relCol).orEmpty() else ""
+                val rawName = if (nameCol >= 0) cursor.getString(nameCol) else null
+                val path = when {
+                    !rawData.isNullOrBlank() -> rawData
+                    !rawName.isNullOrBlank() -> "/storage/emulated/0/$relPath$rawName".replace("//", "/")
+                    else -> continue
+                }
+                val lowerPath = path.lowercase(Locale.ROOT)
+                if (lowerPath.contains("/android/data/") || lowerPath.contains("/android/obb/")) continue
+                val mimeRaw = if (mimeCol >= 0) cursor.getString(mimeCol).orEmpty() else ""
+                if (mimeRaw == DocumentsContract.Document.MIME_TYPE_DIR) continue
+                val displayName = rawName?.takeIf { it.isNotBlank() } ?: File(path).name
+                if (displayName.startsWith(".")) continue
+                val ext = displayName.substringAfterLast('.', "").lowercase(Locale.ROOT)
+                val mime = mimeRaw.ifBlank { guessMimeType(ext) }
+                val resolvedCat = resolveCategory(ext, mime)
+                if (category != null && resolvedCat != category) continue
+                if (!existingPaths.add(path)) continue
+                val folderName = File(path).parentFile?.name?.takeIf { it.isNotBlank() }
+                    ?: relPath.trimEnd('/').substringAfterLast('/').ifBlank { "Internal" }
+                val contentUri = ContentUris.withAppendedId(collectionUri, id).toString()
+                out.add(
+                    IndexedFileEntity(
+                        name = displayName,
+                        path = path,
+                        mimeType = mime,
+                        extension = ext,
+                        category = resolvedCat.name,
+                        sizeBytes = if (sizeCol >= 0) cursor.getLong(sizeCol) else 0L,
+                        dateModified = if (dateCol >= 0) cursor.getLong(dateCol) * 1000L else 0L,
+                        folderName = folderName,
+                        contentUri = contentUri
+                    )
+                )
+            }
+        }
+    }
+
+    private fun liveSearchInternalStorage(
+        queryLower: String,
+        category: FileCategory?,
+        existingPaths: MutableSet<String>,
+        maxFound: Int
+    ): List<IndexedFileEntity> {
+        val found = ArrayList<IndexedFileEntity>(32)
+        val internalRoot = runCatching { Environment.getExternalStorageDirectory() }.getOrNull()
+            ?: File("/storage/emulated/0")
+        if (!internalRoot.exists() || !internalRoot.canRead()) return found
+
+        val priorityDirs = listOf(
+            File(internalRoot, "Download"),
+            File(internalRoot, "Documents"),
+            File(internalRoot, "DCIM"),
+            File(internalRoot, "Pictures"),
+            File(internalRoot, "Music"),
+            File(internalRoot, "Movies"),
+            internalRoot
+        ).filter { it.exists() && it.isDirectory && it.canRead() }.distinctBy { it.absolutePath }
+
+        val visited = IntArray(1)
+        for (dir in priorityDirs) {
+            if (found.size >= maxFound || visited[0] >= 3500) break
+            liveWalkFile(
+                dir = dir,
+                volumeLabel = "Internal",
+                queryLower = queryLower,
+                wantAllRemovable = false,
+                category = category,
+                depth = 0,
+                maxDepth = if (dir == internalRoot) 2 else 5,
+                visited = visited,
+                maxVisited = 3500,
+                existingPaths = existingPaths,
+                out = found,
+                maxFound = maxFound
+            )
+        }
+        return found
     }
 
     private fun liveSearchRemovable(

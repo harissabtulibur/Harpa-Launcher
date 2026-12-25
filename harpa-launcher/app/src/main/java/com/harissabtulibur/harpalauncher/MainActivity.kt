@@ -4884,9 +4884,15 @@ class MainActivity : AppCompatActivity() {
         val hasContacts = contactRepository.hasContactsPermission()
 
         lifecycleScope.launch {
-            if (hasMedia && !preferences.isAutoIndexedMedia()) {
-                preferences.markAutoIndexedMedia()
-                startBackgroundFileIndexing()
+            if (hasMedia && currentSettings.fileSearchEnabled) {
+                fileIndexer.registerObserver(currentSettings.indexedFolders, currentSettings.safStorageTreeUris)
+                val indexEmpty = withContext(Dispatchers.IO) {
+                    runCatching { fileIndexer.getIndexedCount() == 0 }.getOrDefault(true)
+                }
+                if (!preferences.isAutoIndexedMedia() || indexEmpty) {
+                    preferences.markAutoIndexedMedia()
+                    startBackgroundFileIndexing(forceImmediate = indexEmpty)
+                }
             }
             if (hasContacts && !preferences.isAutoIndexedContacts()) {
                 preferences.markAutoIndexedContacts()
@@ -4895,9 +4901,9 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun startBackgroundFileIndexing() {
+    private fun startBackgroundFileIndexing(forceImmediate: Boolean = false) {
         if (!currentSettings.fileSearchEnabled) return
-        FileIndexWorker.enqueueOneTimeIfNeeded(this, replace = false)
+        FileIndexWorker.enqueueOneTimeIfNeeded(this, replace = forceImmediate)
         FileIndexWorker.schedulePeriodic(this)
     }
 

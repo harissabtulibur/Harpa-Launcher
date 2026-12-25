@@ -11,8 +11,8 @@ package com.harissabtulibur.harpalauncher
  */
 object AppConstants {
     const val APP_NAME = "Harpa Launcher"
-    const val VERSION_NAME = "1.0.1"
-    const val VERSION_CODE = 2
+    const val VERSION_NAME = "1.0.2"
+    const val VERSION_CODE = 3
     const val MAX_PATCH_DIGIT = 5
     const val AUTHOR = "harissabtulibur"
     const val COPYRIGHT = "© 2026 harissabtulibur"

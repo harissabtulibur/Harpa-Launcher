@@ -41,7 +41,7 @@ object OfficeDocumentRenderer {
 
     fun readZipEntries(stream: InputStream): Map<String, ByteArray> {
         val map = LinkedHashMap<String, ByteArray>()
-        var total = 0L
+        var imageBytes = 0L
         ZipInputStream(stream).use { zis ->
             val buf = ByteArray(8192)
             while (true) {
@@ -49,32 +49,36 @@ object OfficeDocumentRenderer {
                 if (entry.isDirectory) continue
                 val key = entry.name.replace('\\', '/').trimStart('/')
                 val lower = key.lowercase(Locale.ROOT)
-                val keep = lower.endsWith(".xml") ||
-                    lower.endsWith(".rels") ||
-                    lower.endsWith(".png") ||
+                val isXmlOrRels = lower.endsWith(".xml") || lower.endsWith(".rels")
+                val isImage = lower.endsWith(".png") ||
                     lower.endsWith(".jpg") ||
                     lower.endsWith(".jpeg") ||
                     lower.endsWith(".webp") ||
                     lower.endsWith(".gif") ||
                     lower.endsWith(".bmp")
-                if (!keep) continue
+                if (!isXmlOrRels && !isImage) continue
+                // Never abort reading XML/RELS just because embedded images hit the memory cap
+                if (isImage && imageBytes >= MAX_TOTAL_BYTES) continue
 
+                val cap = if (isXmlOrRels) MAX_ENTRY_BYTES else (MAX_ENTRY_BYTES.coerceAtMost(8 * 1024 * 1024))
                 val out = ByteArrayOutputStream()
                 var entrySize = 0
+                var overflow = false
                 while (true) {
                     val r = zis.read(buf)
                     if (r <= 0) break
                     entrySize += r
-                    total += r
-                    if (entrySize > MAX_ENTRY_BYTES || total > MAX_TOTAL_BYTES) {
+                    if (entrySize > cap || (isImage && imageBytes + entrySize > MAX_TOTAL_BYTES)) {
+                        overflow = true
                         break
                     }
                     out.write(buf, 0, r)
                 }
-                if (entrySize <= MAX_ENTRY_BYTES && total <= MAX_TOTAL_BYTES) {
-                    map[key] = out.toByteArray()
+                if (!overflow) {
+                    val bytes = out.toByteArray()
+                    map[key] = bytes
+                    if (isImage) imageBytes += bytes.size
                 }
-                if (total > MAX_TOTAL_BYTES) break
             }
         }
         return map
@@ -216,9 +220,43 @@ object OfficeDocumentRenderer {
     // WORD (.DOCX) RENDERER
     // =========================================================================
 
+    private fun resolveMainDocPath(entries: Map<String, ByteArray>): String? {
+        if (entries.keys.any { it.equals("word/document.xml", ignoreCase = true) }) {
+            return entries.keys.first { it.equals("word/document.xml", ignoreCase = true) }
+        }
+        val rootRelsBytes = findEntry(entries, "_rels/.rels")
+        if (rootRelsBytes != null) {
+            runCatching {
+                val parser = Xml.newPullParser()
+                parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)
+                parser.setInput(ByteArrayInputStream(rootRelsBytes), "UTF-8")
+                var event = parser.eventType
+                while (event != XmlPullParser.END_DOCUMENT) {
+                    if (event == XmlPullParser.START_TAG && localName(parser.name) == "Relationship") {
+                        val type = attrIgnoreNs(parser, "Type")
+                        val target = attrIgnoreNs(parser, "Target")
+                        if (type.contains("officeDocument", ignoreCase = true) && target.isNotBlank()) {
+                            val norm = normalizeZipTarget("", target)
+                            val hit = entries.keys.firstOrNull { it.equals(norm, ignoreCase = true) }
+                            if (hit != null) return hit
+                        }
+                    }
+                    event = parser.next()
+                }
+            }
+        }
+        return entries.keys.firstOrNull {
+            val l = it.lowercase(Locale.ROOT)
+            l.startsWith("word/document") && l.endsWith(".xml")
+        }
+    }
+
     fun renderDocx(entries: Map<String, ByteArray>, fileName: String): String? {
-        val docBytes = findEntry(entries, "word/document.xml") ?: return null
-        val rels = parseRels(findEntry(entries, "word/_rels/document.xml.rels"), "word")
+        val docPath = resolveMainDocPath(entries) ?: return null
+        val docBytes = findEntry(entries, docPath) ?: return null
+        val docDir = docPath.substringBeforeLast('/', "word")
+        val docFile = docPath.substringAfterLast('/')
+        val rels = parseRels(findEntry(entries, "$docDir/_rels/$docFile.rels"), docDir)
         val imgCache = HashMap<String, String?>()
 
         val bodyHtml = StringBuilder()
@@ -246,12 +284,15 @@ object OfficeDocumentRenderer {
             var paraIsList = false
             var paraBottomBorder = false
             var paraShd = ""
+            var paraLeftIndentPx = 0
             val paraBuf = StringBuilder()
 
             var rBold = false
             var rItalic = false
             var rUnderline = false
             var rStrike = false
+            var rCaps = false
+            var rVertAlign = ""
             var rColor = ""
             var rHighlight = ""
             var rSizePt = 0f
@@ -268,6 +309,7 @@ object OfficeDocumentRenderer {
                 val styles = mutableListOf<String>()
                 if (rBold) styles.add("font-weight:700")
                 if (rItalic) styles.add("font-style:italic")
+                if (rCaps) styles.add("text-transform:uppercase")
                 val decos = mutableListOf<String>()
                 if (rUnderline) decos.add("underline")
                 if (rStrike) decos.add("line-through")
@@ -276,17 +318,21 @@ object OfficeDocumentRenderer {
                 if (rHighlight.isNotBlank()) styles.add("background:$rHighlight;padding:0 2px;border-radius:2px")
                 if (rSizePt > 0f) styles.add("font-size:${String.format(Locale.US, "%.1f", rSizePt)}pt")
 
-                val target = if (inCell) paraBuf else paraBuf
                 if (runText.isNotEmpty()) {
                     val escaped = esc(runText.toString())
-                    if (styles.isNotEmpty()) {
-                        target.append("<span style=\"${styles.joinToString(";")}\">$escaped</span>")
+                    val styled = if (styles.isNotEmpty()) {
+                        "<span style=\"${styles.joinToString(";")}\">$escaped</span>"
                     } else {
-                        target.append(escaped)
+                        escaped
+                    }
+                    when (rVertAlign.lowercase(Locale.ROOT)) {
+                        "superscript" -> paraBuf.append("<sup>$styled</sup>")
+                        "subscript" -> paraBuf.append("<sub>$styled</sub>")
+                        else -> paraBuf.append(styled)
                     }
                 }
                 if (runExtras.isNotEmpty()) {
-                    target.append(runExtras)
+                    paraBuf.append(runExtras)
                 }
                 runText.setLength(0)
                 runExtras.setLength(0)
@@ -313,7 +359,12 @@ object OfficeDocumentRenderer {
                 }
                 if (paraShd.isNotBlank()) css.add("background:$paraShd;padding:6px 8px;border-radius:4px")
                 if (paraBottomBorder) css.add("border-bottom:1.5px solid #cbd5e1;padding-bottom:6px")
-                if (paraIsList) css.add("padding-left:20px;position:relative")
+                if (paraIsList) {
+                    val listPad = (20 + paraLeftIndentPx.coerceAtMost(48))
+                    css.add("padding-left:${listPad}px;position:relative")
+                } else if (paraLeftIndentPx > 4) {
+                    css.add("padding-left:${paraLeftIndentPx.coerceAtMost(64)}px")
+                }
 
                 val htmlChunk = if (content.isBlank() && !paraBottomBorder) {
                     "<p class=\"empty-p\">&nbsp;</p>"
@@ -365,11 +416,16 @@ object OfficeDocumentRenderer {
                                 paraIsList = false
                                 paraBottomBorder = false
                                 paraShd = ""
+                                paraLeftIndentPx = 0
                                 paraBuf.setLength(0)
                             }
                             "pPr" -> if (inPara) inPPr = true
                             "pStyle" -> if (inPPr) paraStyle = attrIgnoreNs(parser, "val")
                             "jc" -> if (inPPr) paraAlign = attrIgnoreNs(parser, "val")
+                            "ind" -> if (inPPr) {
+                                val twips = attrIgnoreNs(parser, "left").ifBlank { attrIgnoreNs(parser, "start") }.toIntOrNull() ?: 0
+                                if (twips > 0) paraLeftIndentPx = (twips / 20).coerceIn(0, 64)
+                            }
                             "numPr" -> if (inPPr) paraIsList = true
                             "bottom" -> if (inPPr) {
                                 val v = attrIgnoreNs(parser, "val")
@@ -380,6 +436,7 @@ object OfficeDocumentRenderer {
                             "r" -> if (inPara) {
                                 inRun = true
                                 rBold = false; rItalic = false; rUnderline = false; rStrike = false
+                                rCaps = false; rVertAlign = ""
                                 rColor = ""; rHighlight = ""; rSizePt = 0f
                                 runText.setLength(0); runExtras.setLength(0)
                             }
@@ -399,6 +456,13 @@ object OfficeDocumentRenderer {
                             "strike" -> if (inRPr) {
                                 val v = attrIgnoreNs(parser, "val")
                                 rStrike = !v.equals("false", true) && v != "0"
+                            }
+                            "caps" -> if (inRPr) {
+                                val v = attrIgnoreNs(parser, "val")
+                                rCaps = !v.equals("false", true) && v != "0"
+                            }
+                            "vertAlign" -> if (inRPr) {
+                                rVertAlign = attrIgnoreNs(parser, "val")
                             }
                             "color" -> if (inRPr) {
                                 sanitizeHexColor(attrIgnoreNs(parser, "val"))?.let { rColor = it }
@@ -525,41 +589,265 @@ object OfficeDocumentRenderer {
         }
 
         if (bodyHtml.isEmpty()) return null
+        return wrapWordHtml(fileName = fileName, bodyHtml = bodyHtml.toString(), badge = "WORD", subtitle = "")
+    }
+
+    fun renderWordTextPage(
+        fileName: String,
+        plainText: String,
+        badge: String = "WORD",
+        subtitle: String = ""
+    ): String {
+        val body = plainText.lines()
+            .joinToString("\n") { line ->
+                val t = line.trimEnd()
+                if (t.isBlank()) "<p class=\"empty-p\">&nbsp;</p>"
+                else "<p>${esc(t)}</p>"
+            }
+        return wrapWordHtml(fileName = fileName, bodyHtml = body, badge = badge, subtitle = subtitle)
+    }
+
+    fun renderDocFromBytes(bytes: ByteArray, fileName: String): String? {
+        if (bytes.isEmpty()) return null
+        // 1. Misnamed DOCX/OOXML ZIP ("PK\x03\x04")
+        if (bytes.size >= 4 && bytes[0] == 0x50.toByte() && bytes[1] == 0x4B.toByte()) {
+            val entries = runCatching { readZipEntries(ByteArrayInputStream(bytes)) }.getOrNull()
+            if (!entries.isNullOrEmpty()) {
+                renderDocx(entries, fileName)?.let { return it }
+            }
+        }
+        val headText = String(bytes, 0, minOf(bytes.size, 512), Charsets.ISO_8859_1)
+        val headLower = headText.trimStart().lowercase(Locale.ROOT)
+        // 2. RTF document ("{\rtf") saved with .doc extension
+        if (headLower.startsWith("{\\rtf")) {
+            val parsed = parseRtfToText(bytes)
+            if (parsed.isNotBlank()) {
+                return renderWordTextPage(fileName, parsed, badge = "RTF", subtitle = "Mode Baca Dokumen RTF")
+            }
+        }
+        // 3. HTML/Word Web export saved with .doc extension
+        if (headLower.startsWith("<!doctype") || headLower.startsWith("<html") ||
+            headLower.contains("<html") || headLower.contains("xmlns:w=")
+        ) {
+            return String(bytes, Charsets.UTF_8)
+        }
+        // 4. Legacy Word 97-2003 OLE2 binary (.doc): extract UTF-16LE + ASCII text cleanly
+        val extracted = extractLegacyDocText(bytes)
+        if (extracted.isNotBlank()) {
+            return renderWordTextPage(
+                fileName = fileName,
+                plainText = extracted,
+                badge = "DOC",
+                subtitle = "Format Word (.doc) lama — mode baca teks terbaik. Gunakan 'App Lain' untuk tata letak penuh."
+            )
+        }
+        return null
+    }
+
+    private fun parseRtfToText(bytes: ByteArray): String {
+        val raw = String(bytes, Charsets.ISO_8859_1)
+        val out = StringBuilder()
+        var i = 0
+        var depth = 0
+        var skipDepth = -1
+        while (i < raw.length && out.length < 120_000) {
+            val ch = raw[i]
+            when (ch) {
+                '{' -> {
+                    depth++
+                    if (skipDepth < 0) {
+                        val ahead = raw.substring(i, minOf(raw.length, i + 16)).lowercase(Locale.ROOT)
+                        if (ahead.startsWith("{\\fonttbl") || ahead.startsWith("{\\colortbl") ||
+                            ahead.startsWith("{\\stylesheet") || ahead.startsWith("{\\info") ||
+                            ahead.startsWith("{\\pict") || ahead.startsWith("{\\*\\")
+                        ) {
+                            skipDepth = depth
+                        }
+                    }
+                    i++
+                }
+                '}' -> {
+                    if (skipDepth == depth) skipDepth = -1
+                    depth = (depth - 1).coerceAtLeast(0)
+                    i++
+                }
+                '\\' -> {
+                    if (i + 1 >= raw.length) break
+                    val next = raw[i + 1]
+                    if (next == '\\' || next == '{' || next == '}') {
+                        if (skipDepth < 0) out.append(next)
+                        i += 2
+                    } else if (next == '\'' && i + 3 < raw.length) {
+                        if (skipDepth < 0) {
+                            val code = raw.substring(i + 2, i + 4).toIntOrNull(16)
+                            if (code != null) out.append(code.toChar())
+                        }
+                        i += 4
+                    } else if (next == '~') {
+                        if (skipDepth < 0) out.append(' ')
+                        i += 2
+                    } else {
+                        var j = i + 1
+                        while (j < raw.length && raw[j].isLetter()) j++
+                        val word = raw.substring(i + 1, j)
+                        var k = j
+                        if (k < raw.length && (raw[k] == '-' || raw[k].isDigit())) {
+                            k++
+                            while (k < raw.length && raw[k].isDigit()) k++
+                        }
+                        val numStr = raw.substring(j, k)
+                        if (k < raw.length && raw[k] == ' ') k++
+                        if (skipDepth < 0) {
+                            when (word) {
+                                "par", "line" -> out.append('\n')
+                                "tab" -> out.append('\t')
+                                "u" -> {
+                                    val code = numStr.toIntOrNull()
+                                    if (code != null) {
+                                        val u = if (code < 0) code + 65536 else code
+                                        out.append(u.toChar())
+                                        if (k < raw.length && raw[k] == '?') k++
+                                    }
+                                }
+                            }
+                        }
+                        i = k
+                    }
+                }
+                '\r', '\n' -> i++
+                else -> {
+                    if (skipDepth < 0 && ch.code >= 32) out.append(ch)
+                    i++
+                }
+            }
+        }
+        return out.toString()
+            .lines()
+            .map { it.trimEnd() }
+            .joinToString("\n")
+            .trim()
+    }
+
+    private fun extractLegacyDocText(bytes: ByteArray): String {
+        val noiseTokens = listOf(
+            "Microsoft Word", "Normal.dot", "Times New Roman", "Calibri", "Cambria",
+            "Root Entry", "WordDocument", "SummaryInformation", "DocumentSummaryInformation",
+            "CompObj", "1Table", "0Table", "WW8Num", "http://schemas."
+        )
+        fun isReadableLine(s: String): Boolean {
+            val t = s.trim()
+            if (t.length < 4) return false
+            if (noiseTokens.any { t.contains(it, ignoreCase = true) && t.length < 60 }) return false
+            val alnum = t.count { it.isLetterOrDigit() || it == ' ' }
+            return alnum.toFloat() / t.length.toFloat() >= 0.72f
+        }
+
+        val sampleLen = minOf(bytes.size, 650_000)
+        // Extract UTF-16LE runs (used by Word 97-2003 for Unicode & modern text)
+        val utf16Lines = mutableListOf<String>()
+        val uBuf = StringBuilder()
+        var idx = 0
+        while (idx + 1 < sampleLen) {
+            val lo = bytes[idx].toInt() and 0xFF
+            val hi = bytes[idx + 1].toInt() and 0xFF
+            val ch = (hi shl 8) or lo
+            val printable = hi == 0 && (lo in 32..126 || lo == 9 || lo == 10 || lo == 13 || lo in 160..255)
+            if (printable) {
+                if (lo == 13 || lo == 10) {
+                    val line = uBuf.toString().trim()
+                    if (isReadableLine(line)) utf16Lines.add(line)
+                    uBuf.setLength(0)
+                } else {
+                    uBuf.append(ch.toChar())
+                }
+            } else {
+                val line = uBuf.toString().trim()
+                if (line.length >= 10 && isReadableLine(line)) utf16Lines.add(line)
+                uBuf.setLength(0)
+            }
+            idx += 2
+        }
+        val utf16Last = uBuf.toString().trim()
+        if (utf16Last.length >= 8 && isReadableLine(utf16Last)) utf16Lines.add(utf16Last)
+
+        val asciiLines = mutableListOf<String>()
+        if (utf16Lines.sumOf { it.length } < 80) {
+            val aBuf = StringBuilder()
+            for (i in 0 until sampleLen) {
+                val c = bytes[i].toInt() and 0xFF
+                if (c in 32..126 || c == 9 || c in 192..255) {
+                    aBuf.append(c.toChar())
+                } else {
+                    val line = aBuf.toString().trim()
+                    if (line.length >= 8 && isReadableLine(line)) asciiLines.add(line)
+                    aBuf.setLength(0)
+                }
+            }
+            val aLast = aBuf.toString().trim()
+            if (aLast.length >= 8 && isReadableLine(aLast)) asciiLines.add(aLast)
+        }
+
+        val combined = if (utf16Lines.sumOf { it.length } >= asciiLines.sumOf { it.length }) {
+            utf16Lines
+        } else {
+            asciiLines
+        }
+        return combined.distinct().joinToString("\n").take(60_000)
+    }
+
+    private fun wrapWordHtml(
+        fileName: String,
+        bodyHtml: String,
+        badge: String,
+        subtitle: String
+    ): String {
+        val subtitleHtml = if (subtitle.isNotBlank()) {
+            "<div class=\"doc-note\">${esc(subtitle)}</div>"
+        } else ""
         return """
             <!DOCTYPE html>
             <html><head><meta charset="utf-8"/>
-            <meta name="viewport" content="width=device-width,initial-scale=1.0,minimum-scale=0.1,maximum-scale=4.0,user-scalable=yes"/>
+            <meta name="viewport" content="width=device-width,initial-scale=1.0,minimum-scale=0.5,maximum-scale=4.0,user-scalable=yes"/>
             <style>
               * { box-sizing: border-box; }
               body {
-                margin: 0; padding: 12px 10px 28px;
-                background: #E5E7EB;
+                margin: 0; padding: 10px 8px 32px;
+                background: #E2E8F0;
                 font-family: -apple-system, Roboto, "Segoe UI", Arial, sans-serif;
-                color: #1F2937;
-                font-size: 13.5px;
-                line-height: 1.52;
+                color: #1E293B;
+                font-size: 14px;
+                line-height: 1.56;
+                -webkit-text-size-adjust: 100%;
               }
               .office-ribbon {
                 display: flex; align-items: center; gap: 8px;
                 background: #185ABD; color: #FFFFFF;
-                padding: 9px 14px; border-radius: 10px 10px 0 0;
-                font-size: 12px; font-weight: 600;
+                padding: 10px 14px; border-radius: 10px 10px 0 0;
+                font-size: 12.5px; font-weight: 600;
                 max-width: 820px; margin: 0 auto;
               }
               .badge {
                 background: rgba(255,255,255,0.22);
                 padding: 2px 7px; border-radius: 4px; font-size: 10.5px; letter-spacing: 0.4px;
+                flex-shrink: 0;
+              }
+              .doc-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+              .doc-note {
+                max-width: 820px; margin: 0 auto;
+                background: #EFF6FF; color: #1E40AF;
+                border-left: 3px solid #185ABD;
+                padding: 8px 12px; font-size: 11.5px;
               }
               .page {
                 background: #FFFFFF;
                 max-width: 820px; margin: 0 auto 14px;
-                padding: 24px 20px 30px;
+                padding: 22px 18px 34px;
                 border-radius: 0 0 10px 10px;
                 box-shadow: 0 4px 16px rgba(15,23,42,0.12);
-                overflow-x: auto;
+                overflow-wrap: anywhere;
               }
               .page-break {
-                margin: 18px -20px;
+                margin: 18px -18px;
                 border-top: 2px dashed #CBD5E1;
                 text-align: center;
                 position: relative;
@@ -580,27 +868,28 @@ object OfficeDocumentRenderer {
                 margin: 10px 0;
               }
               h1 { font-size: 20px; color: #185ABD; margin: 12px 0 8px; line-height: 1.28; }
-              h2 { font-size: 16.5px; color: #1E3A8A; margin: 12px 0 6px; }
-              h3 { font-size: 14.5px; color: #1F2937; margin: 10px 0 5px; }
-              h4 { font-size: 13.5px; color: #374151; margin: 8px 0 4px; }
-              p { margin: 0 0 7px; word-wrap: break-word; }
+              h2 { font-size: 17px; color: #1E3A8A; margin: 12px 0 6px; line-height: 1.32; }
+              h3 { font-size: 15px; color: #1F2937; margin: 10px 0 5px; }
+              h4 { font-size: 14px; color: #374151; margin: 8px 0 4px; }
+              p { margin: 0 0 8px; word-wrap: break-word; }
               p.empty-p { margin: 0 0 4px; font-size: 6px; }
               .bullet { color: #185ABD; font-weight: 700; margin-right: 4px; }
               .tbl-wrap { width: 100%; overflow-x: auto; margin: 10px 0 14px; }
-              table { border-collapse: collapse; width: 100%; min-width: 240px; font-size: 12.5px; }
+              table { border-collapse: collapse; width: 100%; min-width: 220px; font-size: 12.5px; }
               td, th {
                 border: 1px solid #CBD5E1; padding: 6px 8px; vertical-align: top;
                 word-wrap: break-word;
               }
               td p { margin: 0 0 3px; }
               td p:last-child { margin-bottom: 0; }
-              .doc-img { margin: 8px 0; text-align: center; }
+              .doc-img { margin: 10px 0; text-align: center; }
               .doc-img img {
                 max-width: 100%; height: auto; border-radius: 6px;
                 border: 1px solid #E2E8F0; box-shadow: 0 1px 6px rgba(0,0,0,0.08);
               }
             </style></head><body>
-              <div class="office-ribbon"><span class="badge">WORD</span><span>${esc(fileName)}</span></div>
+              <div class="office-ribbon"><span class="badge">${esc(badge)}</span><span class="doc-title">${esc(fileName)}</span></div>
+              $subtitleHtml
               <div class="page">$bodyHtml</div>
             </body></html>
         """.trimIndent()

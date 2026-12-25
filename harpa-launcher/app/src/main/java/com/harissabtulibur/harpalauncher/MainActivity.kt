@@ -180,6 +180,7 @@ class MainActivity : AppCompatActivity() {
     private var lastCompletedSearchQuery: String = ""
     private var lastDispatchedSearchQuery: String = ""
     private var hasLoadedSettings = false
+    private var hasAttemptedDefaultDockSeed = false
     private var isInteractingWithHudSliders = false
     private var activeFloatingFolderId: String? = null
     private var activeFloatingFolderAdapter: AppDrawerAdapter? = null
@@ -2128,6 +2129,11 @@ class MainActivity : AppCompatActivity() {
                 pushBadgesToAdapters()
                 filterDrawerApps(binding.drawerLayout.drawerSearchInput.text?.toString().orEmpty())
 
+                if (!hasAttemptedDefaultDockSeed && state.builtWithRealSettings && state.apps.isNotEmpty()) {
+                    hasAttemptedDefaultDockSeed = true
+                    seedDefaultDockIfNeeded(state.apps)
+                }
+
                 if (pendingColdStartLoading && !state.isLoadingApps && state.builtWithRealSettings && state.apps.isNotEmpty()) {
                     clockSyncHandler.removeCallbacks(coldStartLoaderFallback)
                     pendingColdStartLoading = false
@@ -2150,6 +2156,97 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+    }
+
+    private fun seedDefaultDockIfNeeded(installedApps: List<AppInfo>) {
+        lifecycleScope.launch {
+            val alreadySeeded = runCatching { preferences.isDefaultDockSeeded() }.getOrDefault(true)
+            if (alreadySeeded) return@launch
+            if (currentSettings.dockApps.isNotEmpty()) {
+                runCatching { preferences.markDefaultDockSeeded() }
+                return@launch
+            }
+            val defaults = withContext(Dispatchers.IO) {
+                resolveDefaultDockPackages(installedApps)
+            }
+            runCatching { preferences.markDefaultDockSeeded(defaults) }
+        }
+    }
+
+    private fun resolveDefaultDockPackages(installedApps: List<AppInfo>): List<String> {
+        val byPkg = installedApps.associateBy { it.packageName }
+        val result = mutableListOf<String>()
+
+        fun pickFirstInstalled(candidates: List<String>, labelPredicate: (String) -> Boolean): String? {
+            candidates.firstOrNull { it in byPkg && it !in result }?.let { return it }
+            return installedApps.firstOrNull { app ->
+                app.packageName !in result && labelPredicate(app.label.lowercase(Locale.ROOT))
+            }?.packageName
+        }
+
+        fun resolveIntentPackage(intent: Intent): String? {
+            return runCatching {
+                packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)
+                    ?.activityInfo?.packageName
+                    ?.takeIf { it in byPkg && it !in result }
+            }.getOrNull()
+        }
+
+        // 1. WhatsApp
+        pickFirstInstalled(
+            listOf("com.whatsapp", "com.whatsapp.w4b")
+        ) { it.contains("whatsapp") }?.let { result.add(it) }
+
+        // 2. Chrome
+        pickFirstInstalled(
+            listOf("com.android.chrome", "com.chrome.beta", "com.chrome.dev")
+        ) { it == "chrome" || it == "google chrome" }?.let { result.add(it) }
+
+        // 3. Camera
+        (resolveIntentPackage(Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA))
+            ?: pickFirstInstalled(
+                listOf(
+                    "com.google.android.GoogleCamera",
+                    "com.android.camera2",
+                    "com.android.camera",
+                    "com.sec.android.app.camera",
+                    "com.oppo.camera",
+                    "com.oplus.camera",
+                    "com.vivo.camera",
+                    "com.huawei.camera",
+                    "com.transsion.camera",
+                    "com.asus.camera"
+                )
+            ) { it == "camera" || it == "kamera" })?.let { result.add(it) }
+
+        // 4. System Settings
+        (pickFirstInstalled(
+            listOf("com.android.settings")
+        ) { it == "settings" || it == "setelan" || it == "pengaturan" }
+            ?: resolveIntentPackage(Intent(Settings.ACTION_SETTINGS)))?.let { result.add(it) }
+
+        // 5. YouTube
+        pickFirstInstalled(
+            listOf("com.google.android.youtube", "app.revanced.android.youtube")
+        ) { it == "youtube" }?.let { result.add(it) }
+
+        // 6. Telepon (Phone)
+        (resolveIntentPackage(Intent(Intent.ACTION_DIAL))
+            ?: pickFirstInstalled(
+                listOf(
+                    "com.google.android.dialer",
+                    "com.samsung.android.dialer",
+                    "com.android.dialer",
+                    "com.oppo.dialer",
+                    "com.oplus.dialer",
+                    "com.vivo.dialer",
+                    "com.sh.smart.caller",
+                    "com.miui.contacts",
+                    "com.android.contacts"
+                )
+            ) { it == "telepon" || it == "phone" })?.let { result.add(it) }
+
+        return result.distinct().take(LauncherPreferences.MAX_DOCK_ICONS)
     }
 
     private fun observeSettings() {

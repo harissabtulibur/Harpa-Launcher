@@ -82,7 +82,7 @@ class FileViewerActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val savedAccent = runCatching {
                 (application as HarpaLauncherApp).preferences.getSettings().accentColor
-            }.getOrDefault("blue")
+            }.getOrDefault("teal")
             accentColorInt = AccentColorHelper.getColorInt(savedAccent)
             applyAccentTheme()
         }
@@ -186,10 +186,11 @@ class FileViewerActivity : AppCompatActivity() {
             setSupportZoom(true)
             useWideViewPort = true
             loadWithOverviewMode = true
+            textZoom = 100
             cacheMode = WebSettings.LOAD_NO_CACHE
             defaultTextEncodingName = "utf-8"
         }
-        binding.viewerOfficeWebView.setBackgroundColor(Color.WHITE)
+        binding.viewerOfficeWebView.setBackgroundColor(Color.parseColor("#E2E8F0"))
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
@@ -269,8 +270,7 @@ class FileViewerActivity : AppCompatActivity() {
         binding.btnZoomIn.isEnabled = zoomScale < 3.99f
 
         if (binding.viewerOfficeWebView.visibility == View.VISIBLE && currentOfficeHtml != null) {
-            val zoomedHtml = injectWebViewZoom(currentOfficeHtml!!, pct)
-            binding.viewerOfficeWebView.loadDataWithBaseURL(null, zoomedHtml, "text/html", "UTF-8", null)
+            binding.viewerOfficeWebView.settings.textZoom = pct.coerceIn(50, 260)
         }
         if (binding.viewerImageScroll.visibility == View.VISIBLE && baseImageWidthPx > 0 && baseImageHeightPx > 0) {
             val lp = binding.viewerImageView.layoutParams
@@ -353,13 +353,19 @@ class FileViewerActivity : AppCompatActivity() {
 
     private fun openInputStream(): InputStream? {
         if (currentFile.contentUri.startsWith("content://")) {
-            return runCatching { contentResolver.openInputStream(Uri.parse(currentFile.contentUri)) }.getOrNull()
+            val fromUri = runCatching {
+                contentResolver.openInputStream(Uri.parse(currentFile.contentUri))
+            }.getOrNull()
+            if (fromUri != null) return fromUri
         }
-        val f = File(currentFile.path)
-        if (f.exists() && f.canRead()) {
-            return runCatching { f.inputStream() }.getOrNull()
+        if (currentFile.path.isNotBlank()) {
+            val f = File(currentFile.path)
+            if (f.exists() && f.canRead()) {
+                val fromFile = runCatching { f.inputStream() }.getOrNull()
+                if (fromFile != null) return fromFile
+            }
         }
-        if (currentFile.contentUri.isNotBlank()) {
+        if (currentFile.contentUri.isNotBlank() && !currentFile.contentUri.startsWith("content://")) {
             return runCatching { contentResolver.openInputStream(Uri.parse(currentFile.contentUri)) }.getOrNull()
         }
         return null
@@ -385,8 +391,8 @@ class FileViewerActivity : AppCompatActivity() {
         when (ext) {
             "pdf" -> loadPdf()
             "jpg", "jpeg", "png", "webp", "gif", "bmp" -> loadImage()
-            "docx" -> loadDocx()
-            "doc" -> loadLegacyDocFallback()
+            "docx", "docm" -> loadDocx()
+            "doc", "rtf" -> loadWordDoc()
             "pptx" -> loadPptx()
             "ppt" -> loadLegacyDocFallback("Format .ppt lama dideteksi (preview teks mentah). Gunakan tombol 'App Lain' untuk tampilan slide penuh.")
             "xlsx" -> loadXlsx()
@@ -520,41 +526,120 @@ class FileViewerActivity : AppCompatActivity() {
 
     private fun loadDocx() {
         lifecycleScope.launch {
-            val content = withContext(Dispatchers.IO) {
-                runCatching {
-                    var docXml: ByteArray? = null
+            val result = withContext(Dispatchers.IO) {
+                val rawBytes = runCatching {
                     openInputStream()?.use { stream ->
-                        ZipInputStream(stream).use { zis ->
-                            while (true) {
-                                val entry = zis.nextEntry ?: break
-                                if (entry.name.equals("word/document.xml", ignoreCase = true)) {
-                                    docXml = zis.readBytes()
-                                    break
-                                }
-                            }
+                        val out = java.io.ByteArrayOutputStream()
+                        val buf = ByteArray(16 * 1024)
+                        var total = 0
+                        while (total < 42 * 1024 * 1024) {
+                            val r = stream.read(buf)
+                            if (r <= 0) break
+                            out.write(buf, 0, r)
+                            total += r
                         }
+                        out.toByteArray()
                     }
-                    docXml?.let { extractParagraphText(it, "w:t", "w:p") }
+                }.getOrNull() ?: return@withContext null
+
+                if (rawBytes.isEmpty()) return@withContext null
+
+                // 1. Primary rich OOXML Word viewer (headings, styles, bold/italic, colors, tables, shapes, images)
+                val entries = runCatching {
+                    OfficeDocumentRenderer.readZipEntries(ByteArrayInputStream(rawBytes))
                 }.getOrNull()
+                if (!entries.isNullOrEmpty()) {
+                    val richHtml = runCatching {
+                        OfficeDocumentRenderer.renderDocx(entries, currentFile.name)
+                    }.getOrNull()
+                    if (!richHtml.isNullOrBlank()) {
+                        return@withContext ("Word Viewer" to richHtml)
+                    }
+                    // 2. Fallback: extract clean text from word/document*.xml wrapped in Word paper layout
+                    val docXml = entries.entries.firstOrNull {
+                        val l = it.key.lowercase(Locale.ROOT)
+                        l.startsWith("word/document") && l.endsWith(".xml")
+                    }?.value
+                    val plain = docXml?.let {
+                        runCatching { extractParagraphText(it, "w:t", "w:p") }.getOrNull()
+                    }.orEmpty()
+                    if (plain.isNotBlank()) {
+                        return@withContext (
+                            "Word Viewer (Teks)" to OfficeDocumentRenderer.renderWordTextPage(
+                                currentFile.name,
+                                plain,
+                                badge = "WORD",
+                                subtitle = "Tampilan teks ringan — gunakan 'App Lain' untuk elemen lanjutan."
+                            )
+                        )
+                    }
+                }
+
+                // 3. Last fallback: misnamed .doc / RTF / HTML file saved with .docx extension
+                val altHtml = runCatching {
+                    OfficeDocumentRenderer.renderDocFromBytes(rawBytes, currentFile.name)
+                }.getOrNull()
+                if (!altHtml.isNullOrBlank()) {
+                    "Word Viewer" to altHtml
+                } else null
             }
+
             binding.viewerLoading.visibility = View.GONE
-            if (content.isNullOrBlank()) {
-                showFallbackError("Dokumen DOCX kosong atau tidak terbaca. Gunakan tombol 'App Lain'.")
+            if (result == null) {
+                showFallbackError("Dokumen Word tidak terbaca (mungkin terenkripsi atau rusak). Tekan 'App Lain' untuk membukanya.")
                 return@launch
             }
-            binding.viewerTextScroll.visibility = View.VISIBLE
-            binding.viewerTextContent.text = content
+            showOfficeHtml(result.second, fitOverview = false)
             binding.viewerFileMeta.text =
-                "DOCX Viewer (Read-only) · ${FileActionsHelper.formatSize(currentFile.sizeBytes)}"
-            applyZoom()
+                "${result.first} · ${FileActionsHelper.formatSize(currentFile.sizeBytes)}"
         }
     }
 
-    private fun showOfficeHtml(html: String) {
+    private fun loadWordDoc() {
+        lifecycleScope.launch {
+            val html = withContext(Dispatchers.IO) {
+                val rawBytes = runCatching {
+                    openInputStream()?.use { stream ->
+                        val out = java.io.ByteArrayOutputStream()
+                        val buf = ByteArray(16 * 1024)
+                        var total = 0
+                        while (total < 24 * 1024 * 1024) {
+                            val r = stream.read(buf)
+                            if (r <= 0) break
+                            out.write(buf, 0, r)
+                            total += r
+                        }
+                        out.toByteArray()
+                    }
+                }.getOrNull() ?: return@withContext null
+                runCatching {
+                    OfficeDocumentRenderer.renderDocFromBytes(rawBytes, currentFile.name)
+                }.getOrNull()
+            }
+            binding.viewerLoading.visibility = View.GONE
+            if (html.isNullOrBlank()) {
+                showFallbackError("Dokumen DOC tidak terbaca (mungkin terenkripsi atau format lama). Tekan 'App Lain'.")
+                return@launch
+            }
+            showOfficeHtml(html, fitOverview = false)
+            binding.viewerFileMeta.text =
+                "Word Viewer (.${currentFile.extension.uppercase(Locale.ROOT)}) · ${FileActionsHelper.formatSize(currentFile.sizeBytes)}"
+        }
+    }
+
+    private fun showOfficeHtml(html: String, fitOverview: Boolean = true) {
         currentOfficeHtml = html
         zoomScale = 1.0f
+        binding.viewerOfficeWebView.settings.loadWithOverviewMode = fitOverview
+        binding.viewerOfficeWebView.settings.textZoom = 100
         binding.viewerOfficeWebView.visibility = View.VISIBLE
-        binding.viewerOfficeWebView.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
+        binding.viewerOfficeWebView.loadDataWithBaseURL(
+            "https://harpa-viewer.local/",
+            html,
+            "text/html",
+            "UTF-8",
+            null
+        )
         binding.viewerZoomLabel.text = "100%"
         binding.btnZoomOut.isEnabled = true
         binding.btnZoomIn.isEnabled = true
@@ -865,7 +950,7 @@ class FileViewerActivity : AppCompatActivity() {
         private const val EXTRA_URI = "file_uri"
 
         private val SUPPORTED_EXTENSIONS = setOf(
-            "pdf", "doc", "docx", "ppt", "pptx", "xls", "xlsx", "csv",
+            "pdf", "doc", "docx", "docm", "rtf", "ppt", "pptx", "xls", "xlsx", "csv",
             "jpg", "jpeg", "png", "webp", "gif", "bmp",
             "txt", "md", "json", "log", "xml", "html", "vcf"
         )

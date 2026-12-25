@@ -198,9 +198,9 @@ class SettingsExportImportManager(private val context: Context) {
             error("Versi schema backup tidak didukung: $version")
         }
 
-        val desktopGrid = json.optString("desktopGrid", "5x5")
+        val desktopGrid = json.optString("desktopGrid", "5x6")
         val validGrids = setOf("4x4", "4x5", "5x5", "5x6", "6x5", "6x6")
-        val sanitizedGrid = if (desktopGrid in validGrids) desktopGrid else "5x5"
+        val sanitizedGrid = if (desktopGrid in validGrids) desktopGrid else "5x6"
 
         val foldersArr = json.optJSONArray("folders") ?: JSONArray()
         val folders = (0 until foldersArr.length()).mapNotNull { i ->
@@ -277,10 +277,10 @@ class SettingsExportImportManager(private val context: Context) {
             showLabels = json.optBoolean("showLabels", true),
             wallpaperScrolling = json.optBoolean("wallpaperScrolling", true),
             addNewAppsToHome = json.optBoolean("addNewAppsToHome", false),
-            searchBarPosition = if (json.optString("searchBarPosition") == "bottom") "bottom" else "top",
+            searchBarPosition = if (json.optString("searchBarPosition", "bottom") == "top") "top" else "bottom",
             showCustomStatusBar = json.optBoolean("showCustomStatusBar", false),
-            homeClockSizeSp = json.optInt("homeClockSizeSp", 28).coerceIn(18, 64),
-            homeDateSizeSp = json.optInt("homeDateSizeSp", 12).coerceIn(10, 26),
+            homeClockSizeSp = json.optInt("homeClockSizeSp", 64).coerceIn(18, 64),
+            homeDateSizeSp = json.optInt("homeDateSizeSp", 16).coerceIn(10, 26),
             homeClockDraggable = json.optBoolean("homeClockDraggable", true),
             lockLayout = json.optBoolean("lockLayout", false),
             focusMode = json.optBoolean("focusMode", false),
@@ -290,14 +290,14 @@ class SettingsExportImportManager(private val context: Context) {
             drawerTextSizeSp = json.optInt("drawerTextSizeSp", 12).coerceIn(8, 100),
             drawerSliderAnimSizeSp = json.optInt("drawerSliderAnimSizeSp", 18).coerceIn(10, 100),
             drawerTransparencyPercent = json.optInt("drawerTransparencyPercent", 20).coerceIn(0, 100),
-            folderTransparencyPercent = json.optInt("folderTransparencyPercent", 15).coerceIn(0, 100),
+            folderTransparencyPercent = json.optInt("folderTransparencyPercent", 60).coerceIn(0, 100),
             hudSizePercent = json.optInt("hudSizePercent", 100).coerceIn(70, 130),
             hudColorMode = if (json.optString("hudColorMode") == "accent") "accent" else "random",
             appCategoryOverrides = catOverrides,
-            accentColor = com.harissabtulibur.harpalauncher.util.AccentColorHelper.sanitize(json.optString("accentColor", "blue")),
+            accentColor = com.harissabtulibur.harpalauncher.util.AccentColorHelper.sanitize(json.optString("accentColor", "teal")),
             themeColor = com.harissabtulibur.harpalauncher.util.AccentColorHelper.sanitize(json.optString("themeColor", "blue")),
-            homeClockOffsetX = json.optInt("homeClockOffsetX", 0),
-            homeClockOffsetY = json.optInt("homeClockOffsetY", 0),
+            homeClockOffsetX = json.optInt("homeClockOffsetX", 124),
+            homeClockOffsetY = json.optInt("homeClockOffsetY", 163),
             myAppsGridColumns = json.optInt("myAppsGridColumns", 4).coerceIn(3, 5),
             myAppsPopupPosition = validPopupPos,
             myAppsBottomOffsetDp = json.optInt("myAppsBottomOffsetDp", 24).coerceIn(0, 260),
@@ -305,7 +305,7 @@ class SettingsExportImportManager(private val context: Context) {
             drawerStyle = json.optString("drawerStyle", "vertical"),
             drawerGrid = json.optInt("drawerGrid", 5).coerceIn(4, 6),
             drawerSearchBar = json.optBoolean("drawerSearchBar", true),
-            drawerSearchBarPosition = if (json.optString("drawerSearchBarPosition") == "bottom") "bottom" else "top",
+            drawerSearchBarPosition = if (json.optString("drawerSearchBarPosition", "bottom") == "top") "top" else "bottom",
             drawerTabBar = json.optBoolean("drawerTabBar", true),
             loadingIndicatorMode = if (json.optString("loadingIndicatorMode") == "popup") "popup" else "bar",
             performanceMode = if (json.optString("performanceMode") == "light") "light" else "normal",
@@ -315,7 +315,7 @@ class SettingsExportImportManager(private val context: Context) {
             dockEnabled = json.optBoolean("dockEnabled", true),
             dockDraggable = json.optBoolean("dockDraggable", true),
             dockPages = json.optInt("dockPages", 1).coerceIn(1, 3),
-            dockIcons = json.optInt("dockIcons", 5).coerceIn(1, 7),
+            dockIcons = json.optInt("dockIcons", 7).coerceIn(1, 7),
             dockBackground = json.optString("dockBackground", "rounded"),
             iconTheme = json.optString("iconTheme", "rounded"),
             darkMode = json.optString("darkMode", "auto"),

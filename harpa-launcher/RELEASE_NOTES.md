@@ -1,16 +1,33 @@
-# Harpa Launcher v1.0.1 (Build 2)
+# Harpa Launcher v1.0.2 (Build 3)
 
 Launcher Android **100% offline, gratis, dan open source** (tanpa iklan, tanpa monetisasi, tanpa tracking, dan tanpa upload file pengguna).
 
 ---
 
-## Perbaikan pada Rilis Ini (v1.0.1)
+## Pembaruan & Perbaikan pada Rilis Ini (v1.0.2)
 
-- **Notesly → Harpa Manager (Tombol SIMPAN):** Memperbaiki mode *Simpan ke Device* sehingga tombol **SIMPAN** selalu muncul jelas di bilah bawah (aman dari overlap navigation bar & keyboard/IME) sekaligus di toolbar atas Harpa Manager, termasuk saat activity dibuka ulang lewat `onNewIntent` (`singleTop`).
-- **Pencarian File Penyimpanan Internal (Search Bar & Harpa Manager):** Menambahkan fallback query **MediaStore SQL langsung** + penelusuran folder penyimpanan internal terbatas secara real-time di `FileIndexer.search()`, mendaftarkan `ContentObserver` MediaStore saat izin aktif, otomatis menjalankan ulang indexing jika database masih kosong, serta fallback MediaStore di pencarian rekursif Harpa Manager.
-- **Harpa Viewer (.DOCX):** Mengembalikan pembaca dokumen `.docx` ke versi sebelumnya (ekstraksi teks paragraf ringan native `ZipInputStream` + `ScrollView` dengan zoom hingga 10%) agar stabil dan ringan di berbagai perangkat.
-- **Pencarian Instagram:** Menurunkan pencarian Instagram ke format hashtag (`https://www.instagram.com/explore/tags/<tag>/`) sesuai permintaan.
-- **Auto GitHub Release:** Setiap `push` ke branch `main`/`master`, tag `v*`, atau `workflow_dispatch` kini langsung membangun 3 APK release dan menerbitkan **GitHub Release** lengkap dengan catatan fitur ini.
+### Perbaikan Bug
+- **Harpa Viewer — Word Viewer (`.DOCX`, `.DOCM`, `.DOC`, `.RTF`):** Diperbaiki menyeluruh agar dapat membuka dokumen Word layaknya aplikasi Word Viewer lainnya — memprioritaskan pembacaan XML agar dokumen bergambar besar tidak gagal terbuka, mendukung resolusi otomatis `officeDocument` dari `_rels/.rels`, pemformatan heading/tebal/miring/garis bawah/warna/highlight/indentasi/tabel/gambar/shape/superscript/subscript, zoom halus via `textZoom` tanpa reload halaman, fallback stream `content://` ↔ `File`, serta dukungan `.DOC` biner (UTF-16LE & ASCII), `.RTF`, dan HTML Word.
+- **Perbaikan Default Dock & Posisi Jam:** Memperbaiki reset & inisialisasi default agar `default_dock_seeded` dijalankan sekali pada instalasi baru atau setelah *Reset ke Default* sehingga kustomisasi pengguna tidak tertimpa.
+
+### Perubahan Pengaturan Default Baru (Semua Tetap Bisa Diubah)
+- **Ukuran Jam Home:** `64 sp`
+- **Ukuran Tanggal Home:** `16 sp`
+- **Posisi Jam & Tanggal Home:** Custom `(124, 163)`
+- **Transparansi Folder Home:** `60%`
+- **Desktop Grid:** `5x6`
+- **Posisi Search Bar Home:** **Bawah**
+- **Posisi Search Bar App Drawer:** **Bawah**
+- **Dark Mode:** **Auto**
+- **Warna Tema:** **Biru** (`blue`)
+- **Warna Aksen:** **Tosca** (`teal`)
+- **Dock Icon:** **7 slot**, otomatis terisi **WhatsApp, Chrome, Camera, System Settings, YouTube, dan Telepon** (bila terpasang di perangkat).
+
+### Riwayat Perbaikan Sebelumnya (v1.0.1)
+- **Notesly → Harpa Manager (Tombol SIMPAN):** Tombol **SIMPAN** selalu muncul jelas di bilah bawah (aman dari overlap navigation bar & keyboard/IME) dan di toolbar atas Harpa Manager, termasuk saat dibuka ulang lewat `onNewIntent` (`singleTop`).
+- **Pencarian File Penyimpanan Internal (Search Bar & Harpa Manager):** Fallback query **MediaStore SQL langsung** + penelusuran folder penyimpanan internal terbatas secara real-time, `ContentObserver` MediaStore aktif, auto-index ulang bila database kosong, dan fallback MediaStore di Harpa Manager.
+- **Pencarian Instagram:** Menggunakan format hashtag (`https://www.instagram.com/explore/tags/<tag>/`).
+- **Auto GitHub Release:** Setiap `push` ke branch `main`/`master`, tag `v*`, atau `workflow_dispatch` langsung membangun 3 APK release dan menerbitkan **GitHub Release** lengkap dengan catatan fitur ini.
 
 ---
 
@@ -27,16 +44,16 @@ Launcher Android **100% offline, gratis, dan open source** (tanpa iklan, tanpa m
 ## Daftar Lengkap Fitur Harpa Launcher
 
 ### 1. Home Screen, Radial HUD & Kustomisasi
-- **Grid Desktop Fleksibel:** Pilihan ukuran grid `4x4`, `5x5`, `6x5`, `6x6`, `6x7`, indikator halaman di atas Dock, dan dukungan **halaman Home tambahan (`+`)** yang bisa dikelola/dihapus dari Pengaturan.
-- **Jam & Tanggal Draggable & Resizable:** Ketuk untuk membuka aplikasi Jam/Alarm; tahan untuk memindahkan posisi atau mengubah ukuran melalui sudut kanan bawah (`◢`). Area klik & geser transparan penuh.
-- **Dock Dinamis (hingga 7 ikon):** Ukuran ikon otomatis menyesuaikan jumlah slot, mendukung **drag-and-drop** urut ulang serta pin/unpin langsung.
-- **Folder & Widget Home Screen:** Tahan dan seret ikon ke ikon lain untuk membuat folder. Mendukung **Widget Android asli (`AppWidgetHost` + `AppWidgetManager`)** dengan drag pindah halaman, resize bebas, dan hapus.
+- **Grid Desktop Fleksibel:** Default `5x6` (bisa diubah ke `4x4`, `4x5`, `5x5`, `5x6`, `6x5`, `6x6`), indikator halaman di atas Dock, dan dukungan **halaman Home tambahan (`+`)** yang bisa dikelola/dihapus dari Pengaturan.
+- **Jam & Tanggal Draggable & Resizable:** Default ukuran jam `64 sp`, tanggal `16 sp`, posisi `(124, 163)` (semua tetap bisa diubah). Ketuk untuk membuka aplikasi Jam/Alarm; tahan untuk memindahkan posisi atau mengubah ukuran melalui sudut kanan bawah (`◢`). Area klik & geser transparan penuh.
+- **Dock Dinamis (default 7 ikon):** Otomatis terisi **WhatsApp, Chrome, Camera, System Settings, YouTube, dan Telepon** pada instalasi baru/reset. Ukuran ikon menyesuaikan jumlah slot, mendukung **drag-and-drop** urut ulang serta pin/unpin langsung.
+- **Folder & Widget Home Screen:** Default transparansi folder `60%` (bisa diubah `0–100%`). Tahan dan seret ikon ke ikon lain untuk membuat folder. Mendukung **Widget Android asli (`AppWidgetHost` + `AppWidgetManager`)** dengan drag pindah halaman, resize bebas, dan hapus.
 - **Radial HUD (Area Kosong Home Screen):** Tahan area kosong untuk membuka menu cepat melingkar: **My Apps**, **Harpa Mngr**, **Notes (Notesly)**, **Viewer (file terakhir)**, **Search**, **Settings**, **Wallpaper**, **Widgets**, dan roda **Actions**. Tahan lingkaran tengah 1 detik untuk kembali ke menu utama HUD.
 - **Kontrol Sistem Cepat di HUD:** Slider **Kecerahan Layar**, slider **Volume Media**, serta toggle **WiFi**, **Bluetooth**, **Lokasi**, dan **Orientasi**.
 - **Notification Badge Hijau:** Lingkaran hijau berisi jumlah notifikasi belum dibuka; otomatis hilang ketika aplikasi dibuka (toggle ON/OFF di Pengaturan).
 - **Popup My Apps:** Posisi popup dapat diatur agar terjangkau ibu jari (`Bawah` / `Agak Bawah` / `Tengah`).
 - **Menu Tahan Ikon Aplikasi:** `Buka`, `Split Screen`, `Info Aplikasi` (rincian APK/data/cache), `Uninstall`, `Tambah ke Home`, `Pin/Unpin Dock`, dan `Sembunyikan`.
-- **10 Warna Tema & 10 Warna Aksen Terpisah:** Langsung diterapkan secara real-time ke seluruh layar tanpa restart.
+- **10 Warna Tema & 10 Warna Aksen Terpisah:** Default Tema **Biru**, Aksen **Tosca**, Dark Mode **Auto** — langsung diterapkan real-time ke seluruh layar tanpa restart.
 
 ### 2. App Drawer Cepat, Mode Teks & A–Z Rail
 - **Swipe Up / Swipe Down Instan:** Geser atas membuka App Drawer, geser bawah di paling atas kembali ke Home; tombol Home selalu mereset ke layar utama & membersihkan teks Search Bar.
@@ -75,14 +92,14 @@ Launcher Android **100% offline, gratis, dan open source** (tanpa iklan, tanpa m
 - **Pelestarian Posisi Terakhir:** Mengingat folder dan posisi scroll terakhir saat kembali dari Home.
 
 ### 5. Harpa Viewer (Dokumen, PDF, Gambar & Teks Read-Only)
-- **Word (`.DOCX`):** Mode pembaca teks ringan native (ekstraksi paragraf) agar cepat dan stabil.
+- **Word (`.DOCX`, `.DOCM`, `.DOC`, `.RTF`):** Render tampilan halaman dokumen lengkap (heading, bold/italic/underline/strike/caps, warna teks, highlight, indentasi, tabel, shape, gambar tersemat, page break, superscript/subscript), zoom halus, serta pembacaan otomatis untuk `.DOC` biner (UTF-16LE/ASCII), `.RTF`, dan HTML Word.
 - **Excel (`.XLSX`):** Dukungan **multi-sheet** dengan tab pindah sheet, warna tema/indexed fallback, format angka/tanggal/persentase rapi, merge cell, border jelas, dan gambar tersemat.
 - **PowerPoint (`.PPTX`):** Tampilan slide rasio 16:9 dengan teks terformat, tabel, shape, dan gambar.
 - **PDF & CSV:** Render halaman PDF lokal (`PdfRenderer`) dengan navigasi halaman & tabel CSV rapi.
 - **Gambar (`.JPG`, `.PNG`, `.WEBP`, `.GIF`, `.BMP`):** Decode langsung di **RAM saja** tanpa menulis cache ke penyimpanan.
 - **Teks & Kode (`.TXT`, `.MD`, `.JSON`, `.LOG`, `.XML`, `.HTML`, `.VCF`):** Pembaca teks ringan read-only.
 - **Zoom Out hingga 10% (`10%–400%`):** Tombol `− / + / Reset` maupun cubit layar (*pinch-to-zoom*).
-- **Preview Legacy `.DOC` / `.PPT` / `.XLS`:** Ekstraksi teks fallback + tombol `App Lain`.
+- **Preview Legacy `.PPT` / `.XLS`:** Ekstraksi teks fallback + tombol `App Lain`.
 - **Popup Lokasi File:** Ketuk nama file di header untuk melihat path lengkap, menyalin path, atau langsung membuka foldernya di Harpa Manager.
 
 ### 6. Notesly (Quick Notes)

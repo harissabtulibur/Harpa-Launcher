@@ -141,7 +141,7 @@ jobs:
         run: |
           VERSION_NAME="$(grep -E 'versionName\s*=' app/build.gradle.kts | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/')"
           if [ -z "$VERSION_NAME" ]; then
-            VERSION_NAME="1.0.1"
+            VERSION_NAME="1.0.2"
           fi
           if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
             TAG_NAME="${GITHUB_REF_NAME}"

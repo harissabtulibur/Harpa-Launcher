@@ -29,7 +29,7 @@ data class HomeUiState(
     val isLoadingApps: Boolean = true,
     val lastIconTheme: String = "",
     val ultraMinimalMode: Boolean = false,
-    val accentColor: String = "blue",
+    val accentColor: String = "teal",
     val loadedWithIcons: Boolean = true,
     val builtWithRealSettings: Boolean = false
 )

@@ -285,7 +285,7 @@ class LauncherSettingsActivity : AppCompatActivity() {
         binding.switchSnapToGrid.isChecked = settings.snapToGrid
         binding.switchClockDraggable.isChecked = settings.homeClockDraggable
         binding.valClockPos.text =
-            if (settings.homeClockOffsetX == 0 && settings.homeClockOffsetY == 0) "Default"
+            if (settings.homeClockOffsetX == 124 && settings.homeClockOffsetY == 163) "Default (124, 163)"
             else "Custom (${settings.homeClockOffsetX}, ${settings.homeClockOffsetY})"
         binding.seekIconSize.progress = (settings.iconSize - 80).coerceIn(0, 60)
         binding.valIconSize.text = "${settings.iconSize}%"
@@ -383,7 +383,7 @@ class LauncherSettingsActivity : AppCompatActivity() {
             save { it.copy(homeClockDraggable = checked) }
         }
         binding.rowClockSize.setOnClickListener {
-            showChoiceDialog("Ukuran Jam Home", arrayOf("22", "28", "36", "44", "52", "60")) { chosen ->
+            showChoiceDialog("Ukuran Jam Home", arrayOf("22", "28", "36", "44", "52", "60", "64")) { chosen ->
                 save { it.copy(homeClockSizeSp = chosen.toInt()) }
             }
         }
@@ -393,8 +393,8 @@ class LauncherSettingsActivity : AppCompatActivity() {
             }
         }
         binding.rowResetClockPos.setOnClickListener {
-            save { it.copy(homeClockOffsetX = 0, homeClockOffsetY = 0) }
-            Toast.makeText(this, "Posisi jam & tanggal dikembalikan ke default.", Toast.LENGTH_SHORT).show()
+            save { it.copy(homeClockOffsetX = 124, homeClockOffsetY = 163) }
+            Toast.makeText(this, "Posisi jam & tanggal dikembalikan ke default (124, 163).", Toast.LENGTH_SHORT).show()
         }
         binding.seekIconSize.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {

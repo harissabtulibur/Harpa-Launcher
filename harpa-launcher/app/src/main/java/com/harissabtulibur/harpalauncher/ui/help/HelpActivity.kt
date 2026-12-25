@@ -115,7 +115,7 @@ class HelpActivity : AppCompatActivity() {
         addSectionHeader("6. Harpa Viewer (Office, PDF, Gambar & Teks)")
         addCard(
             listOf(
-                "Word (.DOCX) — Teks Ringan Read-Only" to "Menampilkan isi paragraf teks dokumen .DOCX secara langsung dan ringan (mode teks versi sebelumnya) dengan dukungan zoom hingga 10%.",
+                "Word (.DOCX / .DOCM / .DOC / .RTF)" to "Menampilkan halaman dokumen Word lengkap (heading, teks tebal/miring/garis bawah/warna/highlight, indentasi, tabel, shape, gambar tersemat, page break) dengan zoom halus, plus dukungan .DOC biner (UTF-16LE/ASCII) & .RTF.",
                 "Excel (.XLSX) & PowerPoint (.PPTX)" to "XLSX mendukung banyak sheet dengan tab pindah sheet, warna tema/indexed fallback, format angka/tanggal/mata uang rapi, border jelas, header beku, dan gambar tersemat. PPTX menampilkan slide rasio 16:9 lengkap dengan latar, teks terformat, tabel, shape, dan gambar.",
                 "Zoom Out hingga 10%" to "Seluruh mode pratinjau (Gambar, PDF, Teks, CSV, dan Office Viewer) mendukung Zoom Out hingga 10% menggunakan tombol − / + / Reset maupun cubit layar (pinch-to-zoom).",
                 "Read-Only & Lokasi File" to "Gambar dibuka langsung di RAM tanpa membuat cache disk. Ketuk nama file di header untuk melihat path lengkap, menyalin path, atau membuka foldernya di Harpa Manager."

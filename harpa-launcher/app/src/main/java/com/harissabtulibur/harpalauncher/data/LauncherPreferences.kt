@@ -81,6 +81,7 @@ class LauncherPreferences(private val context: Context) {
         val ONBOARDING_PERMISSIONS_SHOWN = booleanPreferencesKey("onboarding_permissions_shown")
         val AUTO_INDEXED_MEDIA = booleanPreferencesKey("auto_indexed_media")
         val AUTO_INDEXED_CONTACTS = booleanPreferencesKey("auto_indexed_contacts")
+        val DEFAULT_DOCK_SEEDED = booleanPreferencesKey("default_dock_seeded")
         val LOCK_LAYOUT = booleanPreferencesKey("lock_layout")
         val FOCUS_MODE = booleanPreferencesKey("focus_mode")
         val AUTO_ORGANIZE_FOLDERS = booleanPreferencesKey("auto_organize_folders")
@@ -105,19 +106,19 @@ class LauncherPreferences(private val context: Context) {
         .map { prefs ->
         val rawSearchStyle = prefs[Keys.SEARCH_BAR_STYLE] ?: "pill"
         LauncherSettings(
-            desktopGrid = prefs[Keys.DESKTOP_GRID] ?: "5x5",
+            desktopGrid = prefs[Keys.DESKTOP_GRID] ?: "5x6",
             snapToGrid = prefs[Keys.SNAP_TO_GRID] ?: true,
             iconSize = (prefs[Keys.ICON_SIZE] ?: 100).coerceIn(80, 140),
             showLabels = prefs[Keys.SHOW_LABELS] ?: true,
             wallpaperScrolling = prefs[Keys.WALLPAPER_SCROLLING] ?: true,
             addNewAppsToHome = prefs[Keys.ADD_NEW_APPS_TO_HOME] ?: false,
-            searchBarPosition = prefs[Keys.SEARCH_BAR_POSITION] ?: "top",
+            searchBarPosition = if (prefs[Keys.SEARCH_BAR_POSITION] == "top") "top" else "bottom",
             showCustomStatusBar = prefs[Keys.SHOW_CUSTOM_STATUS_BAR] ?: false,
-            homeClockSizeSp = (prefs[Keys.HOME_CLOCK_SIZE_SP] ?: 28).coerceIn(18, 64),
-            homeDateSizeSp = (prefs[Keys.HOME_DATE_SIZE_SP] ?: 12).coerceIn(10, 26),
+            homeClockSizeSp = (prefs[Keys.HOME_CLOCK_SIZE_SP] ?: 64).coerceIn(18, 64),
+            homeDateSizeSp = (prefs[Keys.HOME_DATE_SIZE_SP] ?: 16).coerceIn(10, 26),
             homeClockDraggable = prefs[Keys.HOME_CLOCK_DRAGGABLE] ?: true,
-            homeClockOffsetX = prefs[Keys.HOME_CLOCK_OFFSET_X] ?: 0,
-            homeClockOffsetY = prefs[Keys.HOME_CLOCK_OFFSET_Y] ?: 0,
+            homeClockOffsetX = prefs[Keys.HOME_CLOCK_OFFSET_X] ?: 124,
+            homeClockOffsetY = prefs[Keys.HOME_CLOCK_OFFSET_Y] ?: 163,
             myAppsGridColumns = (prefs[Keys.MY_APPS_GRID_COLUMNS] ?: 4).coerceIn(3, 5),
             myAppsPopupPosition = prefs[Keys.MY_APPS_POPUP_POSITION] ?: "bottom",
             myAppsBottomOffsetDp = (prefs[Keys.MY_APPS_BOTTOM_OFFSET_DP] ?: 24).coerceIn(0, 260),
@@ -125,7 +126,7 @@ class LauncherPreferences(private val context: Context) {
             drawerStyle = prefs[Keys.DRAWER_STYLE] ?: "vertical",
             drawerGrid = (prefs[Keys.DRAWER_GRID] ?: 5).coerceIn(4, 6),
             drawerSearchBar = prefs[Keys.DRAWER_SEARCH_BAR] ?: true,
-            drawerSearchBarPosition = if (prefs[Keys.DRAWER_SEARCH_BAR_POSITION] == "bottom") "bottom" else "top",
+            drawerSearchBarPosition = if (prefs[Keys.DRAWER_SEARCH_BAR_POSITION] == "top") "top" else "bottom",
             drawerTabBar = prefs[Keys.DRAWER_TAB_BAR] ?: true,
             loadingIndicatorMode = if (prefs[Keys.LOADING_INDICATOR_MODE] == "popup") "popup" else "bar",
             performanceMode = if (prefs[Keys.PERFORMANCE_MODE] == "light") "light" else "normal",
@@ -135,7 +136,7 @@ class LauncherPreferences(private val context: Context) {
             dockEnabled = prefs[Keys.DOCK_ENABLED] ?: true,
             dockDraggable = prefs[Keys.DOCK_DRAGGABLE] ?: true,
             dockPages = (prefs[Keys.DOCK_PAGES] ?: 1).coerceIn(1, 3),
-            dockIcons = (prefs[Keys.DOCK_ICONS] ?: 5).coerceIn(1, 7),
+            dockIcons = (prefs[Keys.DOCK_ICONS] ?: 7).coerceIn(1, 7),
             dockBackground = prefs[Keys.DOCK_BACKGROUND] ?: "rounded",
             iconTheme = prefs[Keys.ICON_THEME] ?: "rounded",
             darkMode = prefs[Keys.DARK_MODE] ?: "auto",
@@ -166,11 +167,11 @@ class LauncherPreferences(private val context: Context) {
             drawerTextSizeSp = (prefs[Keys.DRAWER_TEXT_SIZE_SP] ?: 12).coerceIn(8, 100),
             drawerSliderAnimSizeSp = (prefs[Keys.DRAWER_SLIDER_ANIM_SIZE_SP] ?: 18).coerceIn(10, 100),
             drawerTransparencyPercent = (prefs[Keys.DRAWER_TRANSPARENCY_PERCENT] ?: 20).coerceIn(0, 100),
-            folderTransparencyPercent = (prefs[Keys.FOLDER_TRANSPARENCY_PERCENT] ?: 15).coerceIn(0, 100),
+            folderTransparencyPercent = (prefs[Keys.FOLDER_TRANSPARENCY_PERCENT] ?: 60).coerceIn(0, 100),
             hudSizePercent = (prefs[Keys.HUD_SIZE_PERCENT] ?: 100).coerceIn(70, 130),
             hudColorMode = if (prefs[Keys.HUD_COLOR_MODE] == "accent") "accent" else "random",
             appCategoryOverrides = decodeStringMap(prefs[Keys.APP_CATEGORY_OVERRIDES_JSON]),
-            accentColor = prefs[Keys.ACCENT_COLOR] ?: "blue",
+            accentColor = prefs[Keys.ACCENT_COLOR] ?: "teal",
             themeColor = prefs[Keys.THEME_COLOR]
                 ?: com.harissabtulibur.harpalauncher.util.ThemeManager.getThemeColor(context),
             audioOverlayAlphaPercent = (prefs[Keys.AUDIO_OVERLAY_ALPHA_PERCENT] ?: 85).coerceIn(15, 100)
@@ -765,6 +766,7 @@ class LauncherPreferences(private val context: Context) {
 
     suspend fun resetToDefaults() {
         saveSettings(LauncherSettings())
+        context.launcherDataStore.edit { it[Keys.DEFAULT_DOCK_SEEDED] = false }
     }
 
     suspend fun isOnboardingPermissionsShown(): Boolean =
@@ -786,6 +788,19 @@ class LauncherPreferences(private val context: Context) {
 
     suspend fun markAutoIndexedContacts() {
         context.launcherDataStore.edit { it[Keys.AUTO_INDEXED_CONTACTS] = true }
+    }
+
+    suspend fun isDefaultDockSeeded(): Boolean =
+        context.launcherDataStore.data.first()[Keys.DEFAULT_DOCK_SEEDED] ?: false
+
+    suspend fun markDefaultDockSeeded(dockPackages: List<String> = emptyList()) {
+        context.launcherDataStore.edit { prefs ->
+            prefs[Keys.DEFAULT_DOCK_SEEDED] = true
+            if (dockPackages.isNotEmpty()) {
+                prefs[Keys.DOCK_APPS] = encodeList(dockPackages.take(MAX_DOCK_ICONS))
+                prefs[Keys.DOCK_ICONS] = MAX_DOCK_ICONS
+            }
+        }
     }
 
     private fun encodeList(items: List<String>): String =

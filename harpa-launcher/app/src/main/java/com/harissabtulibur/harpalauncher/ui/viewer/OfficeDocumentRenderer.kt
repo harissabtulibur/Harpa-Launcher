@@ -5,9 +5,14 @@ import android.graphics.BitmapFactory
 import android.util.Base64
 import android.util.Xml
 import org.xmlpull.v1.XmlPullParser
+import com.harissabtulibur.harpalauncher.BuildConfig
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
+import java.text.DecimalFormat
+import java.text.DecimalFormatSymbols
+import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Locale
 import java.util.zip.ZipInputStream
 import kotlin.math.max
@@ -15,7 +20,8 @@ import kotlin.math.max
 /**
  * Pure Android SDK OOXML renderer (zero external dependencies) that produces
  * read-only Android Office Viewer-style HTML layouts for DOCX, XLSX (multi-sheet),
- * and PPTX, including tables, merges, styling, and embedded images.
+ * and PPTX, including shapes, textboxes, page breaks, tables, merges, styling,
+ * number/date formatting, and many embedded images.
  */
 object OfficeDocumentRenderer {
 
@@ -24,12 +30,14 @@ object OfficeDocumentRenderer {
         val html: String
     )
 
-    private const val MAX_TOTAL_BYTES = 28 * 1024 * 1024L
-    private const val MAX_ENTRY_BYTES = 12 * 1024 * 1024
-    private const val MAX_IMAGE_DIM = 1100
-    private const val MAX_IMAGES_PER_DOC = 40
-    private const val MAX_XLSX_ROWS = 400
-    private const val MAX_XLSX_COLS = 60
+    private const val MAX_TOTAL_BYTES = 36 * 1024 * 1024L
+    private const val MAX_ENTRY_BYTES = 14 * 1024 * 1024
+    private val maxImageDim: Int
+        get() = BuildConfig.MAX_OFFICE_IMAGE_DIM.coerceIn(640, 1280)
+    private val maxImagesPerDoc: Int
+        get() = if (BuildConfig.IS_LITE) 48 else 90
+    private const val MAX_XLSX_ROWS = 450
+    private const val MAX_XLSX_COLS = 64
 
     fun readZipEntries(stream: InputStream): Map<String, ByteArray> {
         val map = LinkedHashMap<String, ByteArray>()
@@ -163,7 +171,7 @@ object OfficeDocumentRenderer {
 
     private fun buildImageDataUri(entries: Map<String, ByteArray>, zipPath: String, cache: MutableMap<String, String?>): String? {
         if (cache.containsKey(zipPath)) return cache[zipPath]
-        if (cache.size >= MAX_IMAGES_PER_DOC) return null
+        if (cache.size >= maxImagesPerDoc) return null
         val raw = findEntry(entries, zipPath) ?: run {
             cache[zipPath] = null
             return null
@@ -174,8 +182,9 @@ object OfficeDocumentRenderer {
             BitmapFactory.decodeByteArray(raw, 0, raw.size, bounds)
             if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
 
+            val dimCap = maxImageDim
             val maxSide = max(bounds.outWidth, bounds.outHeight)
-            val alreadySmall = raw.size <= 350_000 && maxSide <= MAX_IMAGE_DIM
+            val alreadySmall = raw.size <= 320_000 && maxSide <= dimCap
             val (mime, bytes) = if (alreadySmall) {
                 val m = when (ext) {
                     "png" -> "image/png"
@@ -187,12 +196,12 @@ object OfficeDocumentRenderer {
                 m to raw
             } else {
                 var sample = 1
-                while (maxSide / sample > MAX_IMAGE_DIM) sample *= 2
+                while (maxSide / sample > dimCap) sample *= 2
                 val opts = BitmapFactory.Options().apply { inSampleSize = sample }
                 val bmp = BitmapFactory.decodeByteArray(raw, 0, raw.size, opts) ?: return@runCatching null
                 val baos = ByteArrayOutputStream()
                 val fmt = if (ext == "png") Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
-                val q = if (ext == "png") 90 else 82
+                val q = if (ext == "png") 88 else 80
                 bmp.compress(fmt, q, baos)
                 bmp.recycle()
                 (if (ext == "png") "image/png" else "image/jpeg") to baos.toByteArray()
@@ -228,6 +237,9 @@ object OfficeDocumentRenderer {
             var inRPr = false
             var inTcPr = false
             var inText = false
+            var inShapeBoxDepth = 0
+            var shapeFillColor = ""
+            val seenDocImages = HashSet<String>()
 
             var paraAlign = ""
             var paraStyle = ""
@@ -410,24 +422,56 @@ object OfficeDocumentRenderer {
                             }
                             "t" -> if (inRun) inText = true
                             "tab" -> if (inRun) runText.append("\t")
-                            "br" -> if (inRun) runExtras.append("<br/>")
-                            "blip" -> if (inPara) {
+                            "txbxContent", "textbox" -> if (inBody) {
+                                inShapeBoxDepth++
+                                val borderCol = if (shapeFillColor.isNotBlank()) shapeFillColor else "#94A3B8"
+                                val bgCol = if (shapeFillColor.isNotBlank()) "${shapeFillColor}18" else "#F8FAFC"
+                                val target = if (inCell) cellBuf else bodyHtml
+                                target.append("<div class=\"doc-shape\" style=\"border-color:$borderCol;background:$bgCol\">")
+                            }
+                            "srgbClr" -> if (inBody) {
+                                sanitizeHexColor(attrIgnoreNs(parser, "val"))?.let {
+                                    if (inShapeBoxDepth == 0) shapeFillColor = it
+                                }
+                            }
+                            "lastRenderedPageBreak" -> if (inBody && !inTable) {
+                                bodyHtml.append("<div class=\"page-break\"><span>Halaman Baru</span></div>")
+                            }
+                            "br" -> if (inRun) {
+                                val brType = attrIgnoreNs(parser, "type")
+                                if (brType.equals("page", true)) {
+                                    runExtras.append("<div class=\"page-break\"><span>Halaman Baru</span></div>")
+                                } else {
+                                    runExtras.append("<br/>")
+                                }
+                            }
+                            "blip" -> if (inBody) {
                                 val rId = attrIgnoreNs(parser, "embed").ifBlank { attrIgnoreNs(parser, "link") }
                                 val imgPath = rels[rId]
                                 if (imgPath != null) {
                                     val dataUri = buildImageDataUri(entries, imgPath, imgCache)
                                     if (dataUri != null) {
-                                        runExtras.append("<div class=\"doc-img\"><img src=\"$dataUri\" alt=\"gambar\"/></div>")
+                                        seenDocImages.add(imgPath)
+                                        val htmlImg = "<div class=\"doc-img\"><img src=\"$dataUri\" alt=\"gambar\"/></div>"
+                                        if (inRun) runExtras.append(htmlImg)
+                                        else if (inPara) paraBuf.append(htmlImg)
+                                        else if (inCell) cellBuf.append(htmlImg)
+                                        else bodyHtml.append(htmlImg)
                                     }
                                 }
                             }
-                            "imagedata" -> if (inPara) {
-                                val rId = attrIgnoreNs(parser, "id")
+                            "imagedata" -> if (inBody) {
+                                val rId = attrIgnoreNs(parser, "id").ifBlank { attrIgnoreNs(parser, "href") }
                                 val imgPath = rels[rId]
                                 if (imgPath != null) {
                                     val dataUri = buildImageDataUri(entries, imgPath, imgCache)
                                     if (dataUri != null) {
-                                        runExtras.append("<div class=\"doc-img\"><img src=\"$dataUri\" alt=\"gambar\"/></div>")
+                                        seenDocImages.add(imgPath)
+                                        val htmlImg = "<div class=\"doc-img\"><img src=\"$dataUri\" alt=\"gambar\"/></div>"
+                                        if (inRun) runExtras.append(htmlImg)
+                                        else if (inPara) paraBuf.append(htmlImg)
+                                        else if (inCell) cellBuf.append(htmlImg)
+                                        else bodyHtml.append(htmlImg)
                                     }
                                 }
                             }
@@ -448,6 +492,12 @@ object OfficeDocumentRenderer {
                             "p" -> if (inPara) {
                                 flushPara()
                                 inPara = false
+                            }
+                            "txbxContent", "textbox" -> if (inShapeBoxDepth > 0) {
+                                inShapeBoxDepth--
+                                shapeFillColor = ""
+                                val target = if (inCell) cellBuf else bodyHtml
+                                target.append("</div>")
                             }
                             "tcPr" -> inTcPr = false
                             "tc" -> if (inCell) {
@@ -478,7 +528,7 @@ object OfficeDocumentRenderer {
         return """
             <!DOCTYPE html>
             <html><head><meta charset="utf-8"/>
-            <meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=4.0,user-scalable=yes"/>
+            <meta name="viewport" content="width=device-width,initial-scale=1.0,minimum-scale=0.1,maximum-scale=4.0,user-scalable=yes"/>
             <style>
               * { box-sizing: border-box; }
               body {
@@ -507,6 +557,27 @@ object OfficeDocumentRenderer {
                 border-radius: 0 0 10px 10px;
                 box-shadow: 0 4px 16px rgba(15,23,42,0.12);
                 overflow-x: auto;
+              }
+              .page-break {
+                margin: 18px -20px;
+                border-top: 2px dashed #CBD5E1;
+                text-align: center;
+                position: relative;
+              }
+              .page-break span {
+                position: relative; top: -10px;
+                background: #F1F5F9; color: #64748B;
+                font-size: 10px; font-weight: 600;
+                padding: 2px 10px; border-radius: 10px;
+                border: 1px solid #CBD5E1;
+              }
+              .doc-shape {
+                border: 1.5px solid #94A3B8;
+                border-left: 4px solid #185ABD;
+                background: #F8FAFC;
+                border-radius: 8px;
+                padding: 10px 12px;
+                margin: 10px 0;
               }
               h1 { font-size: 20px; color: #185ABD; margin: 12px 0 8px; line-height: 1.28; }
               h2 { font-size: 16.5px; color: #1E3A8A; margin: 12px 0 6px; }
@@ -547,11 +618,68 @@ object OfficeDocumentRenderer {
         val sizePt: Float = 0f
     )
 
+    private val EXCEL_THEME_COLORS = listOf(
+        "#FFFFFF", "#000000", "#E7E6E6", "#44546A", "#4472C4",
+        "#ED7D31", "#A5A5A5", "#FFC000", "#5B9BD5", "#70AD47"
+    )
+
+    private fun resolveExcelColor(parser: XmlPullParser): String? {
+        sanitizeHexColor(attrIgnoreNs(parser, "rgb"))?.let { return it }
+        val theme = attrIgnoreNs(parser, "theme").toIntOrNull()
+        if (theme != null && theme in EXCEL_THEME_COLORS.indices) {
+            return EXCEL_THEME_COLORS[theme]
+        }
+        val indexed = attrIgnoreNs(parser, "indexed").toIntOrNull()
+        if (indexed != null) {
+            return when (indexed) {
+                0, 64 -> "#000000"
+                1, 9 -> "#FFFFFF"
+                2, 10 -> "#FF0000"
+                3, 11 -> "#00FF00"
+                4, 12 -> "#0000FF"
+                5, 13 -> "#FFFF00"
+                22 -> "#C0C0C0"
+                23 -> "#808080"
+                42 -> "#CCFFCC"
+                43 -> "#FFFF99"
+                44 -> "#99CCFF"
+                else -> null
+            }
+        }
+        return null
+    }
+
+    private fun formatExcelNumber(raw: String, numFmtId: Int): String {
+        val num = raw.toDoubleOrNull() ?: return raw
+        if (numFmtId in setOf(14, 15, 16, 17, 22)) {
+            if (num > 0 && num < 2958465) {
+                val cal = Calendar.getInstance().apply {
+                    set(1899, Calendar.DECEMBER, 30, 0, 0, 0)
+                    set(Calendar.MILLISECOND, 0)
+                    add(Calendar.DAY_OF_YEAR, num.toInt())
+                }
+                return SimpleDateFormat("dd/MM/yyyy", Locale("id", "ID")).format(cal.time)
+            }
+        }
+        val symbols = DecimalFormatSymbols(Locale("id", "ID"))
+        return when (numFmtId) {
+            9 -> "${DecimalFormat("0", symbols).format(num * 100)}%"
+            10 -> "${DecimalFormat("0.00", symbols).format(num * 100)}%"
+            2 -> DecimalFormat("0.00", symbols).format(num)
+            3 -> DecimalFormat("#,##0", symbols).format(num)
+            4 -> DecimalFormat("#,##0.00", symbols).format(num)
+            else -> if (raw.contains('.') && num % 1.0 == 0.0 && raw.length <= 12) {
+                num.toLong().toString()
+            } else raw
+        }
+    }
+
     private data class XlsxStyle(
         val fontIdx: Int = 0,
         val fillColor: String? = null,
         val hAlign: String = "",
-        val wrap: Boolean = false
+        val wrap: Boolean = false,
+        val numFmtId: Int = 0
     )
 
     private data class MergeRange(
@@ -645,7 +773,7 @@ object OfficeDocumentRenderer {
             var curBold = false; var curItalic = false; var curUnder = false
             var curColor: String? = null; var curSize = 0f
             var curFill: String? = null
-            var curFontIdx = 0; var curFillIdx = 0; var curAlign = ""; var curWrap = false
+            var curFontIdx = 0; var curFillIdx = 0; var curNumFmtId = 0; var curAlign = ""; var curWrap = false
             var inCellXfs = false
 
             var event = parser.eventType
@@ -664,15 +792,16 @@ object OfficeDocumentRenderer {
                         "u" -> if (section == "fonts") curUnder = attrIgnoreNs(parser, "val") != "none"
                         "sz" -> if (section == "fonts") curSize = attrIgnoreNs(parser, "val").toFloatOrNull() ?: 0f
                         "color" -> if (section == "fonts") {
-                            curColor = sanitizeHexColor(attrIgnoreNs(parser, "rgb"))
+                            curColor = resolveExcelColor(parser)
                         }
                         "fill" -> if (section == "fills") curFill = null
                         "fgColor" -> if (section == "fills") {
-                            curFill = sanitizeHexColor(attrIgnoreNs(parser, "rgb"))
+                            curFill = resolveExcelColor(parser)
                         }
                         "xf" -> if (inCellXfs) {
                             curFontIdx = attrIgnoreNs(parser, "fontId").toIntOrNull() ?: 0
                             curFillIdx = attrIgnoreNs(parser, "fillId").toIntOrNull() ?: 0
+                            curNumFmtId = attrIgnoreNs(parser, "numFmtId").toIntOrNull() ?: 0
                             curAlign = ""; curWrap = false
                         }
                         "alignment" -> if (inCellXfs) {
@@ -685,7 +814,7 @@ object OfficeDocumentRenderer {
                         "fill" -> if (section == "fills") fills.add(curFill)
                         "xf" -> if (inCellXfs) {
                             val bg = fills.getOrNull(curFillIdx)
-                            styles.add(XlsxStyle(curFontIdx, bg, curAlign, curWrap))
+                            styles.add(XlsxStyle(curFontIdx, bg, curAlign, curWrap, curNumFmtId))
                         }
                         "cellXfs" -> { inCellXfs = false; section = "" }
                         "fonts", "fills" -> section = ""
@@ -902,7 +1031,7 @@ object OfficeDocumentRenderer {
         sb.append("""
             <!DOCTYPE html>
             <html><head><meta charset="utf-8"/>
-            <meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=4.0,user-scalable=yes"/>
+            <meta name="viewport" content="width=device-width,initial-scale=1.0,minimum-scale=0.1,maximum-scale=4.0,user-scalable=yes"/>
             <style>
               * { box-sizing: border-box; }
               body {
@@ -991,8 +1120,14 @@ object OfficeDocumentRenderer {
                     }
                     if (st?.wrap == true) css.add("white-space:pre-wrap;max-width:260px")
                 }
+                val displayText = if (cell != null && cell.isNumber && cell.value.isNotBlank()) {
+                    val st = styles.getOrNull(cell.styleIdx)
+                    if (st != null && st.numFmtId > 0) formatExcelNumber(cell.value, st.numFmtId) else cell.value
+                } else {
+                    cell?.value.orEmpty()
+                }
                 if (css.isNotEmpty()) attrs.append(" style=\"${css.joinToString(";")}\"")
-                sb.append("<td$attrs>${esc(cell?.value.orEmpty())}</td>")
+                sb.append("<td$attrs>${esc(displayText)}</td>")
             }
             sb.append("</tr>")
         }
@@ -1029,22 +1164,48 @@ object OfficeDocumentRenderer {
             val sFile = sPath.substringAfterLast('/')
             val sRels = parseRels(findEntry(entries, "$sDir/_rels/$sFile.rels"), sDir)
 
-            val paras = mutableListOf<String>()
+            val paras = mutableListOf<Triple<String, Boolean, String?>>() // text, isBullet, hexColor
+            val slideTables = mutableListOf<String>()
             val imgs = mutableListOf<String>()
+            var slideBgHex: String? = null
 
             runCatching {
                 val parser = Xml.newPullParser()
                 parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)
                 parser.setInput(ByteArrayInputStream(sBytes), "UTF-8")
+                var inBg = false
+                var inTbl = false
+                var inTr = false
+                var inTc = false
                 var inP = false
                 var inT = false
+                var isBullet = false
+                var isBoldRun = false
+                var curColor: String? = null
                 val cur = StringBuilder()
+                val cellBuf = StringBuilder()
+                val rowBuf = StringBuilder()
+                val tblBuf = StringBuilder()
                 var event = parser.eventType
                 while (event != XmlPullParser.END_DOCUMENT) {
                     val n = localName(parser.name)
                     when (event) {
                         XmlPullParser.START_TAG -> when (n) {
-                            "p" -> { inP = true; cur.setLength(0) }
+                            "bg" -> inBg = true
+                            "srgbClr" -> {
+                                val hex = sanitizeHexColor(attrIgnoreNs(parser, "val"))
+                                if (inBg && slideBgHex == null && hex != null) slideBgHex = hex
+                                else if (inP && hex != null) curColor = hex
+                            }
+                            "tbl" -> { inTbl = true; tblBuf.setLength(0) }
+                            "tr" -> if (inTbl) { inTr = true; rowBuf.setLength(0) }
+                            "tc" -> if (inTr) { inTc = true; cellBuf.setLength(0) }
+                            "p" -> { inP = true; isBullet = false; isBoldRun = false; curColor = null; cur.setLength(0) }
+                            "buChar" -> if (inP) isBullet = true
+                            "rPr" -> if (inP) {
+                                val bAttr = attrIgnoreNs(parser, "b")
+                                if (bAttr == "1" || bAttr.equals("true", true)) isBoldRun = true
+                            }
                             "t" -> if (inP) inT = true
                             "blip" -> {
                                 val rId = attrIgnoreNs(parser, "embed").ifBlank { attrIgnoreNs(parser, "link") }
@@ -1056,11 +1217,31 @@ object OfficeDocumentRenderer {
                         }
                         XmlPullParser.TEXT -> if (inT) cur.append(parser.text.orEmpty())
                         XmlPullParser.END_TAG -> when (n) {
+                            "bg" -> inBg = false
                             "t" -> inT = false
                             "p" -> {
                                 val t = cur.toString().trim()
-                                if (t.isNotEmpty()) paras.add(t)
+                                if (t.isNotEmpty()) {
+                                    if (inTc) {
+                                        if (cellBuf.isNotEmpty()) cellBuf.append(" ")
+                                        cellBuf.append(esc(t))
+                                    } else {
+                                        paras.add(Triple(t, isBullet, if (isBoldRun) curColor ?: "#0F172A" else curColor))
+                                    }
+                                }
                                 inP = false
+                            }
+                            "tc" -> if (inTc) {
+                                rowBuf.append("<td>${cellBuf}</td>")
+                                inTc = false
+                            }
+                            "tr" -> if (inTr) {
+                                tblBuf.append("<tr>${rowBuf}</tr>")
+                                inTr = false
+                            }
+                            "tbl" -> if (inTbl) {
+                                slideTables.add("<div class=\"s-tbl\"><table>${tblBuf}</table></div>")
+                                inTbl = false
                             }
                         }
                     }
@@ -1068,15 +1249,21 @@ object OfficeDocumentRenderer {
                 }
             }
 
-            slidesHtml.append("<div class=\"slide\"><div class=\"slide-head\"><span class=\"sbadge\">SLIDE ${idx + 1}</span></div>")
-            paras.forEachIndexed { pIdx, text ->
-                if (pIdx == 0) slidesHtml.append("<h2>${esc(text)}</h2>")
-                else slidesHtml.append("<p>${esc(text)}</p>")
+            val bgStyle = slideBgHex?.let { " style=\"background:$it\"" }.orEmpty()
+            slidesHtml.append("<div class=\"slide\"$bgStyle><div class=\"slide-head\"><span class=\"sbadge\">SLIDE ${idx + 1} / ${slidePaths.size}</span></div>")
+            paras.forEachIndexed { pIdx, (text, bullet, color) ->
+                val cStyle = color?.let { " style=\"color:$it\"" }.orEmpty()
+                when {
+                    pIdx == 0 && !bullet -> slidesHtml.append("<h2$cStyle>${esc(text)}</h2>")
+                    bullet -> slidesHtml.append("<p class=\"s-bullet\"$cStyle>• ${esc(text)}</p>")
+                    else -> slidesHtml.append("<p$cStyle>${esc(text)}</p>")
+                }
             }
+            slideTables.forEach { slidesHtml.append(it) }
             imgs.forEach { uri ->
                 slidesHtml.append("<div class=\"s-img\"><img src=\"$uri\" alt=\"slide image\"/></div>")
             }
-            if (paras.isEmpty() && imgs.isEmpty()) {
+            if (paras.isEmpty() && slideTables.isEmpty() && imgs.isEmpty()) {
                 slidesHtml.append("<p style=\"color:#94A3B8;font-style:italic\">(Slide kosong)</p>")
             }
             slidesHtml.append("</div>")
@@ -1085,23 +1272,30 @@ object OfficeDocumentRenderer {
         return """
             <!DOCTYPE html>
             <html><head><meta charset="utf-8"/>
-            <meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=4.0,user-scalable=yes"/>
+            <meta name="viewport" content="width=device-width,initial-scale=1.0,minimum-scale=0.1,maximum-scale=4.0,user-scalable=yes"/>
             <style>
               * { box-sizing: border-box; }
               body { margin: 0; padding: 10px 10px 24px; background: #1E293B; font-family: -apple-system, Roboto, Arial, sans-serif; }
               .ppt-bar { background: #C43E1C; color: #FFF; padding: 8px 12px; border-radius: 8px; margin-bottom: 12px; font-size: 12px; font-weight: 600; }
               .slide {
                 background: #FFFFFF; color: #1E293B; border-radius: 10px;
-                padding: 16px 18px 20px; margin-bottom: 14px; min-height: 180px;
+                padding: 16px 18px 20px; margin: 0 auto 14px;
+                max-width: 960px; aspect-ratio: 16 / 9;
+                overflow-y: auto;
                 box-shadow: 0 6px 18px rgba(0,0,0,0.32); border-top: 4px solid #C43E1C;
               }
+              .slide-head { margin-bottom: 8px; }
               .sbadge { font-size: 10px; font-weight: 700; color: #C43E1C; background: #FEE2E2; padding: 2px 7px; border-radius: 4px; }
-              h2 { font-size: 17px; margin: 10px 0 8px; color: #0F172A; }
-              p { margin: 0 0 6px; font-size: 13.5px; line-height: 1.45; }
+              h2 { font-size: 17px; margin: 6px 0 8px; color: #0F172A; line-height: 1.25; }
+              p { margin: 0 0 6px; font-size: 13px; line-height: 1.45; }
+              p.s-bullet { padding-left: 10px; }
+              .s-tbl { overflow-x: auto; margin: 8px 0; }
+              .s-tbl table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+              .s-tbl td { border: 1px solid #CBD5E1; padding: 4px 6px; background: rgba(255,255,255,0.85); }
               .s-img { text-align: center; margin: 10px 0; }
               .s-img img { max-width: 100%; height: auto; border-radius: 6px; border: 1px solid #E2E8F0; }
             </style></head><body>
-              <div class="ppt-bar">PPTX • ${esc(fileName)} (${slidePaths.size} slide)</div>
+              <div class="ppt-bar">PPTX • ${esc(fileName)} (${slidePaths.size} slide · 16:9)</div>
               $slidesHtml
             </body></html>
         """.trimIndent()

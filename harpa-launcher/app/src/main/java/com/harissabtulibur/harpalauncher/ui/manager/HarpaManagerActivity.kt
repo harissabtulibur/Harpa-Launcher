@@ -24,6 +24,7 @@ import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.inputmethod.InputMethodManager
 import android.webkit.MimeTypeMap
 import android.widget.CheckBox
 import android.widget.EditText
@@ -127,7 +128,14 @@ class HarpaManagerActivity : AppCompatActivity() {
     private var scanningDialog: Dialog? = null
     private var protectedDialog: Dialog? = null
     private var folderLoadJob: Job? = null
+    private var recursiveSearchJob: Job? = null
+    private var recursiveSearchResults: List<ManagerEntry> = emptyList()
+    private var isRecursiveSearching: Boolean = false
     private var pendingProtectedPath: String = ""
+
+    private var isSaveNoteMode: Boolean = false
+    private var saveNoteFileName: String = ""
+    private var saveNoteContent: String = ""
 
     private var hudTargetEntry: ManagerEntry? = null
     private var isManagerHudVisible: Boolean = false
@@ -210,6 +218,7 @@ class HarpaManagerActivity : AppCompatActivity() {
         setupToolbarControls()
         setupSelectionControls()
         setupClipboardControls()
+        setupSaveNoteControls()
         setupScrollToTopControl()
         setupRadialHud()
 
@@ -259,6 +268,15 @@ class HarpaManagerActivity : AppCompatActivity() {
     }
 
     private fun applyLaunchIntent(sourceIntent: Intent?, isInitialCreate: Boolean) {
+        isSaveNoteMode = sourceIntent?.getBooleanExtra(EXTRA_SAVE_NOTE_MODE, false) == true
+        if (isSaveNoteMode) {
+            saveNoteFileName = sourceIntent?.getStringExtra(EXTRA_SAVE_NOTE_NAME).orEmpty().ifBlank { "Catatan.txt" }
+            saveNoteContent = sourceIntent?.getStringExtra(EXTRA_SAVE_NOTE_CONTENT).orEmpty()
+            highlightPath = ""
+            currentPath = normalizeFolderPath(sourceIntent?.getStringExtra(EXTRA_INITIAL_PATH).orEmpty().ifBlank { primaryRoot })
+            pendingRestoreScrollY = -1
+            return
+        }
         val resumeLast = sourceIntent?.getBooleanExtra(EXTRA_RESUME_LAST, false) == true
         val rawInitial = sourceIntent?.getStringExtra(EXTRA_INITIAL_PATH).orEmpty()
         val rawHighlight = sourceIntent?.getStringExtra(EXTRA_HIGHLIGHT_PATH).orEmpty()
@@ -361,6 +379,7 @@ class HarpaManagerActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         folderLoadJob?.cancel()
+        recursiveSearchJob?.cancel()
         mediaRefreshRunnable?.let { mediaRefreshHandler.removeCallbacks(it) }
         runCatching { contentResolver.unregisterContentObserver(mediaStoreObserver) }
         SystemAccessBridge.removePermissionListener(shizukuPermissionListener)
@@ -417,6 +436,10 @@ class HarpaManagerActivity : AppCompatActivity() {
         binding.btnManagerSearchClear.setOnClickListener {
             binding.managerSearchInput.setText("")
             currentFilterQuery = ""
+            recursiveSearchJob?.cancel()
+            recursiveSearchResults = emptyList()
+            isRecursiveSearching = false
+            hideSearchKeyboard()
             binding.managerSearchBar.visibility = View.GONE
             applyFilterAndRender()
         }
@@ -425,7 +448,7 @@ class HarpaManagerActivity : AppCompatActivity() {
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
             override fun afterTextChanged(s: Editable?) {
                 currentFilterQuery = s?.toString().orEmpty().trim()
-                applyFilterAndRender()
+                startRecursiveStorageSearch(currentFilterQuery)
             }
         })
         binding.btnManagerAdd.setOnClickListener { showCreateNewDialog() }
@@ -674,12 +697,208 @@ class HarpaManagerActivity : AppCompatActivity() {
         FileActionsHelper.shareFile(this, item)
     }
 
+    private fun setupSaveNoteControls() {
+        if (!isSaveNoteMode) {
+            binding.managerSaveNoteBar.visibility = View.GONE
+            return
+        }
+        binding.managerSaveNoteBar.visibility = View.VISIBLE
+        binding.managerSaveNoteTitle.text = "Simpan: $saveNoteFileName"
+        binding.managerSaveNoteHint.text = "Tujuan: $currentPath"
+        binding.btnSaveNoteCancel.setOnClickListener {
+            setResult(RESULT_CANCELED)
+            finish()
+        }
+        binding.btnSaveNoteConfirm.setOnClickListener {
+            performSaveNoteToCurrentFolder()
+        }
+        updateSaveNoteBarTheme()
+    }
+
+    private fun updateSaveNoteBarTheme() {
+        if (!isSaveNoteMode) return
+        val p = currentPalette
+        binding.managerSaveNoteBar.setBackgroundColor(p.surface)
+        binding.managerSaveNoteTitle.setTextColor(p.textPrimary)
+        binding.managerSaveNoteHint.setTextColor(p.textSecondary)
+        binding.btnSaveNoteCancel.setTextColor(p.textSecondary)
+        binding.btnSaveNoteConfirm.background = GradientDrawable().apply {
+            cornerRadius = dp(10).toFloat()
+            setColor(highlightAccentColor)
+        }
+        binding.btnSaveNoteConfirm.setTextColor(ThemeManager.getContrastTextColor(highlightAccentColor))
+    }
+
+    private fun performSaveNoteToCurrentFolder() {
+        val safeName = saveNoteFileName
+            .replace('/', '_')
+            .replace('\\', '_')
+            .trim()
+            .ifBlank { "Catatan.txt" }
+        val targetDir = File(currentPath)
+        lifecycleScope.launch {
+            val savedPath = withContext(Dispatchers.IO) {
+                runCatching {
+                    if (!targetDir.exists()) targetDir.mkdirs()
+                    var outFile = File(targetDir, safeName)
+                    if (outFile.exists()) {
+                        val dotIdx = safeName.lastIndexOf('.')
+                        val base = if (dotIdx > 0) safeName.substring(0, dotIdx) else safeName
+                        val ext = if (dotIdx > 0) safeName.substring(dotIdx) else ""
+                        var idx = 1
+                        while (outFile.exists() && idx < 999) {
+                            outFile = File(targetDir, "${base}_$idx$ext")
+                            idx++
+                        }
+                    }
+                    outFile.writeText(saveNoteContent, Charsets.UTF_8)
+                    outFile.absolutePath
+                }.getOrElse {
+                    if (SystemAccessBridge.isProtectedPath(currentPath) && SystemAccessBridge.hasShizukuPermission()) {
+                        val tmp = File(cacheDir, safeName)
+                        runCatching {
+                            tmp.writeText(saveNoteContent, Charsets.UTF_8)
+                            val dest = "${currentPath.trimEnd('/')}/$safeName"
+                            val copied = SystemAccessBridge.writeLocalFileViaShizuku(tmp, dest).isSuccess
+                            tmp.delete()
+                            if (copied) dest else null
+                        }.getOrNull()
+                    } else {
+                        null
+                    }
+                }
+            }
+            if (savedPath != null) {
+                val resultIntent = Intent().apply {
+                    putExtra(EXTRA_SAVED_FILE_PATH, savedPath)
+                }
+                setResult(RESULT_OK, resultIntent)
+                finish()
+            } else {
+                Toast.makeText(
+                    this@HarpaManagerActivity,
+                    "Gagal menyimpan ke folder ini. Pilih folder lain atau aktifkan izin penyimpanan.",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
+
+    private fun resolveActiveStorageRoot(): String {
+        val clean = currentPath.trimEnd('/')
+        if (clean.startsWith(primaryRoot)) return primaryRoot
+        val matchDrive = cachedDriveRoots
+            .filter { it.isNotBlank() && (clean == it || clean.startsWith("$it/")) }
+            .maxByOrNull { it.length }
+        if (matchDrive != null) return matchDrive
+        if (clean.startsWith("/storage/")) {
+            val parts = clean.removePrefix("/storage/").split("/").filter { it.isNotBlank() }
+            if (parts.isNotEmpty() && parts[0] != "emulated") {
+                return "/storage/${parts[0]}"
+            }
+            if (parts.size >= 2 && parts[0] == "emulated") {
+                return "/storage/emulated/${parts[1]}"
+            }
+        }
+        return primaryRoot
+    }
+
+    private fun startRecursiveStorageSearch(rawQuery: String) {
+        recursiveSearchJob?.cancel()
+        val q = rawQuery.trim().lowercase(Locale.ROOT)
+        if (q.isEmpty()) {
+            recursiveSearchResults = emptyList()
+            isRecursiveSearching = false
+            binding.managerLoading.visibility = View.GONE
+            applyFilterAndRender()
+            return
+        }
+        val storageRoot = resolveActiveStorageRoot()
+        val showHidden = managerSettings.showHiddenFiles
+        isRecursiveSearching = true
+        binding.managerLoading.visibility = View.VISIBLE
+        binding.managerSubtitleText.text = "Mencari di seluruh penyimpanan..."
+        recursiveSearchJob = lifecycleScope.launch {
+            kotlinx.coroutines.delay(180L)
+            val found = withContext(Dispatchers.IO) {
+                val results = mutableListOf<ManagerEntry>()
+                val queue = ArrayDeque<File>()
+                val rootFile = File(storageRoot)
+                if (rootFile.exists() && rootFile.canRead()) {
+                    queue.add(rootFile)
+                }
+                var scannedDirs = 0
+                val maxDirs = if (com.harissabtulibur.harpalauncher.BuildConfig.IS_LITE) 1800 else 5000
+                val maxResults = 350
+                while (queue.isNotEmpty() && scannedDirs < maxDirs && results.size < maxResults) {
+                    coroutineContext.ensureActive()
+                    val dir = queue.removeFirst()
+                    scannedDirs++
+                    val children = runCatching { dir.listFiles() }.getOrNull() ?: continue
+                    for (child in children) {
+                        val name = child.name
+                        if (!showHidden && name.startsWith(".")) continue
+                        val lower = name.lowercase(Locale.ROOT)
+                        val isDir = child.isDirectory
+                        val ext = if (isDir) "" else name.substringAfterLast('.', "").lowercase(Locale.ROOT)
+                        if (lower.contains(q) || ext.contains(q)) {
+                            results.add(
+                                ManagerEntry(
+                                    name = name,
+                                    path = child.absolutePath,
+                                    isDirectory = isDir,
+                                    isHidden = name.startsWith("."),
+                                    sizeBytes = if (isDir) 0L else runCatching { child.length() }.getOrDefault(0L),
+                                    dateModified = runCatching { child.lastModified() }.getOrDefault(0L),
+                                    extension = ext,
+                                    fileItem = if (isDir) null else buildIndexedItemFromFile(child)
+                                )
+                            )
+                            if (results.size >= maxResults) break
+                        }
+                        if (isDir) {
+                            // Jangan loop ke folder Android/data terkunci jika tidak bisa dibaca
+                            if (child.canRead()) {
+                                queue.add(child)
+                            }
+                        }
+                    }
+                    if (scannedDirs % 60 == 0) yield()
+                }
+                results
+            }
+            if (q == currentFilterQuery.trim().lowercase(Locale.ROOT)) {
+                recursiveSearchResults = found
+                isRecursiveSearching = false
+                binding.managerLoading.visibility = View.GONE
+                applyFilterAndRender()
+            }
+        }
+    }
+
+    private fun hideSearchKeyboard() {
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        imm?.hideSoftInputFromWindow(binding.managerSearchInput.windowToken, 0)
+    }
+
     private fun toggleSearchBar() {
         val show = binding.managerSearchBar.visibility != View.VISIBLE
         binding.managerSearchBar.visibility = if (show) View.VISIBLE else View.GONE
         if (show) {
+            binding.managerSearchInput.isFocusableInTouchMode = true
             binding.managerSearchInput.requestFocus()
+            binding.managerSearchInput.postDelayed({
+                if (!isFinishing && !isDestroyed && binding.managerSearchBar.visibility == View.VISIBLE) {
+                    binding.managerSearchInput.requestFocus()
+                    val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                    imm?.showSoftInput(binding.managerSearchInput, InputMethodManager.SHOW_IMPLICIT)
+                }
+            }, 90L)
         } else {
+            hideSearchKeyboard()
+            recursiveSearchJob?.cancel()
+            recursiveSearchResults = emptyList()
+            isRecursiveSearching = false
             binding.managerSearchInput.setText("")
             currentFilterQuery = ""
             applyFilterAndRender()
@@ -696,6 +915,10 @@ class HarpaManagerActivity : AppCompatActivity() {
             return
         }
         if (binding.managerSearchBar.visibility == View.VISIBLE) {
+            hideSearchKeyboard()
+            recursiveSearchJob?.cancel()
+            recursiveSearchResults = emptyList()
+            isRecursiveSearching = false
             binding.managerSearchInput.setText("")
             currentFilterQuery = ""
             binding.managerSearchBar.visibility = View.GONE
@@ -1092,6 +1315,13 @@ class HarpaManagerActivity : AppCompatActivity() {
     }
 
     private fun syncClipboardBar() {
+        if (isSaveNoteMode) {
+            binding.managerClipboardBar.visibility = View.GONE
+            binding.managerSaveNoteBar.visibility = View.VISIBLE
+            binding.managerSaveNoteHint.text = "Tujuan: $currentPath"
+            updateSaveNoteBarTheme()
+            return
+        }
         val mode = HarpaClipboard.mode
         val count = HarpaClipboard.paths.size
         if (mode == null || count == 0) {
@@ -1167,6 +1397,9 @@ class HarpaManagerActivity : AppCompatActivity() {
         renderBreadcrumbs()
         renderStorageAndQuickAccess()
         updateStatusStrip()
+        if (isSaveNoteMode) {
+            binding.managerSaveNoteHint.text = "Tujuan: $currentPath"
+        }
 
         folderLoadJob?.cancel()
         val needsProtectedWarning = SystemAccessBridge.isProtectedPath(targetPath)
@@ -1507,9 +1740,17 @@ class HarpaManagerActivity : AppCompatActivity() {
         val filtered = if (q.isEmpty()) {
             allEntriesInFolder
         } else {
-            allEntriesInFolder.filter {
+            val localMatches = allEntriesInFolder.filter {
                 it.name.lowercase(Locale.ROOT).contains(q) ||
                     it.extension.lowercase(Locale.ROOT).contains(q)
+            }
+            if (recursiveSearchResults.isNotEmpty()) {
+                val merged = LinkedHashMap<String, ManagerEntry>()
+                localMatches.forEach { merged[it.path] = it }
+                recursiveSearchResults.forEach { merged[it.path] = it }
+                merged.values.toList()
+            } else {
+                localMatches
             }
         }
 
@@ -1532,7 +1773,11 @@ class HarpaManagerActivity : AppCompatActivity() {
         val list = filteredEntries()
         val dirCount = list.count { it.isDirectory }
         val fileCount = list.size - dirCount
-        binding.managerSubtitleText.text = "$dirCount folder · $fileCount file"
+        binding.managerSubtitleText.text = when {
+            isRecursiveSearching -> "Mencari di seluruh ${FolderOpener.getFolderName(resolveActiveStorageRoot())}... ($dirCount folder · $fileCount file)"
+            currentFilterQuery.isNotBlank() -> "Hasil pencarian: $dirCount folder · $fileCount file"
+            else -> "$dirCount folder · $fileCount file"
+        }
         adapter.updateSettings(managerSettings, currentPalette, highlightAccentColor, isSelectionMode, selectedPaths, highlightPath)
         adapter.submitList(list)
 
@@ -2739,6 +2984,10 @@ class HarpaManagerActivity : AppCompatActivity() {
         const val EXTRA_INITIAL_PATH = "initialPath"
         const val EXTRA_HIGHLIGHT_PATH = "highlightPath"
         const val EXTRA_RESUME_LAST = "resumeLast"
+        const val EXTRA_SAVE_NOTE_MODE = "saveNoteMode"
+        const val EXTRA_SAVE_NOTE_NAME = "saveNoteName"
+        const val EXTRA_SAVE_NOTE_CONTENT = "saveNoteContent"
+        const val EXTRA_SAVED_FILE_PATH = "savedFilePath"
 
         fun createIntent(
             context: Context,
@@ -2754,6 +3003,20 @@ class HarpaManagerActivity : AppCompatActivity() {
                 if (resumeLast) {
                     putExtra(EXTRA_RESUME_LAST, true)
                 }
+            }
+        }
+
+        fun createSaveNoteIntent(
+            context: Context,
+            fileName: String,
+            content: String,
+            initialPath: String = "/storage/emulated/0"
+        ): Intent {
+            return Intent(context, HarpaManagerActivity::class.java).apply {
+                putExtra(EXTRA_INITIAL_PATH, initialPath)
+                putExtra(EXTRA_SAVE_NOTE_MODE, true)
+                putExtra(EXTRA_SAVE_NOTE_NAME, fileName)
+                putExtra(EXTRA_SAVE_NOTE_CONTENT, content)
             }
         }
     }

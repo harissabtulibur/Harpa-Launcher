@@ -1,4 +1,4 @@
-name: Build Release APK
+name: Build Release APKs (Main, Lite, Go)
 
 on:
   push:
@@ -18,7 +18,7 @@ permissions:
 
 jobs:
   build:
-    name: Build Harpa Launcher Release APK
+    name: Build 3 Harpa Launcher Release APKs
     runs-on: ubuntu-latest
 
     defaults:
@@ -89,32 +89,49 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      - name: Build Signed Release APK
+      - name: Build Signed Release APKs (Full, Lite, Go)
         run: |
           if [ -f gradle/wrapper/gradle-wrapper.jar ]; then
-            ./gradlew assembleRelease --no-daemon --stacktrace
+            ./gradlew assembleFullRelease assembleLiteRelease assembleGoRelease --no-daemon --stacktrace
           else
-            gradle assembleRelease --no-daemon --stacktrace
+            gradle assembleFullRelease assembleLiteRelease assembleGoRelease --no-daemon --stacktrace
           fi
 
-      - name: Normalize Release APK filename to harpalauncher.apk
+      - name: Collect & verify all 3 APKs
         run: |
-          RELEASE_DIR="app/build/outputs/apk/release"
-          if [ ! -f "${RELEASE_DIR}/harpalauncher.apk" ]; then
-            SRC_APK="$(find "$RELEASE_DIR" -maxdepth 1 -name '*.apk' | head -n 1)"
-            if [ -z "$SRC_APK" ]; then
-              echo "No release APK found in $RELEASE_DIR"
-              exit 1
-            fi
-            cp "$SRC_APK" "${RELEASE_DIR}/harpalauncher.apk"
-          fi
-          ls -lh "${RELEASE_DIR}/harpalauncher.apk"
+          OUT_DIR="app/build/outputs/apk/release-bundle"
+          mkdir -p "$OUT_DIR"
 
-      - name: Upload Release APK Artifact
+          copy_apk() {
+            local FLAVOR="$1"
+            local TARGET="$2"
+            local DIR="app/build/outputs/apk/${FLAVOR}/release"
+            if [ -f "${DIR}/${TARGET}" ]; then
+              cp "${DIR}/${TARGET}" "${OUT_DIR}/${TARGET}"
+            else
+              local SRC="$(find "$DIR" -maxdepth 1 -name '*.apk' | head -n 1)"
+              if [ -z "$SRC" ]; then
+                echo "Missing release APK for flavor ${FLAVOR} in ${DIR}"
+                exit 1
+              fi
+              cp "$SRC" "${OUT_DIR}/${TARGET}"
+            fi
+          }
+
+          copy_apk "full" "HarpaLauncher.apk"
+          copy_apk "lite" "HarpaLauncherLite.apk"
+          copy_apk "go" "HarpaLauncherGo.apk"
+
+          ls -lh "$OUT_DIR"
+
+      - name: Upload All 3 Release APKs
         uses: actions/upload-artifact@v4
         with:
-          name: harpalauncher-apk
-          path: harpa-launcher/app/build/outputs/apk/release/harpalauncher.apk
+          name: harpa-launcher-apks
+          path: |
+            harpa-launcher/app/build/outputs/apk/release-bundle/HarpaLauncher.apk
+            harpa-launcher/app/build/outputs/apk/release-bundle/HarpaLauncherLite.apk
+            harpa-launcher/app/build/outputs/apk/release-bundle/HarpaLauncherGo.apk
           if-no-files-found: error
           retention-days: 30
 
@@ -122,5 +139,8 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: harpa-launcher/app/build/outputs/apk/release/harpalauncher.apk
+          files: |
+            harpa-launcher/app/build/outputs/apk/release-bundle/HarpaLauncher.apk
+            harpa-launcher/app/build/outputs/apk/release-bundle/HarpaLauncherLite.apk
+            harpa-launcher/app/build/outputs/apk/release-bundle/HarpaLauncherGo.apk
           generate_release_notes: true

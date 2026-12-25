@@ -1304,6 +1304,25 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
 
+                val isHpCalcTrigger = activeSearchCommand == null &&
+                    raw.trimStart().startsWith("hpcalc", ignoreCase = true)
+                binding.searchOverlay.hpCalcOverlay.visibility = if (isHpCalcTrigger) View.VISIBLE else View.GONE
+                binding.searchOverlay.searchFilterScroll.visibility = if (isHpCalcTrigger) View.GONE else View.VISIBLE
+                binding.searchOverlay.searchResultsRecyclerView.visibility = if (isHpCalcTrigger) View.GONE else View.VISIBLE
+                if (isHpCalcTrigger) {
+                    binding.searchOverlay.hpCalcOverlay.applyTheme(
+                        ThemeManager.getPalette(ThemeManager.getThemeColor(this@MainActivity)),
+                        AccentColorHelper.getColorInt(currentSettings.accentColor)
+                    )
+                    binding.searchOverlay.hpCalcOverlay.setOnCloseListener {
+                        binding.searchOverlay.searchInput.setText("")
+                        binding.searchOverlay.hpCalcOverlay.visibility = View.GONE
+                        binding.searchOverlay.searchFilterScroll.visibility = View.VISIBLE
+                        binding.searchOverlay.searchResultsRecyclerView.visibility = View.VISIBLE
+                    }
+                    hideKeyboard(binding.searchOverlay.searchInput)
+                }
+
                 binding.searchOverlay.searchClearButton.visibility =
                     if (raw.isNotEmpty() || activeSearchCommand != null) View.VISIBLE else View.GONE
                 val latestTrimmed = raw.trim()
@@ -2630,8 +2649,14 @@ class MainActivity : AppCompatActivity() {
         }
         val isTextMode = currentSettings.ultraMinimalMode
         val accentInt = AccentColorHelper.getColorInt(currentSettings.accentColor)
-        val animTargetSp = currentSettings.drawerSliderAnimSizeSp.coerceIn(10, 100).toFloat()
-        val useFloatingBubble = animTargetSp > 24f
+        val animTargetSp = currentSettings.drawerSliderAnimSizeSp.coerceIn(18, 100).toFloat()
+        // Pada Mode Teks, selalu tampilkan indikator RoundedSquare + huruf terpilih dengan animasi zoom
+        val useFloatingBubble = isTextMode || animTargetSp > 24f
+        val bubbleSizeDp = if (isTextMode) {
+            (animTargetSp * 1.9f).toInt().coerceIn(58, 96)
+        } else {
+            (animTargetSp * 1.6f).toInt().coerceIn(48, 84)
+        }
         rail.layoutParams = rail.layoutParams?.apply {
             width = dp(if (isTextMode) 30 else 22)
         }
@@ -2640,7 +2665,7 @@ class MainActivity : AppCompatActivity() {
         letters.forEach { letter ->
             val tv = TextView(this).apply {
                 text = letter
-                textSize = 9f
+                textSize = if (isTextMode) 10f else 9f
                 setTextColor(Color.parseColor("#CCFFFFFF"))
                 gravity = Gravity.CENTER
                 layoutParams = LinearLayout.LayoutParams(
@@ -2671,19 +2696,34 @@ class MainActivity : AppCompatActivity() {
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
                     if (useFloatingBubble) {
+                        val sizePx = dp(bubbleSizeDp)
+                        val bubbleLp = bubble.layoutParams
+                        if (bubbleLp != null && (bubbleLp.width != sizePx || bubbleLp.height != sizePx)) {
+                            bubbleLp.width = sizePx
+                            bubbleLp.height = sizePx
+                            bubble.layoutParams = bubbleLp
+                        }
+                        bubble.gravity = Gravity.CENTER
                         bubble.text = letter
-                        bubble.textSize = animTargetSp
+                        bubble.textSize = animTargetSp.coerceIn(22f, 44f)
+                        bubble.setTextColor(Color.WHITE)
                         bubble.background = android.graphics.drawable.GradientDrawable().apply {
+                            shape = android.graphics.drawable.GradientDrawable.RECTANGLE
                             cornerRadius = dp(18).toFloat()
-                            setColor(Color.argb(230, Color.red(accentInt) / 3, Color.green(accentInt) / 3, Color.blue(accentInt) / 3))
+                            setColor(Color.argb(238, Color.red(accentInt) / 3 + 12, Color.green(accentInt) / 3 + 12, Color.blue(accentInt) / 3 + 18))
                             setStroke(dp(2), accentInt)
                         }
-                        bubble.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
-                        val maxY = (binding.drawerLayout.drawerAppsContainer.height - bubble.measuredHeight).coerceAtLeast(0).toFloat()
-                        bubble.translationY = (event.y - bubble.measuredHeight / 2f).coerceIn(0f, maxY)
+                        val maxY = (binding.drawerLayout.drawerAppsContainer.height - sizePx).coerceAtLeast(0).toFloat()
+                        bubble.translationY = (event.y - sizePx / 2f).coerceIn(0f, maxY)
                         if (bubble.visibility != View.VISIBLE || bubble.alpha < 1f) {
                             bubble.visibility = View.VISIBLE
-                            bubble.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(90L).start()
+                            bubble.scaleX = 0.65f
+                            bubble.scaleY = 0.65f
+                            bubble.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(120L).start()
+                        } else if (letter != lastLetter) {
+                            bubble.animate().scaleX(1.12f).scaleY(1.12f).setDuration(75L).withEndAction {
+                                bubble.animate().scaleX(1f).scaleY(1f).setDuration(85L).start()
+                            }.start()
                         }
                     }
                     if (letter != lastLetter) {
@@ -2691,10 +2731,16 @@ class MainActivity : AppCompatActivity() {
                         v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                         railViews.forEachIndexed { rIdx, tv ->
                             val isActive = rIdx == idx
-                            val targetSp = if (isActive && !useFloatingBubble) animTargetSp else 9f
                             tv.setTextColor(if (isActive) accentInt else Color.parseColor("#CCFFFFFF"))
                             tv.setTypeface(null, if (isActive) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
-                            if (!useFloatingBubble) {
+                            if (isTextMode) {
+                                tv.animate()
+                                    .scaleX(if (isActive) 1.38f else 1f)
+                                    .scaleY(if (isActive) 1.38f else 1f)
+                                    .setDuration(90L)
+                                    .start()
+                            } else if (!useFloatingBubble) {
+                                val targetSp = if (isActive) animTargetSp else 9f
                                 android.animation.ValueAnimator.ofFloat(
                                     tv.textSize / resources.displayMetrics.scaledDensity,
                                     targetSp
@@ -2714,14 +2760,16 @@ class MainActivity : AppCompatActivity() {
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     lastLetter = ""
                     if (useFloatingBubble && bubble.visibility == View.VISIBLE) {
-                        bubble.animate().alpha(0f).scaleX(0.6f).scaleY(0.6f).setDuration(140L).withEndAction {
+                        bubble.animate().alpha(0f).scaleX(0.55f).scaleY(0.55f).setDuration(140L).withEndAction {
                             bubble.visibility = View.GONE
                         }.start()
                     }
                     railViews.forEach { tv ->
                         tv.setTextColor(Color.parseColor("#CCFFFFFF"))
                         tv.setTypeface(null, android.graphics.Typeface.NORMAL)
-                        if (!useFloatingBubble) {
+                        if (isTextMode) {
+                            tv.animate().scaleX(1f).scaleY(1f).setDuration(120L).start()
+                        } else if (!useFloatingBubble) {
                             android.animation.ValueAnimator.ofFloat(
                                 tv.textSize / resources.displayMetrics.scaledDensity,
                                 9f
@@ -2938,6 +2986,9 @@ class MainActivity : AppCompatActivity() {
         clearDrawerSearchInput()
         binding.searchOverlay.searchProgressBar.visibility = View.INVISIBLE
         hideKeyboard(binding.searchOverlay.searchInput)
+        binding.searchOverlay.hpCalcOverlay.visibility = View.GONE
+        binding.searchOverlay.searchFilterScroll.visibility = View.VISIBLE
+        binding.searchOverlay.searchResultsRecyclerView.visibility = View.VISIBLE
         binding.searchOverlay.root.visibility = View.GONE
     }
 
@@ -2962,8 +3013,8 @@ class MainActivity : AppCompatActivity() {
                     results.add(
                         SearchResultItem.SmartIntent(
                             id = "smart_help",
-                            title = "Buka Panduan & Bantuan Harpa Launcher",
-                            subtitle = "Daftar perintah kata kunci, Activity Launcher, dan tips fitur",
+                            title = "Buka Panduan & Info Harpa Launcher",
+                            subtitle = "Panduan fitur, perintah kata kunci, Activity Launcher, dan info varian",
                             targetType = "help",
                             query = query
                         )

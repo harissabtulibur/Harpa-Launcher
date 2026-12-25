@@ -27,6 +27,7 @@ class HarpaLauncherApp : Application() {
         preferences = LauncherPreferences(this)
         fileDatabase = FileDatabase.getInstance(this)
         fileIndexer = FileIndexer(this, fileDatabase.fileDao())
+        com.harissabtulibur.harpalauncher.system.DailyCacheCleanupWorker.scheduleDailyAt3Am(this)
     }
 
     override fun onTrimMemory(level: Int) {

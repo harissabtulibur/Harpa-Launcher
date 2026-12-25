@@ -14,7 +14,7 @@
         android:background="@color/surface_card"
         android:elevation="2dp"
         app:navigationIcon="@drawable/ic_arrow_back"
-        app:title="Panduan Harpa Launcher"
+        app:title="Panduan &amp; Info"
         app:titleTextColor="@color/text_primary" />
 
     <ScrollView

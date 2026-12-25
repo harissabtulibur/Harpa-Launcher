@@ -4,6 +4,10 @@ plugins {
     id("com.google.devtools.ksp")
 }
 
+// Versioning Rules:
+// - Start at 1.0.0 (versionCode = 1)
+// - Increment patch digit per revision: 1.0.0 -> 1.0.1 -> ... -> 1.0.5
+// - Max patch digit is 5; after 1.0.5 move to 1.1.0 (1.1.5 -> 1.2.0, etc.)
 android {
     namespace = "com.harissabtulibur.harpalauncher"
     compileSdk = 34
@@ -12,12 +16,62 @@ android {
         applicationId = "com.harissabtulibur.harpalauncher"
         minSdk = 28
         targetSdk = 34
-        versionCode = 4
-        versionName = "1.0.3"
+        versionCode = 1
+        versionName = "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
             useSupportLibrary = true
+        }
+
+        // Default BuildConfig flags (overridden per productFlavor below)
+        buildConfigField("String", "FLAVOR_LABEL", "\"Utama\"")
+        buildConfigField("int", "MIN_RAM_GB", "3")
+        buildConfigField("int", "REC_RAM_GB", "4")
+        buildConfigField("boolean", "IS_LITE", "false")
+        buildConfigField("boolean", "IS_ANDROID_GO", "false")
+        buildConfigField("boolean", "ALLOW_OVERLAY", "true")
+        buildConfigField("int", "MAX_ICON_CACHE_KB", "10240")
+        buildConfigField("int", "MAX_OFFICE_IMAGE_DIM", "1100")
+    }
+
+    flavorDimensions += "variant"
+
+    productFlavors {
+        create("full") {
+            dimension = "variant"
+            buildConfigField("String", "FLAVOR_LABEL", "\"Utama\"")
+            buildConfigField("int", "MIN_RAM_GB", "3")
+            buildConfigField("int", "REC_RAM_GB", "4")
+            buildConfigField("boolean", "IS_LITE", "false")
+            buildConfigField("boolean", "IS_ANDROID_GO", "false")
+            buildConfigField("boolean", "ALLOW_OVERLAY", "true")
+            buildConfigField("int", "MAX_ICON_CACHE_KB", "10240")
+            buildConfigField("int", "MAX_OFFICE_IMAGE_DIM", "1100")
+        }
+        create("lite") {
+            dimension = "variant"
+            applicationIdSuffix = ".lite"
+            buildConfigField("String", "FLAVOR_LABEL", "\"Lite\"")
+            buildConfigField("int", "MIN_RAM_GB", "2")
+            buildConfigField("int", "REC_RAM_GB", "3")
+            buildConfigField("boolean", "IS_LITE", "true")
+            buildConfigField("boolean", "IS_ANDROID_GO", "false")
+            buildConfigField("boolean", "ALLOW_OVERLAY", "true")
+            buildConfigField("int", "MAX_ICON_CACHE_KB", "4096")
+            buildConfigField("int", "MAX_OFFICE_IMAGE_DIM", "800")
+        }
+        create("go") {
+            dimension = "variant"
+            applicationIdSuffix = ".go"
+            buildConfigField("String", "FLAVOR_LABEL", "\"Android Go\"")
+            buildConfigField("int", "MIN_RAM_GB", "2")
+            buildConfigField("int", "REC_RAM_GB", "2")
+            buildConfigField("boolean", "IS_LITE", "true")
+            buildConfigField("boolean", "IS_ANDROID_GO", "true")
+            buildConfigField("boolean", "ALLOW_OVERLAY", "false")
+            buildConfigField("int", "MAX_ICON_CACHE_KB", "3072")
+            buildConfigField("int", "MAX_OFFICE_IMAGE_DIM", "720")
         }
     }
 
@@ -56,9 +110,14 @@ android {
 
     applicationVariants.all {
         if (buildType.name == "release") {
+            val outName = when (flavorName) {
+                "lite" -> "HarpaLauncherLite.apk"
+                "go" -> "HarpaLauncherGo.apk"
+                else -> "HarpaLauncher.apk"
+            }
             outputs.all {
                 val apkOutput = this as? com.android.build.gradle.internal.api.BaseVariantOutputImpl
-                apkOutput?.outputFileName = "harpalauncher.apk"
+                apkOutput?.outputFileName = outName
             }
         }
     }
@@ -80,6 +139,9 @@ android {
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
+            excludes += "META-INF/DEPENDENCIES"
+            excludes += "META-INF/LICENSE*"
+            excludes += "META-INF/NOTICE*"
         }
     }
 }
@@ -117,7 +179,7 @@ dependencies {
     // DataStore Preferences (Settings)
     implementation("androidx.datastore:datastore-preferences:$dataStoreVersion")
 
-    // WorkManager (Periodic background file indexing)
+    // WorkManager (Periodic background file indexing & daily 03:00 cache wipe)
     implementation("androidx.work:work-runtime-ktx:2.9.1")
 
     // Kotlin Coroutines

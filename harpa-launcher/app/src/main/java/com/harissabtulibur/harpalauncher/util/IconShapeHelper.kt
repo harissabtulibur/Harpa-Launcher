@@ -13,16 +13,18 @@ import androidx.core.graphics.drawable.toBitmap
 
 object IconShapeHelper {
 
-    // Bounded in-memory LRU caches tuned for 3-4GB RAM devices
+    // Bounded in-memory LRU caches tuned per APK flavor (Main 3-4GB / Lite & Go 2GB RAM)
     private val maxCacheBytes = ((Runtime.getRuntime().maxMemory() / 16L).toInt())
-        .coerceIn(3 * 1024 * 1024, 10 * 1024 * 1024)
+        .coerceIn(2 * 1024 * 1024, com.harissabtulibur.harpalauncher.BuildConfig.MAX_ICON_CACHE_KB * 1024)
 
     private val bitmapCache = object : LruCache<String, Bitmap>(maxCacheBytes) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
     }
 
     // Raw drawable cache (used for "system" theme and fast lookups across Home/Drawer/Dock/Search)
-    private val rawDrawableCache = LruCache<String, Drawable>(160)
+    private val rawDrawableCache = LruCache<String, Drawable>(
+        if (com.harissabtulibur.harpalauncher.BuildConfig.IS_LITE) 80 else 160
+    )
 
     fun getCachedOrLoad(
         context: Context,

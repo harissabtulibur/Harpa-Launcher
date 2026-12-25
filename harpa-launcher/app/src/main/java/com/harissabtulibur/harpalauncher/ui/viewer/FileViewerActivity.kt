@@ -125,7 +125,7 @@ class FileViewerActivity : AppCompatActivity() {
             this,
             object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
                 override fun onScale(detector: ScaleGestureDetector): Boolean {
-                    val next = (zoomScale * detector.scaleFactor).coerceIn(0.5f, 4.0f)
+                    val next = (zoomScale * detector.scaleFactor).coerceIn(0.10f, 4.0f)
                     if (kotlin.math.abs(next - zoomScale) > 0.01f) {
                         zoomScale = next
                         applyZoom()
@@ -144,28 +144,16 @@ class FileViewerActivity : AppCompatActivity() {
             FileActionsHelper.openExternal(this, currentFile)
         }
         binding.btnZoomOut.setOnClickListener {
-            if (binding.viewerOfficeWebView.visibility == View.VISIBLE) {
-                binding.viewerOfficeWebView.zoomOut()
-                return@setOnClickListener
-            }
-            zoomScale = (zoomScale - 0.25f).coerceIn(0.5f, 4.0f)
+            val step = if (zoomScale <= 0.35f) 0.10f else 0.25f
+            zoomScale = (zoomScale - step).coerceIn(0.10f, 4.0f)
             applyZoom()
         }
         binding.btnZoomIn.setOnClickListener {
-            if (binding.viewerOfficeWebView.visibility == View.VISIBLE) {
-                binding.viewerOfficeWebView.zoomIn()
-                return@setOnClickListener
-            }
-            zoomScale = (zoomScale + 0.25f).coerceIn(0.5f, 4.0f)
+            val step = if (zoomScale < 0.35f) 0.10f else 0.25f
+            zoomScale = (zoomScale + step).coerceIn(0.10f, 4.0f)
             applyZoom()
         }
         binding.btnZoomReset.setOnClickListener {
-            if (binding.viewerOfficeWebView.visibility == View.VISIBLE) {
-                currentOfficeHtml?.let { html ->
-                    binding.viewerOfficeWebView.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
-                }
-                return@setOnClickListener
-            }
             zoomScale = 1.0f
             applyZoom()
         }
@@ -275,11 +263,15 @@ class FileViewerActivity : AppCompatActivity() {
     }
 
     private fun applyZoom() {
-        val pct = (zoomScale * 100f).toInt()
+        val pct = (zoomScale * 100f).toInt().coerceIn(10, 400)
         binding.viewerZoomLabel.text = "$pct%"
-        binding.btnZoomOut.isEnabled = zoomScale > 0.5f
-        binding.btnZoomIn.isEnabled = zoomScale < 4.0f
+        binding.btnZoomOut.isEnabled = zoomScale > 0.101f
+        binding.btnZoomIn.isEnabled = zoomScale < 3.99f
 
+        if (binding.viewerOfficeWebView.visibility == View.VISIBLE && currentOfficeHtml != null) {
+            val zoomedHtml = injectWebViewZoom(currentOfficeHtml!!, pct)
+            binding.viewerOfficeWebView.loadDataWithBaseURL(null, zoomedHtml, "text/html", "UTF-8", null)
+        }
         if (binding.viewerImageScroll.visibility == View.VISIBLE && baseImageWidthPx > 0 && baseImageHeightPx > 0) {
             val lp = binding.viewerImageView.layoutParams
             lp.width = (baseImageWidthPx * zoomScale).toInt().coerceAtLeast(1)
@@ -287,15 +279,25 @@ class FileViewerActivity : AppCompatActivity() {
             binding.viewerImageView.layoutParams = lp
         }
         if (binding.viewerTextScroll.visibility == View.VISIBLE) {
-            binding.viewerTextContent.textSize = (baseTextSizeSp * zoomScale).coerceIn(8f, 42f)
+            binding.viewerTextContent.textSize = (baseTextSizeSp * zoomScale).coerceIn(4f, 48f)
             pptBodyViews.forEach { tv ->
-                tv.textSize = (14f * zoomScale).coerceIn(8f, 42f)
+                tv.textSize = (14f * zoomScale).coerceIn(4f, 48f)
             }
         }
         if (binding.viewerTableScroll.visibility == View.VISIBLE) {
             tableCellViews.forEach { tv ->
-                tv.textSize = (12f * zoomScale).coerceIn(7f, 34f)
+                tv.textSize = (12f * zoomScale).coerceIn(3.5f, 38f)
             }
+        }
+    }
+
+    private fun injectWebViewZoom(html: String, pct: Int): String {
+        if (pct == 100) return html
+        val zoomStyle = "<style id=\"harpa-zoom\">body{zoom:${pct}%;transform-origin:top left;}</style>"
+        return if (html.contains("</head>", ignoreCase = true)) {
+            html.replaceFirst(Regex("</head>", RegexOption.IGNORE_CASE), "$zoomStyle</head>")
+        } else {
+            zoomStyle + html
         }
     }
 
@@ -538,9 +540,12 @@ class FileViewerActivity : AppCompatActivity() {
 
     private fun showOfficeHtml(html: String) {
         currentOfficeHtml = html
+        zoomScale = 1.0f
         binding.viewerOfficeWebView.visibility = View.VISIBLE
         binding.viewerOfficeWebView.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
-        binding.viewerZoomLabel.text = "Web"
+        binding.viewerZoomLabel.text = "100%"
+        binding.btnZoomOut.isEnabled = true
+        binding.btnZoomIn.isEnabled = true
     }
 
     private fun loadLegacyDocFallback(note: String = "Format .doc lama (biner) — preview teks terbaik. Gunakan 'App Lain' untuk tampilan lengkap.") {

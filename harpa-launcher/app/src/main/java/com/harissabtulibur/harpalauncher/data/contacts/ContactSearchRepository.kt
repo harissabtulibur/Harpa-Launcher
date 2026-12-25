@@ -744,21 +744,16 @@ class ContactSearchRepository(
         }
 
         fun openInstagramSearch(context: Context, query: String) {
-            val clean = query.trim().removePrefix("@").removePrefix("#").trim()
+            val clean = query.trim()
             val encoded = Uri.encode(clean)
             val igPkgs = listOf("com.instagram.android", "com.instagram.lite")
             val uris = if (clean.isEmpty()) {
                 listOf("https://www.instagram.com/")
-            } else if (!clean.contains(" ")) {
-                // Tanpa '#' hashtag di depan: buka profil/pencarian langsung di Instagram
-                listOf(
-                    "instagram://user?username=$encoded",
-                    "https://www.instagram.com/$encoded/",
-                    "https://www.instagram.com/explore/search/keyword/?q=$encoded"
-                )
             } else {
+                // Pencarian dasar langsung (tanpa hashtag '#' dan tanpa filter akun/postingan)
                 listOf(
-                    "https://www.instagram.com/explore/search/keyword/?q=$encoded"
+                    "https://www.instagram.com/explore/search/keyword/?q=$encoded",
+                    "https://www.instagram.com/"
                 )
             }
             if (!openDeepLinksOrWeb(context, igPkgs, uris)) {

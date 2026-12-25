@@ -87,6 +87,13 @@
         android:indeterminateTint="@color/accent_blue"
         android:visibility="invisible" />
 
+    <!-- Floating Half-Screen Calculator & Converter Popup (hpcalc keyword) -->
+    <com.harissabtulibur.harpalauncher.ui.search.HpCalcOverlayView
+        android:id="@+id/hpCalcOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:visibility="gone" />
+
     <!-- Horizontal Filter Chips -->
     <HorizontalScrollView
         android:id="@+id/searchFilterScroll"

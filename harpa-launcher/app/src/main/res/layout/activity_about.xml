@@ -18,14 +18,16 @@
         app:titleTextColor="@color/text_primary" />
 
     <ScrollView
+        android:id="@+id/aboutScroll"
         android:layout_width="match_parent"
-        android:layout_height="match_parent">
+        android:layout_height="match_parent"
+        android:overScrollMode="never">
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:padding="24dp">
+            android:padding="20dp">
 
             <ImageView
                 android:layout_width="72dp"
@@ -38,7 +40,7 @@
                 android:id="@+id/aboutAppName"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="20dp"
+                android:layout_marginTop="16dp"
                 android:text="Nama Aplikasi: Harpa Launcher"
                 android:textColor="@color/text_primary"
                 android:textSize="16sp"
@@ -48,44 +50,119 @@
                 android:id="@+id/aboutVersion"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:text="Versi: 1.0.3 (4)"
+                android:layout_marginTop="6dp"
+                android:text="Versi: 1.0.0 (1)"
                 android:textColor="@color/text_primary"
-                android:textSize="15sp" />
+                android:textSize="14.5sp" />
+
+            <TextView
+                android:id="@+id/aboutVariantBadge"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="Varian: Utama"
+                android:textColor="@color/text_secondary"
+                android:textSize="13sp"
+                android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/aboutAuthor"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
+                android:layout_marginTop="6dp"
                 android:text="Author: harissabtulibur"
                 android:textColor="@color/text_primary"
-                android:textSize="15sp" />
+                android:textSize="14sp" />
 
             <TextView
                 android:id="@+id/aboutDescription"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
+                android:layout_marginTop="10dp"
                 android:lineSpacingExtra="4dp"
-                android:text="Deskripsi: Launcher ringan, cepat, dan hemat RAM (Minimal RAM 3 GB · Rekomendasi 4 GB) dengan integrasi File Search, System Setting Activity, Notesly, dan Installed App Activity. Dibuat untuk kebutuhan pribadi."
                 android:textColor="@color/text_secondary"
-                android:textSize="14sp" />
+                android:textSize="13.5sp" />
 
             <TextView
                 android:id="@+id/aboutCopyright"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
+                android:layout_marginTop="8dp"
                 android:text="Copyright: © 2026 harissabtulibur"
                 android:textColor="@color/text_secondary"
-                android:textSize="13sp" />
+                android:textSize="12.5sp" />
+
+            <!-- Info Perangkat & Kompatibilitas Varian -->
+            <TextView
+                android:id="@+id/aboutSystemHeader"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="18dp"
+                android:layout_marginBottom="6dp"
+                android:text="Info Sistem &amp; Varian"
+                android:textColor="@color/text_primary"
+                android:textSize="14.5sp"
+                android:textStyle="bold" />
+
+            <LinearLayout
+                android:id="@+id/aboutSystemCard"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="12dp">
+
+                <TextView
+                    android:id="@+id/aboutSystemText"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:lineSpacingExtra="4dp"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="12.5sp" />
+            </LinearLayout>
+
+            <!-- Daftar Fitur Utama (Ringkas) -->
+            <TextView
+                android:id="@+id/aboutFeaturesHeader"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="18dp"
+                android:layout_marginBottom="6dp"
+                android:text="Fitur Utama"
+                android:textColor="@color/text_primary"
+                android:textSize="14.5sp"
+                android:textStyle="bold" />
+
+            <LinearLayout
+                android:id="@+id/aboutFeaturesCard"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="12dp" />
+
+            <!-- Riwayat Pembaruan (Tanpa Perbaikan Error/Bug) -->
+            <TextView
+                android:id="@+id/aboutChangelogHeader"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="18dp"
+                android:layout_marginBottom="6dp"
+                android:text="Apa yang Baru / Apa yang Direvisi"
+                android:textColor="@color/text_primary"
+                android:textSize="14.5sp"
+                android:textStyle="bold" />
+
+            <LinearLayout
+                android:id="@+id/aboutChangelogCard"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="12dp" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnCheckUpdate"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="28dp"
+                android:layout_marginTop="24dp"
                 android:text="Cek Update" />
 
             <com.google.android.material.button.MaterialButton

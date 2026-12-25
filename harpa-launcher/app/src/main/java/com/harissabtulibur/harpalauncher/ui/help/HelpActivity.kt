@@ -8,6 +8,7 @@ import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.harissabtulibur.harpalauncher.AppConstants
+import com.harissabtulibur.harpalauncher.BuildConfig
 import com.harissabtulibur.harpalauncher.data.contacts.ContactSearchRepository
 import com.harissabtulibur.harpalauncher.databinding.ActivityHelpBinding
 import com.harissabtulibur.harpalauncher.util.ThemeManager
@@ -24,6 +25,7 @@ class HelpActivity : AppCompatActivity() {
         binding = ActivityHelpBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
+        binding.helpToolbar.title = "Panduan & Info"
         binding.helpToolbar.setNavigationOnClickListener { finish() }
         currentPalette = ThemeManager.getPalette(ThemeManager.getThemeColor(this))
         applyTheme()
@@ -52,108 +54,106 @@ class HelpActivity : AppCompatActivity() {
         val container = binding.helpContentContainer
         container.removeAllViews()
 
-        addSectionHeader("1. Cara Penggunaan Dasar & Gesture")
+        addSectionHeader("1. Prinsip Aplikasi & 3 Varian APK")
         addCard(
             listOf(
-                "Radial HUD (Khusus Area Kosong Home Screen)" to "Radial HUD hanya berfungsi ketika Anda menahan area kosong di Home Screen (tidak berlaku di atas jam/tanggal, dock, atau ikon). Mengarahkan jari keluar lingkaran HUD akan menjaga HUD tetap aktif; ketuk area luar untuk menutup HUD.",
-                "Slider Kecerahan, Volume & Toggle Cepat di HUD" to "Saat HUD terbuka di Home Screen, kartu slider Kecerahan, Volume Media, serta toggle cepat WiFi, Bluetooth, dan Lokasi muncul di atas/bawah HUD. Menggeser slider tidak akan menutup HUD. Toggle WiFi/BT/Lokasi membutuhkan izin Device Admin (jika belum aktif, popup 'Izinkan Sekarang' akan membuka shortcut izin sistem).",
-                "Jam & Tanggal Home (Drag Move & Resize seperti Widget)" to "Ketuk sekali di area jam/tanggal untuk membuka aplikasi Jam/Alarm Android. Tahan pada jam, tanggal, padding, atau marginnya (tidak memicu Radial HUD) untuk masuk mode edit: geser langsung untuk memindahkan posisi, atau tarik handle sudut kanan bawah (◢) untuk memperbesar/memperkecil ukuran jam & tanggal secara live. Ketuk ✓ atau area kosong Home untuk selesai.",
-                "Swipe Up / Swipe Down" to "Geser ke atas di Home membuka App Drawer. Geser ke bawah di bagian paling atas App Drawer kembali ke Home Screen.",
-                "Tombol Home Navigasi" to "Menekan tombol Home selalu kembali ke layar utama, termasuk saat sedang mengetik di Search Bar atau membuka menu lain.",
-                "Folder, Dock & Widget" to "Tahan dan geser ikon ke atas ikon lain untuk membuat folder. Tahan ikon di Dock untuk mengurutkan ulang (maks. 7 ikon). Widget di Home dapat dipindah dan diubah ukurannya (drag & resize).",
-                "Pencarian Cepat (Klik vs Tahan)" to "Ketuk aplikasi di hasil pencarian untuk langsung membukanya secara normal. Tahan (long-press) aplikasi di Search, Drawer, Home, atau Dock untuk membuka Radial HUD aksi aplikasi (Buka, Split Screen, Pin/Unpin Dock, Tambah Home, Info, Sembunyikan, Uninstall).",
-                "Geser Hasil Search & Tombol Enter" to "Geser layar hasil pencarian ke kiri atau kanan untuk berpindah tab filter. Jika mengetik domain seperti example.com maka langsung membuka Chrome. Jika sudah ada hasil yang cocok, Enter hanya menyembunyikan keyboard."
+                "100% Offline, Gratis & Open Source" to "Harpa Launcher tidak mengunggah/mengunduh file pengguna ke internet, tanpa iklan, tanpa monetisasi, dan tanpa tracking. Satu-satunya permintaan internet opsional adalah pengambilan kurs mata uang terbaru saat Anda membuka tab Konversi Kurs di hpcalc.",
+                "3 Varian Rilis (v${AppConstants.VERSION_NAME})" to "• HarpaLauncher.apk (Utama): semua fitur lengkap, minimal RAM 3 GB (rekomendasi 4 GB).\n• HarpaLauncherLite.apk (Lite): dioptimalkan untuk minimal RAM 2 GB dengan batas cache ikon, indeks & gambar lebih ringan.\n• HarpaLauncherGo.apk (Android Go): optimasi setara Lite tanpa izin overlay layar penuh yang tidak didukung Android Go.",
+                "Varian Terpasang Saat Ini" to "${BuildConfig.FLAVOR_LABEL} · Minimal RAM ${BuildConfig.MIN_RAM_GB} GB (Rekomendasi ${BuildConfig.REC_RAM_GB} GB).",
+                "Pembersihan Cache Otomatis (03:00 Subuh)" to "Cache sementara aplikasi (cacheDir, codeCacheDir, cache ikon RAM) dibersihkan otomatis setiap hari pukul 03:00 waktu lokal melalui WorkManager tanpa menghapus catatan, database, backup, atau pengaturan."
             )
         )
 
-        addSectionHeader("2. App Drawer, Mode Teks, Warna Aksen & Warna Tema")
+        addSectionHeader("2. Cara Penggunaan Dasar, Radial HUD & Gesture")
         addCard(
             listOf(
-                "Mode Ultra Minimalis (Mode Teks — Tanpa Ikon & Hemat RAM)" to "Saat aktif: App Drawer menjadi daftar teks murni tanpa ikon sama sekali, sedangkan Home Screen (termasuk folder), Dock, My Apps, dan Search Bar berubah menjadi rounded square berhuruf awal sesuai Warna Aksen. Ikon asli tidak dimuat ke RAM saat Mode Teks aktif. Pergantian mode menampilkan popup loading lingkaran sampai selesai.",
-                "Warna Aksen & Warna Tema (10 Pilihan Terpisah)" to "Buka Pengaturan → Dock & Tampilan. Warna Aksen dan Warna Tema adalah 2 setting terpisah dengan 10 pilihan warna yang sama (Merah, Oranye, Kuning, Hijau, Tosca, Biru, Ungu, Pink, Putih, Hitam). Warna Tema langsung diterapkan ke File Viewer, Notesly, Outline HUD, Search Bar, Panduan, dan ikon Pengaturan tanpa restart.",
-                "Auto-Organize Kategori Aplikasi" to "Saat aktif di Pengaturan → App Drawer, bilah kategori (Semua, Sosial, Media, Produktivitas, Belanja & Keuangan, Game, Utilitas, Lainnya) tampil di dalam App Drawer. Tekan tombol Edit atau Pengaturan untuk mengubah kategori tiap aplikasi.",
-                "A–Z Quick Scroll Rail (Zoom Huruf Khusus Mode Teks)" to "Pada Mode Normal, rel huruf A–Z di kanan App Drawer hanya melompat cepat tanpa animasi. Saat Mode Teks aktif, menggeser jari di rel kanan akan memperbesar ukuran huruf yang sedang dipilih secara halus (tanpa bubble terpisah)."
+                "Radial HUD (Area Kosong Home Screen)" to "Tahan area kosong di Home Screen untuk membuka Radial HUD berisi akses cepat ke My Apps, Harpa Mngr, Notes, Viewer (file terakhir), Search, Pengaturan, dan roda Actions. Tahan lingkaran tengah HUD 1 detik untuk kembali ke menu utama HUD.",
+                "Slider Kecerahan, Volume & Toggle Sistem" to "Saat HUD terbuka di Home Screen, slider Kecerahan, Volume Media, dan toggle WiFi, Bluetooth, Lokasi, serta Orientasi tersedia langsung.",
+                "Jam & Tanggal Home (Drag & Resize)" to "Ketuk untuk membuka aplikasi Jam/Alarm. Tahan untuk memindahkan posisi atau mengubah ukuran melalui sudut kanan bawah (◢).",
+                "Swipe Up / Swipe Down & Tombol Home" to "Geser atas di Home membuka App Drawer, geser bawah di paling atas Drawer kembali ke Home. Menekan tombol Home selalu kembali ke layar utama dan membersihkan teks Search Bar.",
+                "Folder, Dock & Widget" to "Tahan dan seret ikon ke ikon lain untuk membuat folder. Dock mendukung hingga 7 ikon. Widget dapat dipindah dan diubah ukurannya."
             )
         )
 
-        addSectionHeader("3. Simple Read-Only File Viewer & Quick Notes")
+        addSectionHeader("3. App Drawer, Mode Teks, Slider A–Z & Tema")
         addCard(
             listOf(
-                "Viewer File Bawaan (Read-only & Tanpa Cache Gambar)" to "Mendukung PDF, DOC/DOCX, PPT/PPTX, XLS/XLSX/CSV, gambar (PNG/JPG/WEBP/GIF/BMP), dan teks (TXT/MD/JSON/LOG/XML/HTML/VCF). Dilengkapi tombol Zoom In (+), Zoom Out (−), Reset, cubit layar (pinch-to-zoom), serta lokasi file lengkap di bawah ukuran/ekstensi. Background dan teks otomatis mengikuti Warna Tema dengan kontras tinggi.",
-                "Klik Nama File untuk Jendela Lokasi" to "Ketuk nama file di bagian atas File Viewer untuk memunculkan floating window berisi nama folder, path lengkap, tombol Salin Path, dan Buka Folder.",
-                "Buka Folder Universal (Semua Merk HP)" to "Tombol Folder kini memakai sistem 4 lapis: mencoba 22 file manager populer (Google Files, Solid, CX, Mi File Manager, Samsung My Files, Total Commander, Amaze, OPPO/Vivo/iQOO/Transsion/ASUS/OnePlus/Huawei), chooser sistem, SAF Document Tree, lalu Folder View bawaan Launcher jika diperlukan.",
-                "Quick Notes (Notesly Auto-Save)" to "Buka dari Radial HUD → Notes. Catatan otomatis tersimpan saat mengetik dan saat keluar aplikasi. Jika belum diberi judul, nama catatan otomatis memakai kata pertama dari isi catatan."
+                "Mode Teks (Ultra Minimalis Hemat RAM)" to "App Drawer menjadi daftar teks murni tanpa ikon asli. Home Screen, folder, Dock, My Apps, dan Search Bar memakai rounded square berhuruf awal sesuai Warna Aksen.",
+                "Slider A–Z App Drawer (RoundedSquare Zoom)" to "Saat Mode Teks aktif dan Anda menggeser jari di rel huruf A–Z kanan, indikator RoundedSquare berborder aksen tampil dengan animasi zoom huruf yang sedang dipilih.",
+                "Warna Aksen & Warna Tema (10 Pilihan Terpisah)" to "Pengaturan → Dock & Tampilan menyediakan 10 pilihan Warna Aksen dan 10 Warna Tema terpisah yang langsung diterapkan ke seluruh layar tanpa restart.",
+                "Auto-Organize Kategori Aplikasi" to "Kelompokkan aplikasi otomatis ke kategori (Semua, Sosial, Media, Produktivitas, Belanja & Keuangan, Game, Utilitas, Lainnya) dan atur manual tiap aplikasi dari Pengaturan."
             )
         )
 
-        addSectionHeader("4. Perintah Kata Kunci → Ikon (Search Bar)")
+        addSectionHeader("4. Search Bar Universal & hpcalc (Kalkulator + Konverter)")
+        addCard(
+            listOf(
+                "hpcalc (Kalkulator & Konverter Mengambang)" to "Ketik 'hpcalc' di awal Search Bar untuk membuka popup mengambang setinggi setengah layar tepat di bawah Search Bar. Tersedia menu kanan untuk berpindah antara: Kalkulator Basic (default), Kalkulator Scientific (sin, cos, tan, log, ln, √, x², xʸ, π, e, !, %), Konversi Satuan offline (Berat, Panjang, Suhu, Luas, Volume, Kecepatan, Waktu, Data), dan Konversi Kurs (offline default + pembaruan kurs opsional saat tab Kurs dibuka).",
+                "Hasil File & Pencarian Aplikasi" to "Ketuk untuk membuka langsung dengan viewer/player bawaan. Tahan hasil file untuk membuka HUD aksi: Buka, Harpa Mngr, Buka dengan..., dan Detail path (bisa disalin). Jika teks dicari di Search Bar lalu kembali ke Home, teks otomatis dibersihkan.",
+                "Preset Kata Kunci Cepat (Termasuk Instagram Dasar)" to "Mendukung preset kata kunci aplikasi seperti youtube, gmail, wa, chrome, google, shopee, tokopedia, maps, spotify, playstore, tiktok, instagram (pencarian dasar langsung tanpa hashtag '#' dan tanpa filter akun/postingan), telegram, github, lazada, blibli."
+            )
+        )
+
         addCard(
             ContactSearchRepository.PRESET_KEYWORDS.map { preset ->
                 val aliasesText = preset.aliases.joinToString(" / ") { "$it <kata kunci>" }
                 "${preset.label} ($aliasesText)" to "${preset.description}\nContoh: \"${preset.exampleQuery}\""
             }
         )
-        addNote(
-            "Anda dapat mencentang aplikasi terinstall mana saja yang ingin dijadikan perintah kata kunci di Pengaturan → Search & Ikon, atau menambahkan template URL kustom sendiri."
-        )
 
-        addSectionHeader("5. Daftar Activity Launcher Penting & Fungsinya")
+        addSectionHeader("5. Harpa Manager (File Explorer Bawaan)")
         addCard(
             listOf(
-                "Ekstra Redup (.Settings\$ReduceBrightColorsSettingsActivity)" to "Mengurangi kecerahan layar lebih rendah dari batas minimum agar nyaman di ruangan gelap.",
-                "Penghemat Data (.Settings\$DataSaverSummaryActivity)" to "Membatasi pemakaian data latar belakang agar kuota internet lebih hemat.",
-                "Ukuran Layar (.display.ScreenZoomActivity)" to "Mengatur kerapatan/skala DPI tampilan ikon, teks, dan antarmuka sistem.",
-                "WebView DevTools (.devui.MainActivity)" to "Memeriksa versi, flag eksperimen, dan log error Android System WebView.",
-                "Opsi Developer (.DevelopmentSettingsDashboardActivity)" to "Membuka pengaturan lanjutan USB Debugging, skala animasi, batas proses latar belakang, dll.",
-                "Penggunaan Data (.Settings\$DataUsageSummaryActivity)" to "Melihat statistik pemakaian kuota seluler dan Wi-Fi per aplikasi.",
-                "Akses Notifikasi (.Settings\$NotificationAccessSettingsActivity)" to "Mengaktifkan izin pembacaan notifikasi agar Badge Hijau & riwayat chat WhatsApp berfungsi.",
-                "Baterai & Penghemat Daya (.Settings\$PowerUsageSummaryActivity)" to "Memantau konsumsi baterai aplikasi dan mengatur mode hemat daya.",
-                "Tampilan & Kecerahan (.Settings\$DisplaySettingsActivity)" to "Mengatur mode gelap, refresh rate layar, timeout layar, dan ukuran font.",
-                "Aplikasi Default (.Settings\$ManageDefaultAppsActivity)" to "Mengganti aplikasi Launcher utama, browser, telepon, atau SMS default.",
-                "Akses Semua File (.Settings\$ManageAppAllFilesAccessActivity)" to "Memberi izin penuh agar pencarian file bisa memindai memori internal, SD Card, dan USB OTG.",
-                "Pengaturan Jaringan / APN (.Settings\$ApnSettingsActivity)" to "Mengedit konfigurasi APN operator dan jaringan seluler."
+                "Penyimpanan Internal, SD Card & USB OTG" to "Menampilkan panel kapasitas penyimpanan ala Windows (This PC) lengkap dengan progress bar, sisa kapasitas, dan akses cepat ke folder penting termasuk Android/data dan Android/obb.",
+                "Pencarian Rekursif & Keyboard Otomatis" to "Saat menekan tombol Pencarian di Internal, Eksternal/SD Card, maupun USB OTG, keyboard otomatis muncul agar bisa langsung mengetik. Pencarian memindai seluruh subfolder di dalam penyimpanan yang sedang dibuka.",
+                "Operasi File & HUD Long-Press" to "Tahan file/folder untuk membuka Radial HUD aksi (Buka, Salin, Pindah, Rename, Bagikan, Detail, Hapus konfirmasi 2 lapis). Mendukung multi-select, bookmark, hidden files, mode Grid/List, dan tombol panah atas mengambang dengan transparansi yang dapat diatur.",
+                "Simpan Posisi Terakhir & Shizuku/ADB" to "Posisi folder terakhir selalu dipertahankan saat kembali dari Home. Folder sistem terproteksi (Android/data & Android/obb) mendukung integrasi Shizuku/ADB dan SAF.",
+                "Mode Simpan dari Notesly" to "Ketika memilih 'Simpan ke Device' dari Notesly, Harpa Manager terbuka dengan bilah 'SIMPAN' di bagian bawah untuk memilih folder tujuan penyimpanan catatan."
             )
         )
 
-        addSectionHeader("6. Harpa AudioPlayer & Harpa VidPlay")
+        addSectionHeader("6. Harpa Viewer (Office, PDF, Gambar & Teks)")
         addCard(
             listOf(
-                "Harpa AudioPlayer (Default untuk Audio)" to "Mendukung MP3, M4A, WAV, FLAC, OGG, AAC, OPUS, WMA, AMR, MID, dan lainnya. Terbuka sebagai floating popup dengan judul lagu, path folder saja (tanpa nama file), slider durasi, tombol -10s / Play-Pause / +10s, pilihan kecepatan 1x / 1.5x / 2x, tombol Close, dan tombol Stop.",
-                "Putar Latar Belakang & Ikon Overlay Mengambang" to "Musik tetap berjalan di latar belakang dengan notifikasi media (berisi tombol Jeda/Putar & Tutup). Saat izin Overlay aktif, ikon kecil mengambang tampil di Home, App Drawer, bahkan di atas aplikasi lain. Ikon dapat digeser (drag), transparansinya diatur di Pengaturan → Dock & Tampilan → Transparansi Overlay Musik, dan menahan/ketuk ikon akan membuka ulang popup player.",
-                "Harpa VidPlay (Default untuk Video)" to "Mendukung MP4, MKV, AVI, 3GP, MOV, M4V, WEBM, TS, FLV, WMV, dan format codec perangkat. Tampil sebagai floating popup dengan judul, path folder saja, tombol Close, durasi, slider, kecepatan 1x / 1.5x / 2x, dan tombol Full Screen.",
-                "Gestur & Full Screen Harpa VidPlay" to "Ketuk sisi kiri layar untuk mundur 10 detik, sisi kanan untuk maju 10 detik, dan tahan layar untuk mempercepat sementara ke 2x (lepas untuk kembali normal). Mode Full Screen menyembunyikan navigation bar & status bar; kontrol otomatis hilang setelah 2 detik dan muncul lagi saat layar diketuk sekali. Tombol Back kembali ke Home jika dibuka dari Search Bar, atau ke posisi terakhir Harpa Manager jika dibuka dari sana."
+                "Word (.DOCX) — Bentuk, Textbox & Banyak Gambar" to "Mendukung rendering paragraf, heading, tabel, merge cell, highlight, warna teks, page break, textbox/shape (txbxContent, v:textbox, wps:txbx), serta banyak gambar inline dan anchored per halaman.",
+                "Excel (.XLSX) & PowerPoint (.PPTX)" to "XLSX mendukung banyak sheet dengan tab pindah sheet, warna tema/indexed fallback, format angka/tanggal/mata uang rapi, border jelas, header beku, dan gambar tersemat. PPTX menampilkan slide rasio 16:9 lengkap dengan latar, teks terformat, tabel, shape, dan gambar.",
+                "Zoom Out hingga 10%" to "Seluruh mode pratinjau (Gambar, PDF, Teks, CSV, dan Office Viewer) mendukung Zoom Out hingga 10% menggunakan tombol − / + / Reset maupun cubit layar (pinch-to-zoom).",
+                "Read-Only & Lokasi File" to "Gambar dibuka langsung di RAM tanpa membuat cache disk. Ketuk nama file di header untuk melihat path lengkap, menyalin path, atau membuka foldernya di Harpa Manager."
             )
         )
 
-        addSectionHeader("7. Harpa Manager, Shizuku/ADB, HUD & Notesly")
+        addSectionHeader("7. Notesly (Quick Notes)")
         addCard(
             listOf(
-                "Harpa Manager & Akses Folder Sistem (Shizuku/ADB)" to "Buka dari Radial HUD → Harpa Mngr. Mendukung copy/move/rename/hapus konfirmasi 2x, penyimpanan Internal & SD Card, tombol panah ke atas dengan transparansi, dan auto-refresh saat ada file baru/terhapus. Folder terproteksi seperti Android/data & Android/obb menampilkan popup sinkronisasi Shizuku/ADB untuk akses R/W.",
-                "Radial HUD Baru (Viewer & Actions Roda)" to "Menu Wallpaper telah dipindah ke Pengaturan → Dock & Tampilan → Ganti Wallpaper. Wedge penggantinya di HUD adalah Viewer untuk langsung membuka file terakhir yang pernah dibuka. Memilih wedge Actions akan langsung mengubah roda HUD menjadi daftar tombol aksi cepat (WiFi, BT, Lokasi, Mode Teks, Fokus, Kunci Layout, Lock Screen, Screenshot, Recents, Senter, Kamera, Notif).",
-                "Notesly — Tombol '+' Kanan Bawah" to "Tombol catatan baru kini berupa tombol ikon '+' bulat mengambang di kanan bawah yang otomatis mengikuti Warna Aksen launcher.",
-                "Refresh Instan Aplikasi & Preset Search" to "Aplikasi yang di-uninstall langsung dibersihkan dari Search Bar, App Drawer, Home, Folder, dan Dock (juga diverifikasi otomatis saat kembali ke Home). Preset pencarian TikTok mendukung paket regional (Asia/Indonesia & Global) dengan deep link pencarian langsung, dan preset Instagram tidak lagi menambahkan '#' hashtag di depan."
+                "HUD Long-Press Notesly" to "Di beranda Notesly, tahan judul atau kartu catatan untuk membuka HUD dengan 3 pilihan: Hapus, Rename (bisa mengubah ekstensi manual seperti .txt, .md, .json), dan Simpan ke Device.",
+                "Simpan ke Device via Harpa Manager" to "Pilih 'Simpan ke Device' untuk membuka Harpa Manager. Setelah mengetuk tombol SIMPAN dan file berhasil ditulis, aplikasi otomatis kembali ke beranda Notesly.",
+                "Auto-Save & Nama Otomatis" to "Catatan tersimpan otomatis saat mengetik dan saat keluar aplikasi. Bila judul kosong, nama file memakai kata pertama isi catatan dengan ekstensi bawaan .txt."
             )
         )
 
-        addSectionHeader("8. Harpa Games & Saldo hpoint")
+        addSectionHeader("8. Harpa AudioPlayer & Harpa VidPlay")
         addCard(
             listOf(
-                "Cara Membuka Harpa Games" to "Buka Radial HUD → My Apps, lalu ketuk tombol 'Harpa Games' di pojok kanan bawah.",
-                "6 Game Ringan Bawaan" to "Tersedia Pinball (tambah hpoint secara pasti!), Catur (vs AI), Ludo (4 pemain vs 3 AI), Slot Klasik (3 reel jackpot 777), Spaceman (crash multiplier), dan Dice Betting (2 dadu <7, =7, >7).",
-                "Saldo Awal 1.000.000 hpoint" to "Setiap pengguna mulai dengan 1.000.000 hpoint. Saldo bertambah/berkurang sesuai hasil menang atau kalah di Slot Klasik, Spaceman, dan Dice Betting, serta selalu dapat ditambah secara pasti melalui Pinball.",
-                "Navigasi Aman di Dalam Game" to "Tombol Back menampilkan dialog konfirmasi untuk kembali ke menu pilihan game. Tombol Home di pojok kanan atas menampilkan dialog konfirmasi sebelum kembali ke Home Screen."
+                "Harpa AudioPlayer (Floating Media Player)" to "Default pemutar audio (MP3, M4A, WAV, FLAC, OGG, AAC, OPUS, WMA, dll) berupa floating popup dengan judul, path folder saja, slider, kontrol -10s / Play-Pause / +10s, kecepatan 1x / 1.5x / 2x, dan tombol Close.",
+                "Latar Belakang & Overlay Musik" to "Musik tetap berjalan di latar belakang dengan kontrol notifikasi (Jeda/Putar & Tutup). Pada varian Utama & Lite (dengan izin Overlay), ikon mengambang kecil bisa digeser dan diatur transparansinya.",
+                "Harpa VidPlay (Floating Video Player)" to "Default pemutar video (MP4, MKV, AVI, 3GP, MOV, M4V, WEBM, dll) dengan kecepatan 1x / 1.5x / 2x, gestur kiri/kanan ±10 detik, tahan layar 2x sementara, dan mode layar penuh."
             )
         )
 
-        addSectionHeader("9. Performa, Stabilitas & Backup")
+        addSectionHeader("9. Harpa Games & Sewa Games (hpoint)")
         addCard(
             listOf(
-                "Indeks File Latar Belakang (WorkManager)" to "Indexing file (Internal, SD Card, dan USB OTG) berjalan periodik di background melalui WorkManager sehingga tidak memicu layar blank 5 detik saat Clear Recent.",
-                "Cache Ikon (LruCache) & State ViewModel" to "Seluruh ikon aplikasi di-cache di memori dengan LruCache dan tata letak Home/Dock disimpan di ViewModel agar pemulihan setelah Clear Recent instan dan ikon yang sudah di-pin tetap aman.",
-                "Spesifikasi RAM & Optimasi" to "Minimal RAM 3 GB · Rekomendasi 4 GB. Mode Teks melepaskan cache ikon asli sehingga penggunaan RAM jauh lebih rendah.",
-                "Mode Performa & Loading Lingkaran (>200ms)" to "Operasi yang memakan waktu lebih dari 200ms (backup/restore, file picker, perpindahan Mode Teks) otomatis menampilkan floating popup loading lingkaran sampai proses selesai.",
-                "Badge Notifikasi Hijau" to "Menampilkan lingkaran hijau dan jumlah notifikasi belum terbaca langsung pada ikon aplikasi.",
-                "Wajib Export Sebelum Update" to "Selalu Export backup JSON (sudah mencakup seluruh pengaturan, kategori aplikasi, dan Quick Notes) sebelum memasang pembaruan dari ${AppConstants.GITHUB_URL}."
+                "6 Game Ringan Offline" to "Akses dari Radial HUD → My Apps → Harpa Games. Tersedia Pinball (timer 10 detik, bola +0.5d, tambah hpoint pasti), Catur (vs AI, Undo −5000 hpoint), Ludo (4 pemain + animasi langkah & dadu), Slot Olympus 5×5 (spin otomatis/cepat & beli scatter), Spaceman (grafik roket & history), dan Dice Betting (2 dadu <7, =7, >7).",
+                "Saldo Awal & Sewa Games" to "Saldo awal 1.000.000 hpoint dengan animasi pergantian digit. Tersedia opsi 'sewa games 8640 hpoint/12 jam' (12 hpoint/menit) langsung di bawah Dice Betting.",
+                "Audio BGM & SFX Bebas Hak Cipta" to "Seluruh musik latar dan efek suara dibuat secara prosedural lokal (100% offline, bebas royalti) dengan tombol bisu (🔊/🔇)."
+            )
+        )
+
+        addSectionHeader("10. Activity Launcher & Backup")
+        addCard(
+            listOf(
+                "Activity Launcher Penting" to "Akses cepat ke Ekstra Redup, Penghemat Data, Ukuran Layar (DPI), Opsi Developer, Penggunaan Data, Akses Notifikasi, Baterai, Tampilan, Aplikasi Default, Akses Semua File, dan Pengaturan APN.",
+                "Wajib Export Backup Sebelum Update" to "Selalu Export backup JSON di Pengaturan → Export Backup (mencakup pengaturan, layout, kategori aplikasi, dan catatan Notesly) sebelum memasang versi terbaru dari ${AppConstants.GITHUB_URL}."
             )
         )
     }
@@ -204,16 +204,6 @@ class HelpActivity : AppCompatActivity() {
             card.addView(b)
         }
         binding.helpContentContainer.addView(card)
-    }
-
-    private fun addNote(text: String) {
-        val tv = TextView(this).apply {
-            this.text = text
-            textSize = 12f
-            setTextColor(currentPalette.textSecondary)
-            setPadding(dp(6), dp(2), dp(6), dp(8))
-        }
-        binding.helpContentContainer.addView(tv)
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()

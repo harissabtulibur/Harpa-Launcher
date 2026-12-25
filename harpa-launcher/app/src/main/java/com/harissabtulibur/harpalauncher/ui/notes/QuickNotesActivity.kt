@@ -1,20 +1,27 @@
 package com.harissabtulibur.harpalauncher.ui.notes
 
 import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.text.Editable
 import android.text.TextWatcher
+import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.view.Window
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageButton
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
@@ -22,6 +29,7 @@ import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.harissabtulibur.harpalauncher.HarpaLauncherApp
 import com.harissabtulibur.harpalauncher.R
+import com.harissabtulibur.harpalauncher.ui.manager.HarpaManagerActivity
 import com.harissabtulibur.harpalauncher.data.db.QuickNoteDao
 import com.harissabtulibur.harpalauncher.data.db.QuickNoteEntity
 import com.harissabtulibur.harpalauncher.databinding.ActivityQuickNotesBinding
@@ -58,6 +66,23 @@ class QuickNotesActivity : AppCompatActivity() {
     private var currentPalette: ThemeManager.ThemePalette = ThemeManager.getPalette("blue")
     private var currentAccentColor: Int = android.graphics.Color.parseColor("#3B82F6")
 
+    private val saveToDeviceLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == RESULT_OK) {
+            val savedPath = result.data?.getStringExtra(HarpaManagerActivity.EXTRA_SAVED_FILE_PATH).orEmpty()
+            val msg = if (savedPath.isNotBlank()) {
+                "Catatan tersimpan ke: $savedPath"
+            } else {
+                "Catatan berhasil disimpan ke device."
+            }
+            Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+            if (inEditorMode) {
+                showGridPanel()
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityQuickNotesBinding.inflate(layoutInflater)
@@ -68,7 +93,7 @@ class QuickNotesActivity : AppCompatActivity() {
 
         adapter = NotesGridAdapter(
             onNoteClick = { note -> openEditor(note) },
-            onNoteLongClick = { note -> showRenameNoteDialog(note) },
+            onNoteLongClick = { note -> showNoteActionHud(note) },
             onDeleteClick = { note -> confirmDelete(note) }
         )
         binding.notesGridRecycler.layoutManager = GridLayoutManager(this, 2)
@@ -94,7 +119,7 @@ class QuickNotesActivity : AppCompatActivity() {
             if (inEditorMode && editingNoteId > 0L) {
                 val curTitle = binding.editorTitleInput.text?.toString().orEmpty().ifBlank { "Catatan" }
                 val curContent = binding.editorContentInput.text?.toString().orEmpty()
-                showRenameNoteDialog(
+                showNoteActionHud(
                     QuickNoteEntity(
                         id = editingNoteId,
                         title = curTitle,
@@ -389,6 +414,155 @@ class QuickNotesActivity : AppCompatActivity() {
                 isDirty = false
             }
         }
+    }
+
+    private fun showNoteActionHud(note: QuickNoteEntity) {
+        val fileName = formatNoteFileName(note.title)
+        val p = currentPalette
+        val accent = currentAccentColor
+        val density = resources.displayMetrics.density
+        fun dp(v: Int): Int = (v * density).toInt()
+
+        val dialog = android.app.Dialog(this)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(18), dp(18), dp(16))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(20).toFloat()
+                setColor(if (p.isLight) Color.parseColor("#F8FFFFFF") else Color.parseColor("#EE0F172A"))
+                setStroke(dp(2), accent)
+            }
+        }
+
+        val header = TextView(this).apply {
+            text = fileName
+            textSize = 15.5f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(p.textPrimary)
+            gravity = Gravity.CENTER
+            maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
+        }
+        val subtitle = TextView(this).apply {
+            text = "Pilih aksi HUD untuk catatan ini"
+            textSize = 11.5f
+            setTextColor(p.textSecondary)
+            gravity = Gravity.CENTER
+            setPadding(0, dp(3), 0, dp(14))
+        }
+        card.addView(header)
+        card.addView(subtitle)
+
+        val actionsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+
+        fun makeHudOption(
+            label: String,
+            glyph: String,
+            tintHex: Int,
+            onClick: () -> Unit
+        ): LinearLayout {
+            return LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(dp(10), dp(14), dp(10), dp(12))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(16).toFloat()
+                    setColor(Color.argb(36, Color.red(tintHex), Color.green(tintHex), Color.blue(tintHex)))
+                    setStroke(dp(1), Color.argb(150, Color.red(tintHex), Color.green(tintHex), Color.blue(tintHex)))
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    1f
+                ).apply {
+                    marginStart = dp(4)
+                    marginEnd = dp(4)
+                }
+                isClickable = true
+                isFocusable = true
+                val iconTv = TextView(context).apply {
+                    text = glyph
+                    textSize = 20f
+                    gravity = Gravity.CENTER
+                    setTextColor(tintHex)
+                }
+                val textTv = TextView(context).apply {
+                    text = label
+                    textSize = 11.5f
+                    gravity = Gravity.CENTER
+                    setTypeface(null, android.graphics.Typeface.BOLD)
+                    setTextColor(p.textPrimary)
+                    setPadding(0, dp(6), 0, 0)
+                }
+                addView(iconTv)
+                addView(textTv)
+                setOnClickListener {
+                    dialog.dismiss()
+                    onClick()
+                }
+            }
+        }
+
+        actionsRow.addView(
+            makeHudOption("Hapus", "✕", Color.parseColor("#EF4444")) {
+                confirmDelete(note)
+            }
+        )
+        actionsRow.addView(
+            makeHudOption("Rename", "✎", accent) {
+                showRenameNoteDialog(note)
+            }
+        )
+        actionsRow.addView(
+            makeHudOption("Simpan ke Device", "↓", Color.parseColor("#10B981")) {
+                launchSaveNoteToDevice(note)
+            }
+        )
+        card.addView(actionsRow)
+
+        val cancelBtn = TextView(this).apply {
+            text = "Tutup"
+            textSize = 12.5f
+            gravity = Gravity.CENTER
+            setTextColor(p.textSecondary)
+            setPadding(dp(12), dp(12), dp(12), dp(4))
+            setOnClickListener { dialog.dismiss() }
+        }
+        card.addView(cancelBtn)
+
+        val wrapper = FrameLayout(this).apply {
+            setPadding(dp(20), dp(12), dp(20), dp(12))
+            addView(
+                card,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    Gravity.CENTER
+                )
+            )
+        }
+        dialog.setContentView(wrapper)
+        dialog.window?.setLayout(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        dialog.show()
+    }
+
+    private fun launchSaveNoteToDevice(note: QuickNoteEntity) {
+        val fileName = formatNoteFileName(note.title)
+        val intent = HarpaManagerActivity.createSaveNoteIntent(
+            context = this,
+            fileName = fileName,
+            content = note.content
+        )
+        saveToDeviceLauncher.launch(intent)
     }
 
     private fun showRenameNoteDialog(note: QuickNoteEntity) {

@@ -462,6 +462,9 @@ class HarpaAudioService : Service() {
 
     @SuppressLint("ClickableViewAccessibility")
     private fun showOrUpdateOverlay() {
+        if (!com.harissabtulibur.harpalauncher.BuildConfig.ALLOW_OVERLAY) {
+            return
+        }
         if (!Settings.canDrawOverlays(this)) {
             removeOverlay()
             return

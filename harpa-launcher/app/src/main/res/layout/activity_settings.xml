@@ -216,7 +216,7 @@
                 android:layout_weight="1"
                 android:gravity="center">
                 <ImageView android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/ic_help" app:tint="@color/accent_blue" android:contentDescription="Bantuan" />
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:text="Panduan" android:textColor="@color/text_primary" android:textSize="13.5sp" android:textStyle="bold" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:text="Panduan &amp; Info" android:textColor="@color/text_primary" android:textSize="13.5sp" android:textStyle="bold" />
             </LinearLayout>
 
             <LinearLayout
@@ -850,7 +850,7 @@
                         android:src="@drawable/ic_notifications"
                         app:tint="@color/accent_blue" />
                     <TextView style="@style/SettingsRowTitle" android:text="Tentang Aplikasi" />
-                    <TextView android:id="@+id/valAboutSummary" style="@style/SettingsRowValue" android:text="Harpa Launcher v1.0.3 (4)" />
+                    <TextView android:id="@+id/valAboutSummary" style="@style/SettingsRowValue" android:text="Harpa Launcher v1.0.0 (1)" />
                 </LinearLayout>
             </LinearLayout>
 

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Android Go tidak mendukung izin overlay SYSTEM_ALERT_WINDOW penuh -->
+    <uses-permission
+        android:name="android.permission.SYSTEM_ALERT_WINDOW"
+        tools:node="remove" />
+
+    <!-- Hapus service yang membutuhkan overlay/akses berat pada perangkat Android Go -->
+    <uses-feature
+        android:name="android.hardware.ram.low"
+        android:required="false" />
+</manifest>
